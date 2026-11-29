@@ -707,20 +707,38 @@
       "type": "manual",
       "platform": "Windows 11 x64",
       "requirements": [
-        "Requiere Windows aislado o autorización explícita para instalar."
+        "Windows 11 x64 y paquete NSIS local de la beta ya instalada por el operador.",
+        "Autorización explícita y una referencia de prueba ya agregada en un contenedor."
       ],
       "preparation": null,
-      "execution": [],
-      "verification": null,
+      "execution": [["python", "tools/test-center/beta_install.py", "prepare", "{session}", "{evidence}", "--adapter", "{metadata}"]],
+      "observation": ["python", "tools/test-center/beta_install.py", "observe", "{session}", "{evidence}", "--phase", "{phase}", "--operator", "{operator}", "--reference", "{reference}"],
+      "verification": ["python", "tools/test-center/beta_install.py", "verify", "{session}", "{evidence}"],
+      "manualEvidence": {
+        "receipt": "beta-install-plan.json",
+        "prefix": "beta-install",
+        "phases": ["authorization", "installed", "startmenu", "trayclosed", "referencereopened"],
+        "referencePhase": "trayclosed"
+      },
       "acceptanceCriteria": [
-        "Instalación por usuario, acceso desde Inicio, NexCore y rutas de usuario."
+        "Autorización y ejecución del NSIS confirmadas por el operador, con versión, ruta y SHA-256 verificados.",
+        "Registro NSIS por usuario en HKCU, binarios instalados del mismo build, SQLite y logs presentes.",
+        "Apertura desde Inicio con NexDock y las tres islas observadas. Dos arranques con host y NexCore identificados.",
+        "Cierre desde la bandeja, árboles observados sin residuos y misma referencia SQLite después de reabrir la beta."
       ],
       "timeoutSeconds": 180,
       "humanRequired": true,
       "evidence": "artifacts/test-center/sessions/{session}",
-      "availability": "NOT_TESTED",
-      "unavailableReason": "Requiere Windows aislado o autorización explícita para instalar.",
-      "nextAction": "Seguir el registro de aceptación física en prototypes/web-shell/BETA_WINDOWS.md."
+      "availability": "READY",
+      "unavailableReason": null,
+      "nextAction": "Registra las cinco fases en esta sesión y ejecuta -Verify -Session ID. Consulta BETA_WINDOWS.md.",
+      "humanInstructions": [
+        "Authorization: confirma la autorización explícita ya otorgada para instalar la candidata.",
+        "Installed: confirma que el NSIS de la versión indicada terminó y que se instaló por usuario. Conserva la instalación existente.",
+        "StartMenu: abre NexSpace desde Inicio. Con la app abierta, registra NexDock y las tres islas visibles.",
+        "TrayClosed: sal desde la bandeja y registra la ruta absoluta de la referencia de prueba ya agregada con -Reference.",
+        "ReferenceReopened: reabre desde Inicio, confirma la misma referencia y registra con la app abierta. Cierra desde la bandeja y ejecuta -Verify."
+      ]
     },
     "windows-beta-upgrade": {
       "name": "Actualización de una beta instalada",

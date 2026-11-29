@@ -47,7 +47,55 @@ Usar un Windows 11 x64 aislado o contar con autorización expresa del operador. 
 3. Para validar actualización, preparar un NSIS posterior con SemVer superior e identidad `com.duvanmesal.nexspace`, nombre `NexSpace`, publisher `duvanmesal`, EXE `NexSpace.exe` y modo `currentUser`. Con la beta anterior cerrada, respaldar la biblioteca de prueba y ejecutar el instalador posterior. Verificar una sola entrada de Aplicaciones instaladas, la versión nueva, un solo árbol de procesos y la biblioteca anterior intacta. Comprobar los perfiles y referencias tras otro reinicio. Conservar ambos instaladores y hashes. El actualizador Tauri queda deshabilitado hasta disponer de firma de artefactos, clave pública distribuida y un canal HTTPS de versiones. [Requisitos del actualizador](https://v2.tauri.app/plugin/updater/).
 4. Cerrar la beta desde la bandeja y desinstalarla mediante Aplicaciones instaladas. Mantener desmarcada la opción de borrado de datos. Comprobar eliminación de binarios y accesos y conservación de `floating.db`, referencias, respaldos y TXT original. Reinstalar una versión compatible y comprobar que recupera los datos. Registrar esta comprobación por separado de la actualización.
 
-El Test Center mantiene `windows-beta-install`, `windows-beta-upgrade` y `windows-beta-uninstall` como pruebas humanas. Los comandos `-Test` de esos tres escenarios crean un recibo BLOCKED mientras falte la aceptación física y no inician instaladores. Para cada recorrido conserva con su recibo el build, SHA de Git, SHA-256 de los instaladores, versión de Windows, PIDs observados, rutas de prueba, capturas auténticas y observaciones. Usa `-Report -Session <ID>` para localizar el recibo. La evidencia se incorpora conservando los estados históricos originales.
+## Registrar una instalación ya realizada
+
+En una consola normal del mismo usuario de Windows que instaló NexSpace, con la aplicación cerrada, ejecutar desde el repositorio:
+
+```powershell
+$ensayo = .\tools\NexSpace-Test.ps1 -Test windows-beta-install | ConvertFrom-Json
+$id = $ensayo.id
+$ensayo | Select-Object id, status, buildId, gitSha, evidenceDirectory
+Get-Content -LiteralPath (Join-Path $ensayo.evidenceDirectory 'beta-install-plan.json')
+```
+
+La sesión nueva queda BLOCKED mientras falten observaciones. El plan debe corresponder al NSIS que utilizaste. Registra autorización y finalización del instalador que ya ejecutaste. Selecciona `-Outcome Pass` solo cuando hayas observado el criterio e introduce tu propia nota en cada paso. Usa `Fail` ante un fallo observado o `Blocked` cuando no puedas completar la comprobación. Conserva la referencia de prueba existente.
+
+1. **Authorization.** Confirma la autorización explícita que precedió a la instalación.
+
+   ```powershell
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase Authorization -Outcome Pass -Note (Read-Host 'Qué instalación autorizaste')
+   ```
+
+2. **Installed.** Confirma que ejecutaste ese NSIS y que la instalación por usuario terminó. El banco compara su versión y SHA-256, verifica el registro de desinstalación en HKCU y compara los binarios instalados con el paquete. Comprueba también la presencia de SQLite y de `logs`.
+
+   ```powershell
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase Installed -Outcome Pass -Note (Read-Host 'Qué resultado mostró el instalador')
+   ```
+
+3. **StartMenu.** Abre la beta instalada desde el menú Inicio. Observa NexDock y las tres islas. Conserva NexSpace abierto durante el comando para vincular el host y NexCore de esa apertura.
+
+   ```powershell
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase StartMenu -Outcome Pass -Note (Read-Host 'Qué apareció al abrir NexSpace desde Inicio')
+   ```
+
+4. **TrayClosed.** Sal desde la bandeja con **Cerrar NexSpace** y espera a que termine. Indica la ruta absoluta del recurso de prueba ya referenciado en el perfil activo. El banco registra la identidad de la referencia sin guardar la ruta en su evidencia técnica. Si el cierre aún está en curso, repite la fase cuando termine.
+
+   ```powershell
+   $referencia = Read-Host 'Ruta absoluta del recurso de prueba ya agregado'
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase TrayClosed -Outcome Pass -Reference $referencia -Note (Read-Host 'Qué ocurrió al cerrar desde la bandeja')
+   ```
+
+5. **ReferenceReopened.** Abre otra vez desde Inicio y confirma que sigue la misma referencia en el mismo perfil y contenedor. Ejecuta el comando con NexSpace abierto para acreditar otro host y NexCore. Después sal de nuevo desde la bandeja.
+
+   ```powershell
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase ReferenceReopened -Outcome Pass -Note (Read-Host 'Qué referencia comprobaste después de reabrir')
+   .\tools\NexSpace-Test.ps1 -Verify -Session $id
+   .\tools\NexSpace-Test.ps1 -Report -Session $id
+   ```
+
+Comprueba `checkpointRecorded: true` antes de avanzar. `-Verify` revisa el mismo paquete, el cierre de los procesos observados y la identidad de la referencia en SQLite. La consulta usa modo inmutable de solo lectura con la aplicación cerrada. Si hay un WAL o journal pendiente, el banco deja la comprobación BLOCKED. La persistencia tras reiniciar **Windows** queda NOT_TESTED. Guarda el ID para retomar el mismo ensayo. El recibo histórico `0ebb64c444044be5bf4ce20869e5ecfb` conserva su resultado BLOCKED.
+
+`windows-beta-upgrade` y `windows-beta-uninstall` permanecen NOT_TESTED. Para habilitar sus recorridos, el catálogo admite un recibo, fases de observación y un verificador diferido que no dependen de abrir un piloto. Cada escenario requerirá sus propios puntos de control y evidencia física.
 
 ## Alcance de seguridad
 

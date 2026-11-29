@@ -125,6 +125,10 @@ El piloto guarda también una traza automática en `monitors.jsonl`. Registra la
 
 `-Verify` exige cuatro observaciones ordenadas de la misma instancia, topología **2 → 2 → 1 → 2**, ventanas accesibles, coordenadas y referencias íntegras en SQLite y el recibo `monitors-100-closure.json` con `remaining: []`. La revalidación del ID usa la misma evidencia y no inicia un piloto. La prueba `windows-mixed-dpi` conserva su requisito de escalas distintas.
 
+## Aceptación de una beta instalada
+
+`windows-beta-install` documenta una instalación existente mediante `-Test`, cinco fases de `-Observe` y `-Verify` sobre el mismo ID. Windows y la instalación se consultan en solo lectura. Usa [el recorrido de aceptación de la beta](../../prototypes/web-shell/BETA_WINDOWS.md#registrar-una-instalación-ya-realizada).
+
 ## DPI mixto y reconexión
 
 Primero comprueba las escalas efectivas. Este comando lee la topología de Windows con ventanas temporales invisibles, sin abrir NexSpace ni modificar la configuración de pantallas. Con una sola pantalla o con escalas iguales, el recorrido queda bloqueado. [GetDpiForWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow)

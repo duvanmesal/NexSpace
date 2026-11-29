@@ -14,9 +14,10 @@ param(
     [Parameter(Mandatory,ParameterSetName='Observe')]
     [Parameter(ParameterSetName='RunTest')]
     [Parameter(ParameterSetName='Report')][string]$Session,
-    [Parameter(Mandatory,ParameterSetName='Observe')][ValidateSet('During','After','Keyboard','Narrator','Incident','Responsiveness','Baseline','Moved','Disconnected','Reconnected')][string]$Phase,
+    [Parameter(Mandatory,ParameterSetName='Observe')][ValidateSet('During','After','Keyboard','Narrator','Incident','Responsiveness','Baseline','Moved','Disconnected','Reconnected','Authorization','Installed','StartMenu','TrayClosed','ReferenceReopened')][string]$Phase,
     [Parameter(Mandatory,ParameterSetName='Observe')][ValidateSet('Pass','Fail','Blocked')][string]$Outcome,
     [Parameter(Mandatory,ParameterSetName='Observe')][string]$Note,
+    [Parameter(ParameterSetName='Observe')][string]$Reference,
     [Parameter(ParameterSetName='Report')][string]$Build,
     [Parameter(ParameterSetName='Report')][string]$From,
     [Parameter(ParameterSetName='Report')][string]$To,
@@ -50,6 +51,7 @@ if ($Probe) { $arguments += '--probe' }
 if ($Prepare) { $arguments += '--prepare' }
 if ($Observe) {
     $arguments += @('--phase', $Phase.ToLowerInvariant(), '--outcome', $Outcome.ToLowerInvariant(), '--note', $Note)
+    if ($Reference) { $arguments += @('--reference', $Reference) }
     if ($Outcome -eq 'Pass' -and $Phase -in 'During','After') {
         Write-Host 'Tienes 20 segundos para enfocar la carpeta del ensayo en Explorer y dejar el puntero dentro.'
     }

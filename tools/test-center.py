@@ -240,6 +240,13 @@ class Center:
                         session.update({key: value for key, value in metadata.items()
                                         if key in (*METADATA, "hostPids", "sidecarPids", "nativeEvidence")})
                     if code:
+                        if test.get("manualEvidence"):
+                            if code not in (CODES["FAIL"], CODES["BLOCKED"]):
+                                return result("ERROR", reason or "No se pudo preparar la aceptación manual.")
+                            detail = pilot.read_json(output)
+                            pilot.require(CODES.get(detail["status"]) == code and detail["session"] == identity,
+                                          "La preparación no corresponde al código o a la sesión.")
+                            return result(detail["status"], detail["reason"], details=detail)
                         status = "BLOCKED" if code in test.get("blockedExitCodes", []) else test.get("nonzeroStatus", "FAIL")
                         if test_id == "performance-hours" and index == 2 and status == "BLOCKED":
                             detail = pilot.read_json(output)
@@ -250,6 +257,9 @@ class Center:
                         session.update(self.managed(identity))
                         pilot.write_json(folder / "session.json", session)
                 if test["humanRequired"]:
+                    if test.get("manualEvidence"):
+                        return result("BLOCKED", "Sesión preparada para documentar la instalación existente.",
+                                      details={"instructions": test["humanInstructions"]})
                     if test_id == "performance-hours":
                         if performance_mode == "prepare":
                             session["performancePrepared"] = True
@@ -338,6 +348,8 @@ class Center:
         test_id = existing["testId"] if existing else "explorer-drop"
         if not existing and receipt.is_file():
             test_id = pilot.read_json(receipt).get("trial") or test_id
+        if existing and self.tests.get(test_id, {}).get("manualEvidence"):
+            return self.verify_manual(folder, existing, self.tests[test_id], timeout)
         if test_id not in ("explorer-drop", "windows-tray", "windows-explorer", "windows-accessibility",
                            "performance-hours", "windows-monitors-100"):
             raise ValueError("La sesión no admite verificación diferida.")
@@ -414,12 +426,43 @@ class Center:
             except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                 return self.save(folder, existing, "ERROR", str(error), action=test["nextAction"])
 
-    def observe(self, identity, phase, outcome, note):
+    def verify_manual(self, folder, session, test, timeout):
+        if not (folder / test["manualEvidence"]["receipt"]).is_file():
+            previous = self.record(folder)
+            if session.get("nativeEvidence"):
+                return {**previous, "status": "BLOCKED", "historicalStatus": previous["status"],
+                        "reason": "Falta el recibo para revalidar la aceptación física."}
+            return previous  # A placeholder from before the guided workflow.
+        with pilot.launch_gate(folder):
+            attempt = folder / f"verify-{uuid.uuid4().hex}"
+            attempt.mkdir()
+            try:
+                code, output, reason = self.command(test["verification"], {"{session}": session["id"], "{evidence}": folder},
+                                                    attempt, "verify", time.monotonic() + (timeout or test["timeoutSeconds"]))
+                if code == CODES["ERROR"]:
+                    raise RuntimeError(reason or "Falló la verificación física.")
+                verdict = pilot.read_json(output)
+                status = verdict["status"]
+                pilot.require(CODES.get(status) == code and verdict.get("session") == session["id"],
+                              "El veredicto no corresponde al código o a la sesión.")
+                pilot.write_json(attempt / "result.json", verdict)
+                return self.save(folder, session, status, verdict["reason"], test["acceptanceCriteria"],
+                                 action=test["nextAction"] if status != "PASS" else None, details=verdict)
+            except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                return self.save(folder, session, "ERROR", str(error), action=test["nextAction"])
+
+    def observe(self, identity, phase, outcome, note, reference=None):
         folder = self.folder(identity)
+        original = self.record(folder)
+        manual = self.tests.get(original.get("testId"), {}).get("manualEvidence")
+        if manual and not (folder / manual["receipt"]).is_file():
+            raise ValueError("Esa sesión histórica carece de recibo. Inicia una nueva aceptación.")
         with pilot.launch_gate(folder):
             session = self.record(folder)
             test_id = session.get("testId")
-            if test_id == "windows-explorer" and session.get("trayTrace"):
+            if manual:
+                prefix, phases, outcomes = manual["prefix"], manual["phases"], ("pass", "fail", "blocked")
+            elif test_id == "windows-explorer" and session.get("trayTrace"):
                 prefix, phases, outcomes = "explorer", ("during", "after"), ("pass", "fail")
             elif test_id == "windows-accessibility" and session.get("uiaEvidence"):
                 prefix, phases, outcomes = "accessibility", ("keyboard", "narrator"), ("pass", "fail", "blocked")
@@ -432,17 +475,22 @@ class Center:
                 raise ValueError("Indica una sesión guiada que admita observaciones.")
             pilot.require(phase in phases and outcome in outcomes and note and note.strip(),
                           "Indica la fase, el resultado observado y una nota.")
+            pilot.require(not reference or (manual and phase == manual.get("referencePhase")),
+                          "-Reference solo se admite en la fase de cierre de la beta.")
             attempt = folder / f"observe-{uuid.uuid4().hex}"
             attempt.mkdir()
             operator_file = attempt / "operator.json"
             pilot.write_json(operator_file, {"outcome": outcome, "note": note.strip()})
             command = self.tests[test_id]["observation"]
-            tokens = {"{session}": identity, "{evidence}": folder, "{phase}": phase, "{operator}": operator_file}
+            tokens = {"{session}": identity, "{evidence}": folder, "{phase}": phase,
+                      "{operator}": operator_file, "{reference}": reference or ""}
             code, output, reason = self.command(command, tokens, attempt, "observe", time.monotonic() + 50)
             if code == CODES["ERROR"]:
                 raise RuntimeError(reason or "No se pudo tomar el punto de control.")
             result = pilot.read_json(output)
             pilot.require(CODES.get(result["status"]) == code, "El resultado del punto de control es incoherente.")
+            if manual:
+                pilot.require(result.get("session") == identity, "El punto de control pertenece a otra sesión.")
             if "checkpoint" in result:
                 pilot.write_json(folder / f"{prefix}-{phase}.json", result["checkpoint"])
             result.update(session=identity, phase=phase, checkpointRecorded="checkpoint" in result)
@@ -517,6 +565,13 @@ class Center:
             closure = folder / "monitors-100-closure.json"
             if closure.is_file():
                 row["closure"] = pilot.read_json(closure)
+        elif manual := self.tests.get(session["testId"], {}).get("manualEvidence"):
+            receipt = folder / manual["receipt"]
+            if receipt.is_file():
+                files = [f"{manual['prefix']}-{phase}.json" for phase in manual["phases"]]
+                row["manualEvidence"] = [receipt.name, *(name for name in files if (folder / name).is_file())]
+                plan = pilot.read_json(receipt)
+                row["manualPackage"] = {key: plan[key] for key in ("installer", "version", "installerSha256", "runnerGitSha")}
         return row
 
     def accepted(self, identity):
@@ -595,6 +650,13 @@ def markdown(rows):
             lines.append(f"- Salida del piloto · {closure['status']} · {closure['observedProcesses']} procesos observados")
         for checkpoint in row.get("checkpoints", []):
             lines.append(f"- Evidencia de monitores · {checkpoint}")
+        for checkpoint in row.get("manualEvidence", []):
+            lines.append(f"- Evidencia del instalador · {checkpoint}")
+        if package := row.get("manualPackage"):
+            lines.extend([f"- Paquete {package['version']} · {package['installer']}",
+                          f"- SHA-256 del instalador · `{package['installerSha256']}`"])
+        if (row.get("details") or {}).get("osRestart") == "NOT_TESTED":
+            lines.append("- Persistencia tras reiniciar Windows · NOT_TESTED")
         if trace := row.get("monitorTrace"):
             lines.append(f"- Traza automática de topología · {trace}")
     if not rows:
@@ -635,9 +697,11 @@ def main():
     parser.add_argument("--format", choices=("json", "markdown"), default="markdown")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--phase", choices=("during", "after", "keyboard", "narrator", "incident", "responsiveness",
-                                            "baseline", "moved", "disconnected", "reconnected"))
+                                            "baseline", "moved", "disconnected", "reconnected", "authorization",
+                                            "installed", "startmenu", "trayclosed", "referencereopened"))
     parser.add_argument("--outcome", choices=("pass", "fail", "blocked"))
     parser.add_argument("--note")
+    parser.add_argument("--reference")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--long-run", dest="performance_mode", action="store_const", const="long")
     modes.add_argument("--probe", dest="performance_mode", action="store_const", const="probe")
@@ -667,7 +731,7 @@ def main():
         print_json(center.stop(args.session))
         return 0
     if args.mode == "observe":
-        result = center.observe(args.session, args.phase, args.outcome, args.note)
+        result = center.observe(args.session, args.phase, args.outcome, args.note, args.reference)
         print_json(result)
         return 0 if result["checkpointRecorded"] and result["status"] == "BLOCKED" else CODES[result["status"]]
     if args.timeout is not None and not 1 <= args.timeout <= 14400:
