@@ -129,6 +129,8 @@ El piloto guarda también una traza automática en `monitors.jsonl`. Registra la
 
 `windows-beta-install` documenta una instalación existente mediante `-Test`, cinco fases de `-Observe` y `-Verify` sobre el mismo ID. Windows y la instalación se consultan en solo lectura. Usa [el recorrido de aceptación de la beta](../../prototypes/web-shell/BETA_WINDOWS.md#registrar-una-instalación-ya-realizada).
 
+`windows-beta-restart` añade un respaldo de SQLite y compara dos arranques de Windows, el estado de la biblioteca y el archivo referenciado. La desinstalación y actualización tienen preflight y puntos de control exclusivos para una VM independiente. [Respaldo y recorrido tras reiniciar](../../prototypes/web-shell/BETA_WINDOWS.md#respaldar-la-biblioteca-instalada).
+
 ## DPI mixto y reconexión
 
 Primero comprueba las escalas efectivas. Este comando lee la topología de Windows con ventanas temporales invisibles, sin abrir NexSpace ni modificar la configuración de pantallas. Con una sola pantalla o con escalas iguales, el recorrido queda bloqueado. [GetDpiForWindow](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdpiforwindow)

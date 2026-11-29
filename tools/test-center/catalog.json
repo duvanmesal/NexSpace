@@ -740,51 +740,241 @@
         "ReferenceReopened: reabre desde Inicio, confirma la misma referencia y registra con la app abierta. Cierra desde la bandeja y ejecuta -Verify."
       ]
     },
-    "windows-beta-upgrade": {
-      "name": "Actualización de una beta instalada",
-      "description": "La versión siguiente reemplaza binarios y conserva la biblioteca de la instalación anterior.",
+    "windows-beta-restart": {
+      "name": "Persistencia después de reiniciar Windows",
+      "description": "Vincula dos arranques de Windows con cierres limpios y la misma biblioteca.",
       "component": "Distribución",
       "category": "Beta instalable",
       "type": "manual",
       "platform": "Windows 11 x64",
       "requirements": [
-        "Requiere dos instaladores versionados y un Windows autorizado."
+        "Beta instalada, instalador original y una referencia de prueba existente."
       ],
       "preparation": null,
-      "execution": [],
-      "verification": null,
+      "execution": [
+        [
+          "python",
+          "tools/test-center/beta_next.py",
+          "prepare",
+          "windows-beta-restart",
+          "{session}",
+          "{evidence}",
+          "--adapter",
+          "{metadata}"
+        ]
+      ],
+      "observation": [
+        "python",
+        "tools/test-center/beta_next.py",
+        "observe",
+        "windows-beta-restart",
+        "{session}",
+        "{evidence}",
+        "--phase",
+        "{phase}",
+        "--operator",
+        "{operator}",
+        "--reference",
+        "{reference}"
+      ],
+      "verification": [
+        "python",
+        "tools/test-center/beta_next.py",
+        "verify",
+        "windows-beta-restart",
+        "{session}",
+        "{evidence}"
+      ],
+      "manualEvidence": {
+        "receipt": "beta-next-plan.json",
+        "prefix": "beta-next",
+        "phases": [
+          "restartbaseline",
+          "beforerestart",
+          "afterrestart",
+          "restartclosed"
+        ],
+        "referencePhases": [
+          "beforerestart",
+          "restartclosed"
+        ]
+      },
       "acceptanceCriteria": [
-        "La versión siguiente reemplaza binarios y conserva la biblioteca de la instalación anterior."
+        "Arranque inicial desde Inicio, perfil activo, biblioteca y referencia de prueba documentados.",
+        "Salida inicial sin procesos residuales y respaldo íntegro antes del reinicio.",
+        "Nuevo LastBootUpTime y evento 12 de Kernel-General de la misma máquina, posteriores al cierre inicial.",
+        "Apertura y cierre posteriores con la misma configuración, perfiles, referencias y SHA-256 del original."
       ],
       "timeoutSeconds": 180,
       "humanRequired": true,
       "evidence": "artifacts/test-center/sessions/{session}",
-      "availability": "NOT_TESTED",
-      "unavailableReason": "Requiere dos instaladores versionados y un Windows autorizado.",
-      "nextAction": "Seguir el registro de aceptación física en prototypes/web-shell/BETA_WINDOWS.md."
+      "availability": "READY",
+      "unavailableReason": null,
+      "readyReason": "Sesión preparada. Registra las observaciones físicas.",
+      "nextAction": "Consulta BETA_WINDOWS.md y conserva el ID de la sesión.",
+      "humanInstructions": [
+        "Abre NexSpace desde Inicio y registra RestartBaseline con las islas visibles.",
+        "Sal desde la bandeja. Registra BeforeRestart con -Reference y comprueba que se generó el respaldo.",
+        "Reinicia Windows tú mismo con Inicio → Encendido → Reiniciar. Conserva el ID de sesión.",
+        "Tras iniciar sesión, abre NexSpace desde Inicio y registra AfterRestart con la app abierta.",
+        "Sal de NexSpace y registra RestartClosed con la misma -Reference. Ejecuta -Verify."
+      ]
+    },
+    "windows-beta-upgrade": {
+      "name": "Actualización de una beta instalada",
+      "description": "Comprueba la transición entre dos NSIS distintos en una VM Windows de pruebas.",
+      "component": "Distribución",
+      "category": "Beta instalable",
+      "type": "manual",
+      "platform": "Windows 11 x64",
+      "requirements": [
+        "VM Windows 11 x64 independiente con datos de prueba.",
+        "Dos instaladores verificados de versiones distintas para la misma identidad por usuario."
+      ],
+      "preparation": null,
+      "execution": [
+        [
+          "python",
+          "tools/test-center/beta_next.py",
+          "prepare",
+          "windows-beta-upgrade",
+          "{session}",
+          "{evidence}",
+          "--adapter",
+          "{metadata}"
+        ]
+      ],
+      "observation": [
+        "python",
+        "tools/test-center/beta_next.py",
+        "observe",
+        "windows-beta-upgrade",
+        "{session}",
+        "{evidence}",
+        "--phase",
+        "{phase}",
+        "--operator",
+        "{operator}",
+        "--reference",
+        "{reference}"
+      ],
+      "verification": [
+        "python",
+        "tools/test-center/beta_next.py",
+        "verify",
+        "windows-beta-upgrade",
+        "{session}",
+        "{evidence}"
+      ],
+      "manualEvidence": {
+        "receipt": "beta-next-plan.json",
+        "prefix": "beta-next",
+        "phases": [
+          "transitionbefore",
+          "upgraded",
+          "transitionclosed"
+        ],
+        "referencePhases": [
+          "transitionbefore",
+          "transitionclosed"
+        ]
+      },
+      "acceptanceCriteria": [
+        "Dos NSIS por usuario con versión creciente y SHA-256 distinto, respaldados por sus binarios.",
+        "Biblioteca conservada, integridad SQLite y respaldo de migración si cambió el esquema.",
+        "Un único host con su NexCore y cierre sin residuos."
+      ],
+      "timeoutSeconds": 180,
+      "humanRequired": true,
+      "evidence": "artifacts/test-center/sessions/{session}",
+      "availability": "READY",
+      "unavailableReason": null,
+      "readyReason": "Sesión preparada. Registra las observaciones físicas.",
+      "nextAction": "Consulta BETA_WINDOWS.md y conserva el ID de la sesión.",
+      "humanInstructions": [
+        "En la VM independiente, confirma los datos desechables y registra TransitionBefore con la beta cerrada y -Reference.",
+        "Después de una actualización autorizada en la VM, abre desde Inicio y registra Upgraded.",
+        "Sal desde la bandeja, registra TransitionClosed con la misma -Reference y verifica la sesión."
+      ]
     },
     "windows-beta-uninstall": {
       "name": "Desinstalación y reinstalación",
-      "description": "Cierre limpio, eliminación de binarios y accesos. Los datos sobreviven con la opción predeterminada.",
+      "description": "Comprueba la retirada por usuario, datos preservados y reinstalación compatible en una VM.",
       "component": "Distribución",
       "category": "Beta instalable",
       "type": "manual",
       "platform": "Windows 11 x64",
       "requirements": [
-        "Requiere una beta instalada en Windows aislado o autorizado."
+        "VM Windows 11 x64 independiente con datos desechables y NSIS original."
       ],
       "preparation": null,
-      "execution": [],
-      "verification": null,
+      "execution": [
+        [
+          "python",
+          "tools/test-center/beta_next.py",
+          "prepare",
+          "windows-beta-uninstall",
+          "{session}",
+          "{evidence}",
+          "--adapter",
+          "{metadata}"
+        ]
+      ],
+      "observation": [
+        "python",
+        "tools/test-center/beta_next.py",
+        "observe",
+        "windows-beta-uninstall",
+        "{session}",
+        "{evidence}",
+        "--phase",
+        "{phase}",
+        "--operator",
+        "{operator}",
+        "--reference",
+        "{reference}"
+      ],
+      "verification": [
+        "python",
+        "tools/test-center/beta_next.py",
+        "verify",
+        "windows-beta-uninstall",
+        "{session}",
+        "{evidence}"
+      ],
+      "manualEvidence": {
+        "receipt": "beta-next-plan.json",
+        "prefix": "beta-next",
+        "phases": [
+          "transitionbefore",
+          "uninstalled",
+          "reinstalled",
+          "transitionclosed"
+        ],
+        "referencePhases": [
+          "transitionbefore",
+          "uninstalled",
+          "transitionclosed"
+        ]
+      },
       "acceptanceCriteria": [
-        "Cierre limpio, eliminación de binarios y accesos. Los datos sobreviven con la opción predeterminada."
+        "Respaldo validado antes de retirar el paquete en una VM independiente.",
+        "Sin binarios, acceso de Inicio, acceso de escritorio ni entrada de HKCU tras desinstalar. SQLite conserva su hash.",
+        "Reinstalación compatible con perfiles, configuración y referencias preservados y cierre limpio."
       ],
       "timeoutSeconds": 180,
       "humanRequired": true,
       "evidence": "artifacts/test-center/sessions/{session}",
-      "availability": "NOT_TESTED",
-      "unavailableReason": "Requiere una beta instalada en Windows aislado o autorizado.",
-      "nextAction": "Seguir el registro de aceptación física en prototypes/web-shell/BETA_WINDOWS.md."
+      "availability": "READY",
+      "unavailableReason": null,
+      "readyReason": "Sesión preparada. Registra las observaciones físicas.",
+      "nextAction": "Consulta BETA_WINDOWS.md y conserva el ID de la sesión.",
+      "humanInstructions": [
+        "En la VM independiente, confirma los datos desechables y registra TransitionBefore con la beta cerrada y -Reference.",
+        "Después de una desinstalación autorizada en la VM y conservando los datos, registra Uninstalled con la misma -Reference.",
+        "Reinstala solo en esa VM cuando esté autorizado, abre desde Inicio y registra Reinstalled.",
+        "Sal desde la bandeja, registra TransitionClosed con la misma -Reference y verifica la sesión."
+      ]
     },
     "legacy-lab": {
       "name": "Contrato y ciclo de vida del laboratorio A/B",

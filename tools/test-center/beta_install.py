@@ -111,29 +111,36 @@ def environment():
 
 
 def prepare(identity, folder, adapter, storage):
-    descriptor = pilot.read_json(folder / "session.json")
-    pilot.require((descriptor["id"], descriptor["testId"]) == (identity, SCENARIO), "Sesión de instalación incoherente.")
+    save_plan(identity, folder, adapter, SCENARIO, active_package(storage), environment(), scope="application-restart")
+
+
+def active_package(storage):
     status = pilot.read_json(storage / "build-status.json")
     if status["status"] != "ready":
         raise Blocked("No hay un paquete beta listo en artifacts/beta/windows.")
-    evidence = package(storage, status["id"], status["commit"])
-    plan = dict(evidence, **environment(), session=identity, test=SCENARIO, preparedUtc=stamp(),
-                runnerGitSha=descriptor["gitSha"], scope="application-restart")
-    pilot.write_json(folder / RECEIPT, plan)
+    return package(storage, status["id"], status["commit"])
+
+
+def save_plan(identity, folder, adapter, scenario, evidence, host, *, receipt=RECEIPT, **fields):
+    descriptor = pilot.read_json(folder / "session.json")
+    pilot.require((descriptor["id"], descriptor["testId"]) == (identity, scenario), "Identidad de sesión incoherente.")
+    plan = dict(evidence, **host, session=identity, test=scenario, preparedUtc=stamp(),
+                runnerGitSha=descriptor["gitSha"], **fields)
+    pilot.write_json(folder / receipt, plan)
     pilot.write_json(adapter, dict(buildId=plan["buildId"], gitSha=plan["gitSha"], dirty=plan["dirty"],
-                                  database=plan["database"], nativeEvidence=str(folder / RECEIPT)))
+                                  database=plan["database"], nativeEvidence=str(folder / receipt)))
 
 
 def binding(plan):
     return {key: plan[key] for key in ("session", "test", "buildId", "gitSha", "installerSha256", "preparedUtc")}
 
 
-def context(identity, folder):
-    plan = pilot.read_json(folder / RECEIPT)
+def context(identity, folder, scenario=SCENARIO, receipt=RECEIPT):
+    plan = pilot.read_json(folder / receipt)
     descriptor = pilot.read_json(folder / "session.json")
     pilot.require((plan["session"], plan["test"], plan["buildId"], plan["gitSha"], plan["database"])
-                  == (identity, SCENARIO, descriptor["buildId"], descriptor["gitSha"], descriptor["database"])
-                  and (descriptor["id"], descriptor["testId"]) == (identity, SCENARIO),
+                  == (identity, scenario, descriptor["buildId"], descriptor["gitSha"], descriptor["database"])
+                  and (descriptor["id"], descriptor["testId"]) == (identity, scenario),
                   "El recibo no coincide con la sesión de Windows.")
     return plan
 
@@ -228,7 +235,7 @@ def reference_probe(database, *, path=None, earlier=None):
     try:
         # Read the closed database without SQLite locks or creation of WAL/SHM files in user data.
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as connection:
-            if connection.execute("PRAGMA user_version").fetchone() != (3,):
+            if connection.execute("PRAGMA user_version").fetchone()[0] < 3:
                 raise Blocked("El esquema de la biblioteca no corresponde a esta beta.")
             profile = connection.execute("SELECT active_id FROM profile_state JOIN profiles ON profiles.id=active_id WHERE profile_state.id=1").fetchone()
             if not profile:
@@ -259,11 +266,11 @@ def reference_probe(database, *, path=None, earlier=None):
     return result
 
 
-def read_checkpoints(folder, plan):
+def read_checkpoints(folder, plan, phases=PHASES, prefix="beta-install"):
     records = {}
     last = plan["preparedUtc"]
-    for phase in PHASES:
-        path = folder / f"beta-install-{phase}.json"
+    for phase in phases:
+        path = folder / f"{prefix}-{phase}.json"
         if not path.is_file():
             break
         row = pilot.read_json(path)

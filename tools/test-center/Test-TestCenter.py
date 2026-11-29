@@ -14,6 +14,8 @@ import unittest
 from unittest.mock import patch
 
 import beta_install as beta
+import beta_library as library
+import beta_next as next_beta
 
 
 spec = spec_from_file_location("test_center", Path(__file__).resolve().parents[1] / "test-center.py")
@@ -448,7 +450,7 @@ class MonitorReconnectTests(unittest.TestCase):
         self.assertEqual(self.verify()["status"], "FAIL")
 
 
-class BetaInstallTests(unittest.TestCase):
+class BetaInstallFixture(unittest.TestCase):
     """Synthetic package, registry values and process rows. Only fixture SQLite is read."""
 
     def patch(self, target, name, **options):
@@ -492,18 +494,27 @@ class BetaInstallTests(unittest.TestCase):
         (self.data / "logs").mkdir(parents=True)
         self.db = self.data / "floating.db"
         self.reference = root / "Ensayo único.txt"
+        self.reference.write_bytes(b"Contenido de prueba\n")
+        (self.data / "instance.lock").touch()
         with closing(sqlite3.connect(self.db)) as connection:
             connection.executescript("""PRAGMA user_version=3;
-                CREATE TABLE profiles(id TEXT);
-                CREATE TABLE profile_state(id INTEGER, active_id TEXT);
-                CREATE TABLE items(id TEXT, target TEXT, target_key TEXT);
-                CREATE TABLE container_items(item_id TEXT, container_id TEXT);
-                INSERT INTO profiles VALUES('principal');
-                INSERT INTO profile_state VALUES(1, 'principal');
-                INSERT INTO container_items VALUES('ref', 'archivos');""")
-            connection.execute("INSERT INTO items VALUES('ref', ?, ?)", (str(self.reference), beta.path_key(str(self.reference)).upper()))
+                CREATE TABLE profiles(id TEXT, name TEXT, snapshot TEXT);
+                CREATE TABLE profile_state(id INTEGER, active_id TEXT, default_id TEXT, restore_last INTEGER);
+                CREATE TABLE containers(id TEXT, name TEXT, sort_order INTEGER, is_collapsed INTEGER,
+                    is_position_locked INTEGER, view_mode TEXT, accent_key TEXT, monitor_key TEXT, x INTEGER, y INTEGER,
+                    width INTEGER, height INTEGER);
+                CREATE TABLE items(id TEXT, kind TEXT, target TEXT, target_key TEXT);
+                CREATE TABLE container_items(item_id TEXT, container_id TEXT, sort_order INTEGER, display_name TEXT);
+                CREATE TABLE workspace_state(id INTEGER, revision INTEGER, definition TEXT);
+                INSERT INTO profiles VALUES('principal', 'Principal', NULL);
+                INSERT INTO profile_state VALUES(1, 'principal', 'principal', 1);
+                INSERT INTO workspace_state VALUES(1, 1, '{"theme":"Dark"}');
+                INSERT INTO containers VALUES('archivos', 'Archivos', 0, 0, 0, 'list', '', 'primary', 0, 0, 100, 100);
+                INSERT INTO container_items VALUES('ref', 'archivos', 0, 'Ensayo');""")
+            connection.execute("INSERT INTO items VALUES('ref', 'file', ?, ?)", (str(self.reference), beta.path_key(str(self.reference)).upper()))
             connection.commit()
         self.patch(beta, "PACKAGE_ROOT", new=self.storage)
+        self.patch(library, "BACKUPS", new=root / "backups")
         self.patch(beta, "local_data", return_value=self.install.parent)
         self.patch(beta, "installer_version", return_value=self.version)
         self.registry = self.patch(beta, "registration", return_value=dict(
@@ -516,18 +527,20 @@ class BetaInstallTests(unittest.TestCase):
     def command(self, tokens, values, folder, phase, deadline):
         argv = [str(values.get(token, token)) for token in tokens[2:]]
         output = StringIO()
-        with patch.object(sys, "argv", ["beta_install.py", *argv]), redirect_stdout(output):
-            code = beta.main()
+        module = next_beta if Path(tokens[1]).name == "beta_next.py" else beta
+        with patch.object(sys, "argv", [tokens[1], *argv]), redirect_stdout(output):
+            code = module.main()
         path = folder / f"{phase}.stdout.log"
         path.write_text(output.getvalue(), encoding="utf-8")
         return code, path, app.last_message(path)
 
-    def start(self):
-        result = self.center.run(beta.SCENARIO)
+    def start(self, scenario=beta.SCENARIO):
+        result = self.center.run(scenario)
         self.assertEqual(result["status"], "BLOCKED")
         self.assertEqual(result["buildId"], self.build)
         self.assertEqual(result["gitSha"], self.commit)
-        self.registry.assert_not_called()
+        if scenario == beta.SCENARIO:
+            self.registry.assert_not_called()
         return result["id"]
 
     def sample(self, pid, after=None):
@@ -541,8 +554,8 @@ class BetaInstallTests(unittest.TestCase):
     def observe(self, identity, phase, outcome="pass", reference=None):
         return self.center.observe(identity, phase, outcome, "Observación de la prueba automatizada.", reference)
 
-    def checkpoint(self, identity, phase):
-        return app.pilot.read_json(self.center.folder(identity) / f"beta-install-{phase}.json")
+    def checkpoint(self, identity, phase, prefix="beta-install"):
+        return app.pilot.read_json(self.center.folder(identity) / f"{prefix}-{phase}.json")
 
     def record_openings(self, identity):
         self.observe(identity, "authorization")
@@ -554,6 +567,8 @@ class BetaInstallTests(unittest.TestCase):
         self.sample(400, self.checkpoint(identity, "trayclosed")["observedUtc"])
         self.observe(identity, "referencereopened")
 
+
+class BetaInstallTests(BetaInstallFixture):
     def test_historical_blocked_is_untouched_and_new_session_is_independent(self):
         old = "0ebb64c444044be5bf4ce20869e5ecfb"
         folder, session = self.center.session(old, test=beta.SCENARIO)
@@ -659,6 +674,157 @@ class BetaInstallTests(unittest.TestCase):
         app.pilot.write_json(self.center.folder(second) / "beta-install-authorization.json", row)
         # The command boundary maps an invalid evidence binding to the existing ERROR status.
         self.assertEqual(self.center.verify(second)["status"], "ERROR")
+
+
+class BetaNextTests(BetaInstallFixture):
+    def setUp(self):
+        super().setUp()
+        self.machine = self.patch(next_beta, "windows_identity", return_value={"machineSha256": "a" * 64, "vm": True})
+        self.boot = self.patch(next_beta, "boot_evidence", return_value=self.boot_row("2020-01-01T00:00:00Z", 125))
+        self.links = self.patch(next_beta, "shortcuts", return_value={"menu": ["NexSpace.lnk"], "desktop": True})
+
+    def boot_row(self, start, record_id):
+        return dict(bootUtc=start, eventStartUtc=start, eventUtc=start, recordId=record_id,
+                    eventId=12, provider="Microsoft-Windows-Kernel-General")
+
+    def point(self, identity, phase):
+        return self.checkpoint(identity, phase, next_beta.PREFIX)
+
+    def initial_restart(self):
+        identity = self.start(next_beta.RESTART)
+        plan = app.pilot.read_json(self.center.folder(identity) / next_beta.RECEIPT)
+        self.sample(200, plan["preparedUtc"])
+        self.assertTrue(self.observe(identity, "restartbaseline")["checkpointRecorded"])
+        self.assertFalse(self.observe(identity, "beforerestart", reference=str(self.reference))["checkpointRecorded"])
+        self.rows.return_value = []
+        self.assertTrue(self.observe(identity, "beforerestart", reference=str(self.reference))["checkpointRecorded"])
+        return identity
+
+    def after_restart(self, identity):
+        cutoff = (datetime.fromisoformat(self.point(identity, "beforerestart")["observedUtc"]) + timedelta(milliseconds=1)).isoformat()
+        self.boot.return_value = self.boot_row(cutoff, self.boot.return_value["recordId"] + 1)
+        self.sample(300, cutoff)
+        self.assertTrue(self.observe(identity, "afterrestart")["checkpointRecorded"])
+        self.rows.return_value = []
+
+    def test_consistent_backup_with_unique_manifests_and_source_untouched(self):
+        original = app.pilot.snapshot(self.data)
+        self.sample(120)
+        with self.assertRaises(beta.Blocked), library.inactive(self.db):
+            self.fail("The library was opened while NexSpace was running")
+        self.rows.return_value = []
+        with library.inactive(self.db):
+            first, second = library.backup(self.db), library.backup(self.db)
+        self.assertNotEqual(first["manifest"], second["manifest"])
+        self.assertEqual(first["library"], second["library"])
+        self.assertEqual(app.pilot.snapshot(self.data), original)
+        library.verify_backup(first)
+        (Path(first["manifest"]).parent / "floating.db").write_bytes(b"invalid")
+        with self.assertRaises(beta.Failed):
+            library.verify_backup(first)
+        library.verify_backup(second)
+
+    def test_restart_requires_new_boot_and_preserves_reference_configuration_and_original(self):
+        identity = self.initial_restart()
+        self.sample(300)
+        self.assertFalse(self.observe(identity, "afterrestart")["checkpointRecorded"])
+        self.assertEqual(self.center.verify(identity)["status"], "BLOCKED")
+        self.after_restart(identity)
+        self.assertTrue(self.observe(identity, "restartclosed", reference=str(self.reference))["checkpointRecorded"])
+        result = self.center.verify(identity)
+        self.assertEqual((result["status"], result["details"]["osRestart"]), ("PASS", "PASS"))
+        self.assertTrue(Path(result["details"]["backup"]).is_file())
+
+    def test_changed_test_file_or_preferences_fail_restart(self):
+        for change in ("file", "workspace"):
+            with self.subTest(change=change):
+                identity = self.initial_restart()
+                self.after_restart(identity)
+                if change == "file":
+                    self.reference.write_bytes(b"other content")
+                else:
+                    with closing(sqlite3.connect(self.db)) as db:
+                        db.execute("UPDATE workspace_state SET definition=?", ('{"theme":"Light"}',))
+                        db.commit()
+                self.assertEqual(self.observe(identity, "restartclosed", reference=str(self.reference))["status"], "FAIL")
+                self.assertEqual(self.center.verify(identity)["status"], "FAIL")
+
+    def test_mismatched_event_or_reuse_of_record_is_blocked(self):
+        first = self.boot_row("2026-10-10T00:00:00Z", 1)
+        after = self.boot_row("2026-10-10T01:00:00Z", 1)
+        with self.assertRaises(beta.Blocked):
+            next_beta.require_restart(first, after, "2026-10-10T00:30:00Z")
+        after.update(recordId=2, eventStartUtc=first["bootUtc"])
+        with self.assertRaises(beta.Blocked):
+            next_beta.require_restart(first, after, "2026-10-10T00:30:00Z")
+
+    def test_real_machine_with_one_version_blocked_before_reading_installation(self):
+        self.machine.return_value["vm"] = False
+        for scenario in (next_beta.UNINSTALL, next_beta.UPGRADE):
+            result = self.center.run(scenario)
+            self.assertEqual(result["status"], "BLOCKED")
+            self.assertIn("VM Windows", result["reason"])
+            self.assertFalse((self.center.folder(result["id"]) / next_beta.RECEIPT).exists())
+        self.assertIn("segundo instalador", result["reason"])
+        self.registry.assert_not_called()
+
+    def test_uninstall_requires_absence_then_compatible_reinstall_in_fixture(self):
+        identity = self.start(next_beta.UNINSTALL)
+        self.observe(identity, "transitionbefore", reference=str(self.reference))
+        paths = (beta.HOST, beta.CORE, "uninstall.exe")
+        binaries = {name: (self.install / name).read_bytes() for name in paths}
+        for name in paths:
+            (self.install / name).unlink()
+        self.links.return_value = {"menu": [], "desktop": False}
+        with patch.object(next_beta.winreg, "OpenKey", side_effect=FileNotFoundError):
+            self.assertTrue(self.observe(identity, "uninstalled", reference=str(self.reference))["checkpointRecorded"])
+        for name, content in binaries.items():
+            (self.install / name).write_bytes(content)
+        self.links.return_value = {"menu": ["NexSpace.lnk"], "desktop": False}
+        self.sample(330, self.point(identity, "uninstalled")["observedUtc"])
+        self.observe(identity, "reinstalled")
+        self.rows.return_value = []
+        self.observe(identity, "transitionclosed", reference=str(self.reference))
+        self.assertEqual(self.center.verify(identity)["status"], "PASS")
+
+    def prepare_upgrade_fixture(self):
+        self.assertEqual(self.center.run(next_beta.UPGRADE)["status"], "BLOCKED")
+        version = "0.2.0-beta.2"
+        build = "cccccccc-" + "d" * 32
+        folder = self.storage / "builds" / build
+        shutil.copytree(self.package, folder)
+        setup = folder / f"NexSpace_{version}_x64-setup.exe"
+        setup.write_bytes(b"Later NSIS fixture")
+        source = dict(self.manifest, id=build, commit="c" * 40, version=version,
+                      installer=dict(file=setup.name, sha256=app.pilot.digest(setup), bytes=setup.stat().st_size))
+        app.pilot.write_json(folder / "package.json", source)
+        self.patch(beta, "installer_version", side_effect=lambda path: self.version if path.parent == self.package else version)
+        identity = self.start(next_beta.UPGRADE)
+        self.observe(identity, "transitionbefore", reference=str(self.reference))
+        self.registry.return_value["DisplayVersion"] = version
+        self.sample(350, self.point(identity, "transitionbefore")["observedUtc"])
+        self.assertTrue(self.observe(identity, "upgraded")["checkpointRecorded"])
+        self.rows.return_value = []
+        return identity
+
+    def test_upgrade_requires_distinct_new_package_and_detects_missing_migration_backup(self):
+        identity = self.prepare_upgrade_fixture()
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("PRAGMA user_version=4")
+        result = self.observe(identity, "transitionclosed", reference=str(self.reference))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertIn("respaldo de migración", result["reason"])
+
+    def test_upgrade_accepts_valid_migration_in_fixture(self):
+        identity = self.prepare_upgrade_fixture()
+        instant = self.point(identity, "transitionbefore")["technical"]["backup"]
+        migration = self.data / "backups" / "floating.db.pre-v4-fixture.bak"
+        migration.parent.mkdir()
+        shutil.copyfile(Path(instant["manifest"]).parent / "floating.db", migration)
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("PRAGMA user_version=4")
+        self.assertTrue(self.observe(identity, "transitionclosed", reference=str(self.reference))["checkpointRecorded"])
+        self.assertEqual(self.center.verify(identity)["status"], "PASS")
 
 
 if __name__ == "__main__":

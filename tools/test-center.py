@@ -258,7 +258,7 @@ class Center:
                         pilot.write_json(folder / "session.json", session)
                 if test["humanRequired"]:
                     if test.get("manualEvidence"):
-                        return result("BLOCKED", "Sesión preparada para documentar la instalación existente.",
+                        return result("BLOCKED", test.get("readyReason", "Sesión preparada para documentar la instalación existente."),
                                       details={"instructions": test["humanInstructions"]})
                     if test_id == "performance-hours":
                         if performance_mode == "prepare":
@@ -475,8 +475,8 @@ class Center:
                 raise ValueError("Indica una sesión guiada que admita observaciones.")
             pilot.require(phase in phases and outcome in outcomes and note and note.strip(),
                           "Indica la fase, el resultado observado y una nota.")
-            pilot.require(not reference or (manual and phase == manual.get("referencePhase")),
-                          "-Reference solo se admite en la fase de cierre de la beta.")
+            reference_phases = manual.get("referencePhases", [manual.get("referencePhase")]) if manual else []
+            pilot.require(not reference or phase in reference_phases, "Esta fase no admite -Reference.")
             attempt = folder / f"observe-{uuid.uuid4().hex}"
             attempt.mkdir()
             operator_file = attempt / "operator.json"
@@ -657,6 +657,8 @@ def markdown(rows):
                           f"- SHA-256 del instalador · `{package['installerSha256']}`"])
         if (row.get("details") or {}).get("osRestart") == "NOT_TESTED":
             lines.append("- Persistencia tras reiniciar Windows · NOT_TESTED")
+        if backup := (row.get("details") or {}).get("backup"):
+            lines.append(f"- Respaldo validado · {backup}")
         if trace := row.get("monitorTrace"):
             lines.append(f"- Traza automática de topología · {trace}")
     if not rows:
@@ -698,7 +700,9 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--phase", choices=("during", "after", "keyboard", "narrator", "incident", "responsiveness",
                                             "baseline", "moved", "disconnected", "reconnected", "authorization",
-                                            "installed", "startmenu", "trayclosed", "referencereopened"))
+                                            "installed", "startmenu", "trayclosed", "referencereopened",
+                                            "restartbaseline", "beforerestart", "afterrestart", "restartclosed",
+                                            "transitionbefore", "uninstalled", "reinstalled", "upgraded", "transitionclosed"))
     parser.add_argument("--outcome", choices=("pass", "fail", "blocked"))
     parser.add_argument("--note")
     parser.add_argument("--reference")

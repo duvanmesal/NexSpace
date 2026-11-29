@@ -95,7 +95,71 @@ La sesión nueva queda BLOCKED mientras falten observaciones. El plan debe corre
 
 Comprueba `checkpointRecorded: true` antes de avanzar. `-Verify` revisa el mismo paquete, el cierre de los procesos observados y la identidad de la referencia en SQLite. La consulta usa modo inmutable de solo lectura con la aplicación cerrada. Si hay un WAL o journal pendiente, el banco deja la comprobación BLOCKED. La persistencia tras reiniciar **Windows** queda NOT_TESTED. Guarda el ID para retomar el mismo ensayo. El recibo histórico `0ebb64c444044be5bf4ce20869e5ecfb` conserva su resultado BLOCKED.
 
-`windows-beta-upgrade` y `windows-beta-uninstall` permanecen NOT_TESTED. Para habilitar sus recorridos, el catálogo admite un recibo, fases de observación y un verificador diferido que no dependen de abrir un piloto. Cada escenario requerirá sus propios puntos de control y evidencia física.
+La instalación 0.2.0-beta.1 obtuvo **PASS físico 4/4** en la sesión `871370a497554b6488034a70b1676f71`, build `a33a1661-5d93f078752a4fd89e5bd9b06dc5ec1f`. La referencia `NexSpace-Prueba-Beta.txt` persistió tras reabrir NexSpace. El informe de esa sesión conserva su alcance original.
+
+## Respaldar la biblioteca instalada
+
+Sal desde la bandeja y ejecuta desde el repositorio:
+
+```powershell
+python -X utf8 .\tools\test-center\beta_library.py backup
+```
+
+El comando exige que NexSpace y NexCore estén cerrados y toma el bloqueo existente de la biblioteca. Abre el SQLite original en modo inmutable de solo lectura, copia su contenido con la API de respaldo, verifica el SHA-256 del original y valida la copia con `integrity_check` y `foreign_key_check`. Compara el estado lógico antes de publicar `manifest.json`. Cada ejecución escribe `floating.db` y su manifiesto en un directorio nuevo bajo `artifacts/beta/backups/`, excluido de Git. Perfiles, contenedores, referencias y configuración quedan en el SQLite respaldado. Los archivos referenciados, la caché WebView2 y los logs permanecen en sus ubicaciones. Un WAL o journal pendiente obliga a esperar un cierre normal. Conserva el respaldo de forma privada porque la base incluye rutas de referencia. [API de respaldo de SQLite](https://sqlite.org/backup.html) · [Lectura con WAL](https://www.sqlite.org/wal.html#read_only_databases).
+
+## Aceptar persistencia después de reiniciar Windows
+
+Usa el mismo usuario y la misma topología de pantallas durante el recorrido. Conserva el perfil y la referencia de prueba existentes. El comando de preparación consulta la instalación y Windows en modo lectura. Las acciones de Inicio, bandeja y reinicio son del operador.
+
+```powershell
+$ensayo = .\tools\NexSpace-Test.ps1 -Test windows-beta-restart | ConvertFrom-Json
+$id = $ensayo.id
+$ensayo | Select-Object id, status, reason, nativeEvidence
+```
+
+Si ya tienes una sesión preparada para este recorrido, usa su ID y continúa con las observaciones. Introduce una nota real por fase. Usa `-Outcome Fail` o `Blocked` cuando corresponda y avanza solo con `checkpointRecorded: true`.
+
+1. **RestartBaseline.** Abre NexSpace desde Inicio, comprueba el perfil activo y la referencia `NexSpace-Prueba-Beta.txt`. Registra la observación con las islas abiertas.
+
+   ```powershell
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase RestartBaseline -Outcome Pass -Note (Read-Host 'Perfil, islas y referencia iniciales')
+   ```
+
+2. **BeforeRestart.** Sal desde la bandeja, espera el cierre e indica la ruta completa del archivo de prueba. Este punto registra el SHA-256 del original, perfiles, referencias, preferencias, estado inicial de Windows y una copia SQLite validada. Conserva el ID antes de reiniciar.
+
+   ```powershell
+   $archivo = Read-Host 'Ruta absoluta de NexSpace-Prueba-Beta.txt'
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase BeforeRestart -Outcome Pass -Reference $archivo -Note (Read-Host 'Cómo cerró la beta')
+   $id
+   ```
+
+3. Usa **Inicio → Encendido → Reiniciar**. Tras iniciar sesión, abre NexSpace de nuevo desde Inicio y comprueba las islas, el perfil, la referencia y la configuración. Vuelve al repositorio y registra **AfterRestart** con NexSpace abierto.
+
+   ```powershell
+   $id = Read-Host 'ID de la sesión que guardaste antes de reiniciar'
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase AfterRestart -Outcome Pass -Note (Read-Host 'Qué apareció tras reiniciar Windows y abrir desde Inicio')
+   ```
+
+4. Sal desde la bandeja y registra **RestartClosed** con la misma ruta de prueba. Verifica y genera el informe.
+
+   ```powershell
+   $archivo = Read-Host 'La misma ruta absoluta del archivo de prueba'
+   .\tools\NexSpace-Test.ps1 -Observe -Session $id -Phase RestartClosed -Outcome Pass -Reference $archivo -Note (Read-Host 'Qué observaste en el cierre final')
+   .\tools\NexSpace-Test.ps1 -Verify -Session $id
+   .\tools\NexSpace-Test.ps1 -Report -Session $id
+   ```
+
+El verificador exige un nuevo `LastBootUpTime` con un evento 12 de `Microsoft-Windows-Kernel-General` correspondiente, posterior al cierre inicial y en la misma máquina. También comprueba el segundo cierre, el respaldo, el estado de la biblioteca y el hash del original. Reabrir NexSpace durante el mismo arranque deja el resultado BLOCKED. [LastBootUpTime](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem) · [Eventos de arranque de Windows](https://learn.microsoft.com/en-us/troubleshoot/windows-server/performance/troubleshoot-unexpected-reboots-system-event-logs).
+
+## Aceptar desinstalación o actualización en una VM
+
+Prepara una VM Windows 11 x64 independiente con cuenta y biblioteca desechables, y copia los artefactos íntegros en su checkout. El preflight verifica que la máquina se identifica como virtual. La nota inicial debe confirmar que la VM y sus datos están aislados. Las sesiones quedan BLOCKED si faltan las condiciones. Ningún comando de Test Center ejecuta un instalador o desinstalador.
+
+Para desinstalación usa `-Test windows-beta-uninstall`. Con la beta cerrada registra `TransitionBefore` con `-Reference` para obtener el respaldo. Tras una desinstalación autorizada en la VM, deja desmarcada la opción de borrado y registra `Uninstalled` con la misma `-Reference`. Se verifica ausencia de HKCU, accesos y binarios, y conserva el hash de SQLite. Tras una reinstalación compatible autorizada en esa VM, abre desde Inicio y registra `Reinstalled`.
+
+Para actualización usa `-Test windows-beta-upgrade`. Requiere el NSIS exacto de la instalación inicial y otro NSIS de versión superior con SHA-256 distinto. El plan identifica ambos paquetes. Registra `TransitionBefore` con `-Reference` y la beta cerrada. Después de actualizar en la VM, abre desde Inicio y registra `Upgraded`. Se cotejan HKCU y los binarios con la versión posterior. Si cambia el esquema, el verificador exige un nuevo respaldo de migración íntegro del estado inicial.
+
+Para ambos escenarios usa `-Observe -Session $id -Phase <fase> -Outcome Pass -Note <observación>` y añade `-Reference $archivo` donde se indica. Tras comprobar perfiles y referencias en la versión final, sal desde la bandeja y registra `TransitionClosed` con la misma `-Reference`. Termina con `-Verify -Session $id` y `-Report -Session $id`. El cierre comprueba host, NexCore y los procesos descendientes observados. Las operaciones sobre la instalación real del operador quedan fuera de estos recorridos.
 
 ## Alcance de seguridad
 
