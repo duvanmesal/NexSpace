@@ -52,6 +52,27 @@ public sealed class ItemSearchTests
         Item("Notas.txt", @"C:\Docs\notas.txt"),
     ];
 
+    [Theory]
+    [InlineData("Juegos", "juegos", true)]
+    [InlineData("Juegos", "JUE", true)]
+    [InlineData("Música y vídeo", "musica video", true)]
+    [InlineData("Juegos de mesa", "mesa", true)]
+    [InlineData("Juegos", "mesa", false)]
+    [InlineData("Juegos", "", false)]
+    [InlineData("", "juegos", false)]
+    public void ScoreName_matches_every_token_ignoring_case_and_accents(string name, string query, bool matches) =>
+        Assert.Equal(matches, ItemSearch.ScoreName(name, query) > 0);
+
+    [Fact]
+    public void ScoreName_ranks_exact_then_prefix_then_word_start_then_substring()
+    {
+        var exact = ItemSearch.ScoreName("juegos", "juegos");
+        var prefix = ItemSearch.ScoreName("juegos de mesa", "juegos");
+        var word = ItemSearch.ScoreName("mis juegos", "juegos");
+        var inside = ItemSearch.ScoreName("minijuegos", "juegos");
+        Assert.True(exact > prefix && prefix > word && word > inside && inside > 0);
+    }
+
     [Fact]
     public void Empty_query_matches_nothing() => Assert.Empty(ItemSearch.Run(Library, "   "));
 

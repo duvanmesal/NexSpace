@@ -43,7 +43,8 @@ export type Page = {
 };
 export type SearchResult = { query: string; total: number; rows: Row[]; art: Record<string, string | null> };
 export type GlobalHit = { row: Row; ownerId: string; owner: string; isCategory: boolean };
-export type GlobalResult = { query: string; total: number; rows: GlobalHit[]; art: Record<string, string | null> };
+export type OwnerHit = { id: string; name: string; isCategory: boolean; count: number };
+export type GlobalResult = { query: string; total: number; rows: GlobalHit[]; owners: OwnerHit[]; art: Record<string, string | null> };
 export type Plan = {
   mode: string;
   rules: string[];

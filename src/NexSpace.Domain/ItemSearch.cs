@@ -29,6 +29,28 @@ public static class ItemSearch
         return hits.OrderByDescending(h => h.Score).ThenBy(h => h.Index).Take(Math.Clamp(limit, 1, 5000)).ToArray();
     }
 
+    /// <summary>
+    /// Relevance of a container or category <em>name</em> for the query (0 = no match). Every token must appear
+    /// (AND); accents and case are ignored. Used by global search so "juegos" finds the container called Juegos.
+    /// </summary>
+    public static int ScoreName(string? name, string? query)
+    {
+        var tokens = Tokens(query);
+        var folded = ItemCatalog.Fold(name ?? "");
+        if (tokens.Count == 0 || folded.Length == 0) return 0;
+        var total = 0;
+        foreach (var token in tokens)
+        {
+            var score = folded == token ? 120
+                : folded.StartsWith(token, StringComparison.Ordinal) ? 100
+                : WordStarts(folded, token) ? 80
+                : folded.Contains(token, StringComparison.Ordinal) ? 60 : 0;
+            if (score == 0) return 0;
+            total += score;
+        }
+        return total;
+    }
+
     /// <summary>0 means "no match". Every token must match somewhere (AND).</summary>
     public static int Score(ContainerItemReference item, IReadOnlyList<string> tokens)
     {

@@ -5,6 +5,9 @@ namespace NexSpace.Application;
 /// <summary>A match with the place it lives in, so global results can name their container.</summary>
 public sealed record LibraryHit(OrderOwner Owner, string OwnerName, SearchHit Hit);
 
+/// <summary>A container or category whose own name matches the query.</summary>
+public sealed record OwnerHit(OrderOwner Owner, string Name, int Count, int Score);
+
 /// <summary>Searches only the references NexSpace already manages; it never walks the file system.</summary>
 public sealed class LibrarySearchService(ContainerService containers, WorkspaceService workspace)
 {
@@ -28,5 +31,27 @@ public sealed class LibrarySearchService(ContainerService containers, WorkspaceS
             .ThenBy(r => r.OwnerName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(r => r.Hit.Index)
             .Take(Math.Clamp(limit, 1, 1000)).ToArray();
+    }
+
+    /// <summary>
+    /// Containers and categories whose <em>name</em> matches. Follows the same visibility rule as <see cref="Global"/>.
+    /// Categories linked to a container are skipped because they are views of it.
+    /// </summary>
+    public IReadOnlyList<OwnerHit> Owners(string? query, Func<Guid, bool> isVisible, bool includeHidden = false, int limit = 20)
+    {
+        var results = new List<OwnerHit>();
+        foreach (var container in containers.GetAll())
+        {
+            if (!includeHidden && !isVisible(container.Id)) continue;
+            var score = ItemSearch.ScoreName(container.Name, query);
+            if (score > 0) results.Add(new OwnerHit(new OrderOwner(container.Id, false), container.Name, container.Items.Count, score));
+        }
+        foreach (var category in workspace.Load().Categories.Where(c => c.ContainerId is null))
+        {
+            var score = ItemSearch.ScoreName(category.Name, query);
+            if (score > 0) results.Add(new OwnerHit(new OrderOwner(category.Id, true), category.Name, category.Items.Count, score));
+        }
+        return results.OrderByDescending(o => o.Score).ThenBy(o => o.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(Math.Clamp(limit, 1, 100)).ToArray();
     }
 }

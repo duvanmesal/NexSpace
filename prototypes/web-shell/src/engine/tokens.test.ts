@@ -73,3 +73,15 @@ test("floating surfaces (menus, sheets, toasts) are opaque enough to cover the c
     }
   }
 });
+
+test("los puntos del paginador (glifo al 70 %) se distinguen del vidrio sobre cualquier fondo", () => {
+  for (const [name, selector] of materials) {
+    const wash = token(selector, "--nx-wash");
+    const glyph = token(":root", "--nx-glyph");
+    for (const backdrop of backdrops) {
+      const surface = over(wash, backdrop);
+      const dot = mix(surface, glyph.rgb, 0.7 * glyph.alpha);
+      assert.ok(contrast(dot, surface) >= 3, `${name} punto sobre ${backdrop}`);
+    }
+  }
+});

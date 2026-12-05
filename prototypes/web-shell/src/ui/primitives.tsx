@@ -37,14 +37,29 @@ export function Button({
   );
 }
 
+/**
+ * Soft line-break opportunities after `.`, `_`, `-` and `/` inside a name, so «Informe.docx» wraps at the dot
+ * instead of in the middle of a word. Text content is unchanged.
+ */
+export function softBreaks(text: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  const parts = text.split(/([._\-/])/);
+  parts.forEach((part, i) => {
+    if (!part) return;
+    out.push(part);
+    if (i % 2 === 1) out.push(<wbr key={i} />);
+  });
+  return out;
+}
+
 /** Text with the matched part of a search emphasised. */
 export function Highlighted({ text, query }: { text: string; query: string }) {
   const ranges = highlightRanges(text, query);
-  if (!ranges.length) return <>{text}</>;
+  if (!ranges.length) return <>{softBreaks(text)}</>;
   const parts: React.ReactNode[] = [];
   let at = 0;
   ranges.forEach(([start, end], i) => {
-    if (start > at) parts.push(text.slice(at, start));
+    if (start > at) parts.push(...softBreaks(text.slice(at, start)));
     parts.push(
       <mark className="nx-mark-hit" key={i}>
         {text.slice(start, end)}
@@ -52,7 +67,7 @@ export function Highlighted({ text, query }: { text: string; query: string }) {
     );
     at = end;
   });
-  if (at < text.length) parts.push(text.slice(at));
+  if (at < text.length) parts.push(...softBreaks(text.slice(at)));
   return <>{parts}</>;
 }
 
@@ -88,7 +103,7 @@ export function useToasts() {
     (text: string, options: { kind?: Toast["kind"]; action?: Toast["action"]; ms?: number } = {}) => {
       const id = ++serial.current;
       setToasts((all) => [...all.slice(-2), { id, text, kind: options.kind ?? "info", action: options.action }]);
-      window.setTimeout(() => dismiss(id), options.ms ?? (options.action ? 9000 : 4500));
+      window.setTimeout(() => dismiss(id), options.ms ?? (options.action ? 7000 : 4000));
     },
     [dismiss],
   );

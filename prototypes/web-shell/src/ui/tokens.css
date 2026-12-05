@@ -40,7 +40,9 @@
   /* Tinta y bordes */
   --nx-ink: #f4f7fb;
   --nx-ink-2: rgba(244, 247, 251, 0.78);
-  --nx-ink-3: rgba(244, 247, 251, 0.64);
+  --nx-ink-3: rgba(244, 247, 251, 0.66);
+  --nx-glyph: rgba(244, 247, 251, 0.82); /* marcas no textuales (puntos, tiradores): mínimo 3:1 */
+  --nx-label-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
   --nx-edge: rgba(255, 255, 255, 0.16);
   --nx-edge-strong: rgba(255, 255, 255, 0.32);
   --nx-rule: rgba(255, 255, 255, 0.1);
@@ -55,8 +57,8 @@
   --nx-sel-edge: color-mix(in srgb, var(--accent) 55%, transparent);
 
   /* Material: vidrio (predeterminado) */
-  --nx-wash: rgba(20, 24, 30, 0.82);
-  --nx-wash-2: rgba(34, 40, 48, 0.86);
+  --nx-wash: rgba(20, 24, 30, 0.88);
+  --nx-wash-2: rgba(34, 40, 48, 0.9);
   /* Superficies que flotan sobre contenido propio (menús, hojas, avisos): casi opacas para leerse siempre. */
   --nx-float: rgba(27, 32, 40, 0.97);
   --nx-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0) 44%),
@@ -90,8 +92,8 @@
 
 /* Reforzado: más opaco, para fotografías con mucho detalle o fondos claros muy brillantes. */
 :root[data-material="reinforced"] {
-  --nx-wash: rgba(17, 20, 26, 0.9);
-  --nx-wash-2: rgba(30, 35, 43, 0.92);
+  --nx-wash: rgba(17, 20, 26, 0.94);
+  --nx-wash-2: rgba(30, 35, 43, 0.95);
   --nx-float: rgba(24, 28, 35, 0.99);
 }
 

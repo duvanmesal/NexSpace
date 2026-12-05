@@ -28,6 +28,11 @@ const lib: Record<string, Item[]> = {
   [G2]: build(5, "Juego · "),
   [G3]: build(3, "App · "),
 };
+if (params.get("labels") === "1") {
+  // Nombres difíciles para comprobar los saltos de línea de las etiquetas.
+  const extra = ["Herramientas", "Bibliografía.docx", "Presupuesto_2027-final.xlsx"].map((name, i): Item => ({ id: `30000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`, name, kind: "File", status: "available", added: -3 + i, ext: "docx", category: "Documento" }));
+  lib[G1] = [...extra, ...lib[G1]];
+}
 const history: Record<string, string[][]> = {};
 let ui = { ...DEFAULT_UI, ...JSON.parse(params.get("ui") || "{}") };
 let size = 44;
@@ -76,7 +81,10 @@ Object.assign(window, {
         case "search": { const f = search(list0, r.query); return { query: r.query, total: f.length, rows: f.slice(0, 60).map(({ item, index }) => row(item, index)), art: {} }; }
         case "searchAll": {
           const rows = Object.entries(lib).filter(([id]) => r.flag || id !== G3).flatMap(([id, l]) => search(l, r.query).map(({ item, index }) => ({ row: row(item, index), ownerId: id, owner: id === G1 ? "Archivos" : id === G2 ? "Juegos" : "Aplicaciones", isCategory: false })));
-          return { query: r.query, total: rows.length, rows: rows.slice(0, 60), art: {} };
+          const names: Record<string, string> = { [G1]: "Archivos", [G2]: "Juegos", [G3]: "Aplicaciones" };
+          const tokens = fold(r.query).split(/\s+/).filter(Boolean);
+          const owners = Object.entries(names).filter(([id, n]) => (r.flag || id !== G3) && tokens.length > 0 && tokens.every((t) => fold(n).includes(t))).map(([id, n]) => ({ id, name: n, isCategory: false, count: lib[id].length }));
+          return { query: r.query, total: rows.length, rows: rows.slice(0, 60), owners, art: {} };
         }
         case "organizePreview": case "organizeApply": {
           const p = plan(list0, r.mode);

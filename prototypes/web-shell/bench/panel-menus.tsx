@@ -233,6 +233,8 @@ async function test() {
   } else {
     await caseOf("contenedor: elegir una opción, contraer y expandir", async () => {
       await tap(options);
+      await select(button("Vista y tamaño")); // las opciones se agrupan en submenús para caber en la ventana
+      require(menu(), "El submenú cerró el menú.");
       await select(button("Mostrar lista"));
       require(!menu() && calls.at(-1) === "listView:" && document.querySelector("section.rows"),
               "La selección no cerró Opciones o no cambió a lista.");

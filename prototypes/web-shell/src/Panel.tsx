@@ -23,6 +23,8 @@ import {
   Plus,
   Rows3,
   Ruler,
+  Settings2,
+  SlidersHorizontal,
   Search,
   SearchX,
   Shapes,
@@ -59,10 +61,12 @@ import {
   type Density,
 } from "./engine/layout";
 import { matchesShortcut } from "./engine/text";
+import { placeMenu, type Box } from "./engine/placement";
 
+type MenuView = "main" | "organize" | "view" | "manage";
 type PanelMenu =
-  | { kind: "options"; trigger: HTMLButtonElement; view: "main" | "organize" }
-  | { kind: "entry"; trigger: HTMLButtonElement; row: Row; located?: boolean };
+  | { kind: "options"; trigger: HTMLButtonElement; view: MenuView }
+  | { kind: "entry"; trigger: HTMLButtonElement; row: Row; located?: boolean; point?: { x: number; y: number } };
 
 const ORGANIZE_MODES: Array<{ mode: string; label: string; icon: React.ReactNode }> = [
   { mode: "name-asc", label: "Nombre (A–Z)", icon: <ArrowDownAZ /> },
@@ -83,7 +87,7 @@ function Mark({ name }: { name: string }) {
 
 function Art({ row, art }: { row: Row; art: Record<string, string | null> }) {
   return art[row.key] ? (
-    <img alt="" className="nx-art" src={"data:image/png;base64," + art[row.key]} />
+    <img alt="" className="nx-art" draggable={false} src={"data:image/png;base64," + art[row.key]} />
   ) : row.kind === "Folder" ? (
     <Folder className="nx-art" />
   ) : (
@@ -310,14 +314,49 @@ export function Panel() {
     art: page?.art ?? {},
   });
 
+  // Closing the preview returns the keyboard to the options button instead of dropping focus.
+  const hadSheet = useRef(false);
+  useEffect(() => {
+    if (sheet) hadSheet.current = true;
+    else if (hadSheet.current) {
+      hadSheet.current = false;
+      main.current?.closest("main")?.querySelector<HTMLElement>('button[aria-label="Opciones"]')?.focus({ preventScroll: true });
+    }
+  }, [sheet]);
+
   // ───────── Menú contextual: descarte y foco ─────────
   function closeMenuAndRestoreFocus() {
     setMenu(undefined);
     if (menu?.trigger.isConnected) menu.trigger.focus({ preventScroll: true });
   }
+  // Places the menu next to its anchor inside the window; what does not fit scrolls inside the menu.
+  function placeSurface(surface: HTMLElement, current: PanelMenu) {
+    const card = surface.offsetParent as HTMLElement | null;
+    if (!card) return;
+    const frame = card.getBoundingClientRect();
+    const bounds: Box = { x: 0, y: 0, width: card.clientWidth, height: card.clientHeight };
+    const rect = current.trigger.getBoundingClientRect();
+    const anchor: Box =
+      current.kind === "entry" && current.point
+        ? { x: current.point.x - frame.left, y: current.point.y - frame.top, width: 0, height: 0 }
+        : { x: rect.left - frame.left, y: rect.top - frame.top, width: rect.width, height: rect.height };
+    surface.style.maxHeight = "none";
+    surface.style.maxWidth = bounds.width - 16 + "px";
+    const size = { width: surface.offsetWidth, height: surface.scrollHeight + (surface.offsetHeight - surface.clientHeight) };
+    const spot = placeMenu(anchor, bounds, size);
+    surface.style.right = "auto";
+    surface.style.left = spot.left + "px";
+    surface.style.top = spot.top + "px";
+    surface.style.maxHeight = spot.maxHeight + "px";
+    surface.style.maxWidth = spot.maxWidth + "px";
+    surface.style.transformOrigin = (spot.side === "below" ? "top" : "bottom") + " right";
+    surface.dataset.side = spot.side;
+    surface.dataset.scrolls = size.height > spot.maxHeight + 1 ? "true" : "false";
+  }
   useLayoutEffect(() => {
     const surface = menuSurface.current;
     if (!menu || !surface) return;
+    placeSurface(surface, menu);
     const dismissOutside = (event: Event) => {
       const t = event.target;
       if (t instanceof Node && !surface.contains(t) && !menu.trigger.contains(t)) setMenu(undefined);
@@ -339,6 +378,7 @@ export function Panel() {
   function escape() {
     if (sh.form) sh.setForm(undefined);
     else if (sheet) setSheet(undefined);
+    else if (menu?.kind === "options" && menu.view !== "main") setMenu({ ...menu, view: "main" });
     else if (menu) closeMenuAndRestoreFocus();
     else if (searchOpen) {
       if (query) clearSearch(false);
@@ -445,6 +485,8 @@ export function Panel() {
         data-layout={listMode || opts.result ? "list" : "grid"}
         className={classes}
         title={row.name}
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
         onPointerDown={opts.result ? undefined : (e) => reorder.onPointerDown(e, row)}
         onClick={() => {
           if (reorder.swallowClick()) return;
@@ -452,7 +494,7 @@ export function Panel() {
         }}
         onContextMenu={(e) => {
           e.preventDefault();
-          setMenu({ kind: "entry", row, trigger: e.currentTarget, located: !!opts.result });
+          setMenu({ kind: "entry", row, trigger: e.currentTarget, located: !!opts.result, point: { x: e.clientX, y: e.clientY } });
         }}
         onKeyDown={(e) => {
           if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
@@ -463,7 +505,7 @@ export function Panel() {
       >
         <Art row={row} art={art} />
         <span className="nx-name">
-          {opts.hit ? <Highlighted text={row.name} query={opts.hit} /> : row.name}
+          <Highlighted text={row.name} query={opts.hit ?? ""} />
           {unavailable && <span className="nx-sr"> · No disponible</span>}
         </span>
         {opts.result && <span className="nx-meta">{row.category}</span>}
@@ -533,7 +575,7 @@ export function Panel() {
           <nav className="nx-pager" aria-label="Páginas">
             <button
               type="button"
-              className="nx-tool"
+              className={"nx-tool" + (reorder.overPager === "prev" ? " drop-ready" : "")}
               data-pager-go="prev"
               aria-label="Página anterior"
               title="Página anterior (Re Pág)"
@@ -562,7 +604,7 @@ export function Panel() {
             </span>
             <button
               type="button"
-              className="nx-tool"
+              className={"nx-tool" + (reorder.overPager === "next" ? " drop-ready" : "")}
               data-pager-go="next"
               aria-label="Página siguiente"
               title="Página siguiente (Av Pág)"
@@ -593,6 +635,24 @@ export function Panel() {
         {icon}
         <span>{text}</span>
         {extra.hint && <span className="hint">{extra.hint}</span>}
+      </button>
+    );
+  }
+
+  function submenu(text: string, icon: React.ReactNode, view: MenuView, disabled = false) {
+    return (
+      <button type="button" data-keep-open="" data-submenu="" role="menuitem" aria-haspopup="menu" disabled={disabled} onClick={() => optionsMenu && setMenu({ ...optionsMenu, view })}>
+        {icon}
+        <span>{text}</span>
+        <ChevronRight className="hint" />
+      </button>
+    );
+  }
+  function back(text: string) {
+    return (
+      <button type="button" data-keep-open="" role="menuitem" onClick={() => optionsMenu && setMenu({ ...optionsMenu, view: "main" })}>
+        <ChevronLeft />
+        <span>{text}</span>
       </button>
     );
   }
@@ -629,7 +689,7 @@ export function Panel() {
         {(popup || !collapsed) && (
           <Button
             name="Opciones"
-            className="nx-tool nx-quiet"
+            className="nx-tool"
             expanded={menu?.kind === "options"}
             action={(event) => {
               const trigger = event.currentTarget;
@@ -661,13 +721,23 @@ export function Panel() {
           className="choices"
           role="menu"
           ref={menuSurface}
-          aria-label={entry ? "Acciones de " + entry.name : optionsMenu?.view === "organize" ? "Organizar elementos" : "Opciones del panel"}
+          aria-label={entry ? "Acciones de " + entry.name : optionsMenu?.view === "organize" ? "Organizar elementos" : optionsMenu?.view === "view" ? "Vista y tamaño" : optionsMenu?.view === "manage" ? "Contenedor" : "Opciones del panel"}
           onKeyDown={(e) => {
-            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
             const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
             const at = items.indexOf(document.activeElement as HTMLButtonElement);
-            e.preventDefault();
-            items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+            } else if (e.key === "Home" || e.key === "End") {
+              e.preventDefault();
+              items[e.key === "Home" ? 0 : items.length - 1]?.focus();
+            } else if (e.key === "ArrowRight" && (document.activeElement as HTMLElement | null)?.dataset.submenu !== undefined) {
+              e.preventDefault();
+              (document.activeElement as HTMLButtonElement).click();
+            } else if ((e.key === "ArrowLeft" || e.key === "Backspace") && optionsMenu && optionsMenu.view !== "main") {
+              e.preventDefault();
+              setMenu({ ...optionsMenu, view: "main" });
+            }
           }}
           onClick={(event) => {
             // The item's own handler runs first; closing afterwards keeps the DOM node alive for it.
@@ -687,10 +757,7 @@ export function Panel() {
             </>
           ) : optionsMenu?.view === "organize" ? (
             <>
-              <button type="button" data-keep-open="" role="menuitem" onClick={() => setMenu({ ...optionsMenu, view: "main" })}>
-                <ChevronLeft />
-                <span>Organizar</span>
-              </button>
+              {back("Organizar")}
               <div className="nx-sep" />
               {item("Manual (tu orden)", <Rows3 />, () => {}, { checked: true, hint: "arrastra para ordenar" })}
               {ORGANIZE_MODES.map((m) => item(m.label, m.icon, () => sh.run(() => preview(m.mode, m.label))))}
@@ -701,66 +768,89 @@ export function Panel() {
                 </>
               )}
             </>
+          ) : optionsMenu?.view === "view" ? (
+            <>
+              {back("Vista y tamaño")}
+              <div className="nx-sep" />
+              {item(page?.list ? "Mostrar cuadrícula" : "Mostrar lista", page?.list ? <LayoutGrid /> : <List />, () => sh.run(() => act("listView", { flag: !page?.list })))}
+              {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke("layout", { op: "reset" }).then(() => sh.toast("Tamaño estándar restablecido."))))}
+              {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke("layout", { op: "match-this" }).then(() => sh.toast("Contenedores igualados a este tamaño."))))}
+            </>
+          ) : optionsMenu?.view === "manage" ? (
+            <>
+              {back("Contenedor")}
+              <div className="nx-sep" />
+              {page?.multipleDisplays && !page.locked &&
+                item("Mover a otra pantalla", <Monitor />, () => sh.run(() => invoke("frame", { phase: "next-monitor", resize: false, dx: 0, dy: 0 })))}
+              {item(page?.locked ? "Desbloquear posición" : "Bloquear posición", <Lock />, () => sh.run(() => act("lock", { flag: !page?.locked })))}
+              {item("Renombrar contenedor", <Pencil />, () => rename("Renombrar contenedor", page?.name || "", "renameGroup", {}))}
+              <div className="nx-sep" />
+              {item("Quitar contenedor", <Trash2 />, () => remove("¿Quitar " + page?.name + " y sus referencias?", "deleteGroup", {}), { danger: true })}
+            </>
           ) : (
             <>
               {item("Añadir archivos o accesos", <Plus />, () => picker(false))}
               {item("Añadir carpeta", <FolderPlus />, () => picker(true))}
               <div className="nx-sep" />
-              <button type="button" data-keep-open="" role="menuitem" disabled={!page?.organizable || total < 2} onClick={() => setMenu({ ...optionsMenu!, view: "organize" })}>
-                <ArrowDownAZ />
-                <span>Organizar y ordenar</span>
-                <ChevronRight className="hint" />
-              </button>
+              {submenu("Organizar y ordenar", <ArrowDownAZ />, "organize", !page?.organizable || total < 2)}
+              {!popup && submenu("Vista y tamaño", <SlidersHorizontal />, "view")}
+              {!popup && submenu("Contenedor", <Settings2 />, "manage")}
               {page?.canUndo && item("Deshacer última organización", <Undo2 />, () => sh.run(undo))}
-              {!popup && (
-                <>
-                  <div className="nx-sep" />
-                  {page?.multipleDisplays && !page.locked &&
-                    item("Mover a otra pantalla", <Monitor />, () =>
-                      sh.run(() => invoke("frame", { phase: "next-monitor", resize: false, dx: 0, dy: 0 })),
-                    )}
-                  {item(page?.list ? "Mostrar cuadrícula" : "Mostrar lista", page?.list ? <LayoutGrid /> : <List />, () => sh.run(() => act("listView", { flag: !page?.list })))}
-                  {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke("layout", { op: "reset" }).then(() => sh.toast("Tamaño estándar restablecido."))))}
-                  {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke("layout", { op: "match-this" }).then(() => sh.toast("Contenedores igualados a este tamaño."))))}
-                  {item(page?.locked ? "Desbloquear posición" : "Bloquear posición", <Lock />, () => sh.run(() => act("lock", { flag: !page?.locked })))}
-                  <div className="nx-sep" />
-                  {item("Renombrar contenedor", <Pencil />, () => rename("Renombrar contenedor", page?.name || "", "renameGroup", {}))}
-                  {item("Quitar contenedor", <Trash2 />, () => remove("¿Quitar " + page?.name + " y sus referencias?", "deleteGroup", {}), { danger: true })}
-                </>
-              )}
             </>
           )}
         </aside>
       )}
 
       {sheet && (
-        <div className="nx-sheet" role="dialog" aria-label={"Vista previa: " + sheet.label}>
-          <h2>Organizar · {sheet.label}</h2>
-          <ul>
-            {sheet.rules.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-          <ol className="nx-changes" aria-label={`${sheet.moved} elementos cambian de posición`}>
+        <div
+          className="nx-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nx-sheet-title"
+          ref={(el) => {
+            if (el && !el.dataset.focused) {
+              el.dataset.focused = "1";
+              el.querySelector<HTMLElement>(".nx-changes")?.focus({ preventScroll: true });
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Tab") return;
+            const focusables = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), [tabindex='0']"));
+            const at = focusables.indexOf(document.activeElement as HTMLElement);
+            const next = focusables[(at + (e.shiftKey ? -1 : 1) + focusables.length) % focusables.length];
+            e.preventDefault();
+            next?.focus();
+          }}
+        >
+          <div className="nx-sheet-head">
+            <h2 id="nx-sheet-title">Organizar · {sheet.label}</h2>
+            <span className="nx-count">
+              {sheet.moved} {sheet.moved === 1 ? "cambio" : "cambios"}
+            </span>
+          </div>
+          <p className="nx-rules" title={sheet.rules.join(" ")}>
+            {sheet.rules.join(" ")}
+          </p>
+          <ol className="nx-changes" tabIndex={0} aria-label={`${sheet.moved} elementos cambian de posición`}>
             {sheet.changes.map((c) => (
               <li key={c.id}>
-                <span>{c.name}</span>
+                <span title={c.name}>{c.name}</span>
                 <span>
                   {c.from + 1} → {c.to + 1}
                 </span>
               </li>
             ))}
           </ol>
-          <p className="nx-note">
-            Cambian de posición {sheet.moved} {sheet.moved === 1 ? "elemento" : "elementos"}. Solo se modifica el orden dentro de NexSpace: tus archivos no se mueven.
-          </p>
-          <div className="nx-actions">
-            <button type="button" className="nx-btn" onClick={() => setSheet(undefined)}>
-              Cancelar
-            </button>
-            <button type="button" className="nx-btn primary" disabled={applying} onClick={() => void apply()}>
-              Aplicar orden
-            </button>
+          <div className="nx-sheet-foot">
+            <span className="nx-note">Solo cambia el orden en NexSpace; tus archivos no se mueven.</span>
+            <div className="nx-actions">
+              <button type="button" className="nx-btn" onClick={() => setSheet(undefined)}>
+                Cancelar
+              </button>
+              <button type="button" className="nx-btn primary" disabled={applying} onClick={() => void apply()}>
+                Aplicar orden
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -96,6 +96,11 @@ export function Organizer() {
     return () => window.removeEventListener("keydown", key);
   }, [sh.form]);
 
+  // Keep the selected tab visible when the strip has to scroll in a compact window.
+  useEffect(() => {
+    document.getElementById("tab-" + tab)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab]);
+
   const active = data?.profile;
   const act = (op: string, fields: Fields & { category?: boolean } = {}) =>
     request(op, { profile: active, ...fields }).then(() => sh.setError(""));
@@ -124,6 +129,7 @@ export function Organizer() {
             aria-controls="nx-panel"
             className="nx-tab"
             title={t.name}
+            aria-label={t.name}
             onClick={() => setTab(t.id)}
             onKeyDown={(e) => {
               const at = TABS.findIndex((x) => x.id === tab);
@@ -135,7 +141,7 @@ export function Organizer() {
             }}
           >
             {t.icon}
-            {t.name}
+            <span className="nx-tab-name">{t.name}</span>
           </button>
         ))}
       </nav>
@@ -227,7 +233,7 @@ function SearchTab({ data, act, sh }: { data: Manifest; act: Act; sh: Shell }) {
           text="Busca por nombre, extensión o categoría en todos los contenedores del perfil activo. Solo se consultan las referencias que NexSpace administra."
         />
       )}
-      {query.trim() && result && result.total === 0 && (
+      {query.trim() && result && result.total === 0 && result.owners.length === 0 && (
         <EmptyState icon={<SearchX />} title="Sin coincidencias" text={`Nada coincide con «${query.trim()}» en este perfil.`}>
           {!hidden && (
             <button type="button" className="nx-btn" onClick={() => setHidden(true)}>
@@ -235,6 +241,35 @@ function SearchTab({ data, act, sh }: { data: Manifest; act: Act; sh: Shell }) {
             </button>
           )}
         </EmptyState>
+      )}
+      {result && result.owners.length > 0 && (
+        <div className="nx-hits" role="list" aria-label="Contenedores y categorías">
+          {result.owners.map((o) => (
+            <div className="nx-hit" role="listitem" key={"owner-" + o.id}>
+              <span className="nx-open owner">
+                {o.isCategory ? <Shapes className="nx-art" aria-hidden="true" /> : <LayoutGrid className="nx-art" aria-hidden="true" />}
+                <span className="nx-texts">
+                  <span>
+                    <Highlighted text={o.name} query={query} />
+                  </span>
+                  <span className="nx-result-owner">
+                    {o.isCategory ? "Categoría" : "Contenedor"} · {o.count} {o.count === 1 ? "elemento" : "elementos"}
+                  </span>
+                </span>
+              </span>
+              {!o.isCategory && (
+                <button
+                  type="button"
+                  className="nx-btn"
+                  aria-label={"Mostrar el contenedor " + o.name}
+                  onClick={() => sh.run(() => native("focus", { profile: data.profile, category: o.id }))}
+                >
+                  Mostrar
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       )}
       {result && result.total > 0 && (
         <>
@@ -384,6 +419,7 @@ function CategoriesTab({
       {data.categories.map((c, i) => (
         <div className="nx-line setting" key={c.id}>
           <span className="grow">{c.name}</span>
+          <div className="nx-line-actions">
           <button type="button" className="nx-btn" onClick={() => rename("Renombrar categoría", c.name, "editCategory", { target: c.id, link: c.containerId })}>
             Renombrar
           </button>
@@ -415,6 +451,7 @@ function CategoriesTab({
           <button type="button" className="nx-btn danger" onClick={() => remove("¿Quitar la categoría " + c.name + "?", "deleteCategory", { target: c.id })}>
             Quitar
           </button>
+          </div>
         </div>
       ))}
       <div>
@@ -441,12 +478,14 @@ function ProfilesTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh: 
       {data.profiles.map((p) => (
         <div className="nx-line setting" key={p.id}>
           <span className="grow">{p.name}</span>
+          <div className="nx-line-actions">
           <button type="button" className="nx-btn" onClick={() => rename("Renombrar perfil", p.name, "renameProfile", { target: p.id })}>
             Renombrar
           </button>
           <button type="button" className="nx-btn" disabled={data.profile === p.id} onClick={() => sh.run(() => act("switchProfile", { target: p.id }))}>
             {data.profile === p.id ? "Activo" : "Activar"}
           </button>
+          </div>
         </div>
       ))}
     </>

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { connect, delay, until } from "./devtools.mjs";
+import { regressions } from "./liquid-glass-regressions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const shotsDir = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
@@ -326,6 +327,8 @@ async function run(edge) {
     check("las pestañas exponen su estado seleccionado", tabsNamed);
     const unnamedOrganizer = await read(`[...document.querySelectorAll("button, input, select")].filter(e => !(e.getAttribute("aria-label") || e.textContent.trim() || e.title || e.labels?.length)).length`);
     check("todos los controles del organizador tienen nombre accesible", unnamedOrganizer === 0, `${unnamedOrganizer}`);
+    // ───────── Regresiones de la iteración P0/P1 ─────────
+    await regressions({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
   } finally {
     if (page) { await page.send("Browser.close").catch(() => undefined); page.close(); } else browser.kill();
     await exited;

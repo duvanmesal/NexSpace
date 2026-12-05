@@ -271,7 +271,9 @@ internal sealed class FloatingLibrary
                         owner = h.OwnerName,
                         isCategory = h.Owner.IsCategory
                     }).ToArray();
-                    return new { query = r.Query, total = found.Count, rows, art };
+                    var owners = librarySearch.Owners(r.Query, id => visible.Contains(id) && !hiddenAtStartup.Contains(id), r.Flag == true)
+                        .Select(o => new { id = o.Owner.Id, name = o.Name, isCategory = o.Owner.IsCategory, count = o.Count }).ToArray();
+                    return new { query = r.Query, total = found.Count, rows, owners, art };
                 }
             default:
                 var cat = r.Category ? Category() : null;

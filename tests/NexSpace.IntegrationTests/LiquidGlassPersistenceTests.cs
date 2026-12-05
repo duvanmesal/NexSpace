@@ -129,6 +129,25 @@ public sealed class LiquidGlassPersistenceTests : IDisposable
     }
 
     [Fact]
+    public void Global_search_finds_a_container_by_its_own_name_and_respects_visibility()
+    {
+        var games = Fill("Juegos", "uno");
+        var hidden = Fill("Juegos de mesa", "dos");
+        var other = Fill("Documentos", "tres");
+
+        var visible = search.Owners("JUEGOS", id => id != hidden);
+        var hit = Assert.Single(visible);
+        Assert.Equal(games, hit.Owner.Id);
+        Assert.False(hit.Owner.IsCategory);
+        Assert.Equal(1, hit.Count);
+
+        var all = search.Owners("juegos", id => id != hidden, includeHidden: true);
+        Assert.Equal(["Juegos", "Juegos de mesa"], all.Select(o => o.Name));            // exacto antes que parcial
+        Assert.Empty(search.Owners("", _ => true));
+        Assert.DoesNotContain(all, o => o.Owner.Id == other);
+    }
+
+    [Fact]
     public void Global_search_names_the_container_and_respects_visibility()
     {
         var visible = Fill("Trabajo", "Informe final");

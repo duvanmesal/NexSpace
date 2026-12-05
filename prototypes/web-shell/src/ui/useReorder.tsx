@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { dropIndex } from "../engine/layout";
+import { DwellGate } from "../engine/dwell";
 import type { Row } from "../bridge";
 
 const THRESHOLD = 6;
-const DWELL = 550;
 
 export type DropMark = { index: number; after: boolean } | null;
 
 /**
- * Pointer-based reordering. HTML5 drag-and-drop is intercepted by the native file-drop hook of the host window,
- * so the gesture is built from pointer events, which also works with touch and pen.
+ * Pointer-based reordering.
  *
- * Dragging over the page arrows or dots for half a second flips the page, which is how an item travels
- * from page 1 to page 3 without losing the grip. Dropping is a pure reorder of references.
+ * The gesture is built from pointer events instead of HTML5 drag-and-drop because the host window owns the
+ * native file-drop hook. For the same reason the browser must never start its *own* drag on a tile:
+ * a native `dragstart` cancels the pointer stream (`pointercancel`) and the reorder dies silently.
+ * Tiles and images are therefore non-draggable and `dragstart` is cancelled (see `blockNativeDrag`).
+ *
+ * Dragging over a page arrow or dot for `DwellGate.delay` ms changes the page exactly once per entry;
+ * a pointercancel aborts the gesture without committing anything.
  */
 export function useReorder({
   enabled,
@@ -32,26 +36,28 @@ export function useReorder({
   const ghost = useRef<HTMLDivElement>(null);
   const state = useRef<{ row: Row; x: number; y: number; started: boolean; pointer: number } | null>(null);
   const markRef = useRef<DropMark>(null);
-  const dwell = useRef<number>(0);
-  const dwellKey = useRef<string | null>(null);
+  const gate = useRef(new DwellGate());
+  const timer = useRef(0);
   const blockClickUntil = useRef(0);
   const last = useRef({ x: 0, y: 0 });
   const latest = useRef({ goPage, commit });
   latest.current = { goPage, commit };
 
   const clearDwell = () => {
-    window.clearTimeout(dwell.current);
-    dwellKey.current = null;
+    window.clearTimeout(timer.current);
+    gate.current.leave();
   };
-  const armDwell = (key: string, to: "prev" | "next" | number) => {
-    if (dwellKey.current === key) return;
-    clearDwell();
-    dwellKey.current = key;
-    const fire = () => {
-      latest.current.goPage(to);
-      dwell.current = window.setTimeout(fire, DWELL + 250);
-    };
-    dwell.current = window.setTimeout(fire, DWELL);
+  const armDwell = (key: string) => {
+    const now = performance.now();
+    gate.current.enter(key, now);
+    const wait = gate.current.remaining(now);
+    if (wait === null) return; // already activated for this entry: only a new entry re-arms it
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const due = gate.current.poll(performance.now());
+      if (due === null) return;
+      latest.current.goPage(due === "prev" || due === "next" ? due : Number(due));
+    }, wait + 4);
   };
 
   const finish = useCallback(() => {
@@ -63,14 +69,14 @@ export function useReorder({
     setOverPager(null);
   }, []);
 
-  useEffect(() => () => window.clearTimeout(dwell.current), []);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   useLayoutEffect(() => {
     if (dragging && ghost.current) ghost.current.style.transform = `translate(${last.current.x + 12}px, ${last.current.y + 10}px)`;
   }, [dragging]);
 
   const onPointerDown = useCallback(
     (event: React.PointerEvent<HTMLElement>, row: Row) => {
-      if (!enabled || event.button !== 0 || event.pointerType === "mouse" && event.buttons !== 1) return;
+      if (!enabled || event.button !== 0 || (event.pointerType === "mouse" && event.buttons !== 1)) return;
       state.current = { row, x: event.clientX, y: event.clientY, started: false, pointer: event.pointerId };
 
       const move = (e: PointerEvent) => {
@@ -90,7 +96,7 @@ export function useReorder({
           setOverPager(key);
           setMark(null);
           markRef.current = null;
-          armDwell(key, key === "prev" || key === "next" ? key : Number(key));
+          armDwell(key);
           return;
         }
         clearDwell();
@@ -104,8 +110,8 @@ export function useReorder({
           next = { index: Number(tile.dataset.index), after };
         } else if (el?.closest(".nx-items")) {
           const tiles = document.querySelectorAll<HTMLElement>("[data-tile]");
-          const last = tiles[tiles.length - 1];
-          if (last) next = { index: Number(last.dataset.index), after: true };
+          const lastTile = tiles[tiles.length - 1];
+          if (lastTile) next = { index: Number(lastTile.dataset.index), after: true };
         }
         if (next?.index !== markRef.current?.index || next?.after !== markRef.current?.after) {
           markRef.current = next;
@@ -126,6 +132,13 @@ export function useReorder({
         }
         finish();
       };
+      const cancel = (e: PointerEvent) => {
+        const s = state.current;
+        if (!s || e.pointerId !== s.pointer) return;
+        remove();
+        if (s.started) blockClickUntil.current = performance.now() + 250;
+        finish();
+      };
       const key = (e: KeyboardEvent) => {
         if (e.key === "Escape" && state.current?.started) {
           e.stopPropagation();
@@ -136,12 +149,12 @@ export function useReorder({
       const remove = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
-        window.removeEventListener("pointercancel", up);
+        window.removeEventListener("pointercancel", cancel);
         window.removeEventListener("keydown", key, true);
       };
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
-      window.addEventListener("pointercancel", up);
+      window.addEventListener("pointercancel", cancel);
       window.addEventListener("keydown", key, true);
     },
     [enabled, finish],
@@ -152,10 +165,25 @@ export function useReorder({
 
   const ghostView = dragging ? (
     <div className="nx-ghost" ref={ghost} aria-hidden="true">
-      {art[dragging.key] ? <img className="nx-art" alt="" src={"data:image/png;base64," + art[dragging.key]} /> : null}
+      {art[dragging.key] ? <img className="nx-art" alt="" draggable={false} src={"data:image/png;base64," + art[dragging.key]} /> : null}
       <span>{dragging.name}</span>
     </div>
   ) : null;
 
   return { dragging, mark, overPager, onPointerDown, swallowClick, ghostView };
+}
+
+/**
+ * Cancels every browser-initiated drag inside the window except text selections dragged within form fields.
+ * Installed once per window. Without it WebView2 fires `dragstart` on the tile button/img and the pointer
+ * stream used by `useReorder` is replaced by `pointercancel`.
+ */
+export function blockNativeDrag(target: Window = window): () => void {
+  const handler = (e: DragEvent) => {
+    const node = e.target;
+    if (node instanceof Element && node.closest("input, textarea, [contenteditable='true']")) return;
+    e.preventDefault();
+  };
+  target.addEventListener("dragstart", handler, true);
+  return () => target.removeEventListener("dragstart", handler, true);
 }
