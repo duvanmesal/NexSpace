@@ -1,4 +1,4 @@
-﻿namespace NexSpace.Domain;
+namespace NexSpace.Domain;
 
 /// <summary>Collapsed height is presentation only; never overwrite the expanded size.</summary>
 public static class ContainerGeometry
@@ -7,6 +7,9 @@ public static class ContainerGeometry
     public const int MinimumWidth = 320;
     public const int MinimumExpandedHeight = 220;
     public const int MaximumDimension = 16384;
+    /// <summary>Default logical size (DIP) every container of the same kind starts with; the host scales it per monitor.</summary>
+    public const int StandardWidth = 386;
+    public const int StandardHeight = 272;
     public static ContainerPlacement Normalize(ContainerPlacement placement) => placement with
     {
         Width = Math.Clamp(placement.Width, MinimumWidth, MaximumDimension),

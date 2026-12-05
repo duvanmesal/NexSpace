@@ -1,0 +1,797 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  ArrowDownAZ,
+  ArrowUpAZ,
+  Calendar,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Ellipsis,
+  FileText,
+  Folder,
+  FolderPlus,
+  Gamepad2,
+  Grip,
+  Inbox,
+  LayoutGrid,
+  List,
+  Lock,
+  LocateFixed,
+  Monitor,
+  Pencil,
+  Plus,
+  Rows3,
+  Ruler,
+  Search,
+  SearchX,
+  Shapes,
+  Sparkles,
+  Tags,
+  Trash2,
+  Undo2,
+  X,
+} from "lucide-react";
+import {
+  label,
+  native,
+  profile,
+  request,
+  role,
+  target,
+  type Fields,
+  type Page,
+  type Plan,
+  type Row,
+  type SearchResult,
+} from "./bridge";
+import { DEFAULT_UI } from "./bridge";
+import { applyAppearance } from "./ui/appearance";
+import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
+import { useReorder } from "./ui/useReorder";
+import {
+  clampPage,
+  pageLabel,
+  pageOfIndex,
+  pageStart,
+  planPages,
+  wheelStep,
+  type Density,
+} from "./engine/layout";
+import { matchesShortcut } from "./engine/text";
+
+type PanelMenu =
+  | { kind: "options"; trigger: HTMLButtonElement; view: "main" | "organize" }
+  | { kind: "entry"; trigger: HTMLButtonElement; row: Row; located?: boolean };
+
+const ORGANIZE_MODES: Array<{ mode: string; label: string; icon: React.ReactNode }> = [
+  { mode: "name-asc", label: "Nombre (A–Z)", icon: <ArrowDownAZ /> },
+  { mode: "name-desc", label: "Nombre (Z–A)", icon: <ArrowUpAZ /> },
+  { mode: "type", label: "Por tipo", icon: <Shapes /> },
+  { mode: "added", label: "Por fecha de incorporación", icon: <Calendar /> },
+  { mode: "category", label: "Por categoría", icon: <Tags /> },
+  { mode: "smart", label: "Organización inteligente", icon: <Sparkles /> },
+];
+
+const PAD_X = 12;
+const PAD_Y = 8;
+
+function Mark({ name }: { name: string }) {
+  const props = { className: "nx-mark", "aria-hidden": true } as const;
+  return /juego/i.test(name) ? <Gamepad2 {...props} /> : /aplic/i.test(name) ? <LayoutGrid {...props} /> : <Folder {...props} />;
+}
+
+function Art({ row, art }: { row: Row; art: Record<string, string | null> }) {
+  return art[row.key] ? (
+    <img alt="" className="nx-art" src={"data:image/png;base64," + art[row.key]} />
+  ) : row.kind === "Folder" ? (
+    <Folder className="nx-art" />
+  ) : (
+    <FileText className="nx-art" />
+  );
+}
+
+export function Panel() {
+  const sh = useShell();
+  const popup = role === "category";
+  const ownerFields = { profile, target, category: popup };
+
+  const [page, setPage] = useState<Page>();
+  const [total, setTotal] = useState(0);
+  const [pageNo, setPageNo] = useState(() => Number(sessionStorage.getItem("nx-page:" + label)) || 0);
+  const [direction, setDirection] = useState<"" | "next" | "prev">("");
+  const [area, setArea] = useState({ width: 0, height: 0 });
+  const [menu, setMenu] = useState<PanelMenu>();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<SearchResult>();
+  const [sheet, setSheet] = useState<(Plan & { label: string }) | undefined>();
+  const [located, setLocated] = useState<string>();
+  const [applying, setApplying] = useState(false);
+
+  const main = useRef<HTMLDivElement>(null);
+  const menuSurface = useRef<HTMLElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const ready = useRef(false);
+  const focusAfter = useRef<"first" | "last" | { id: string } | null>(null);
+  const wheelLock = useRef(0);
+
+  const ui = page?.ui ?? DEFAULT_UI;
+  const density = (ui.tileSize as Density) ?? "comfortable";
+  const listMode = popup || !!page?.list;
+  const collapsed = !popup && !!page?.collapsed;
+  const searching = searchOpen && query.trim().length > 0;
+
+  useEffect(() => applyAppearance(page?.ui), [JSON.stringify(page?.ui)]);
+
+  // Measure the area the items may use. Capacity comes from this, never from a constant.
+  useLayoutEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    const read = () => setArea({ width: el.clientWidth - PAD_X * 2, height: el.clientHeight - PAD_Y * 2 });
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [collapsed]);
+
+  const plan = useMemo(
+    () => planPages(total, area, listMode ? "list" : "grid", density),
+    [total, area.width, area.height, listMode, density],
+  );
+  const current = clampPage(pageNo, plan.pages);
+
+  function go(to: "prev" | "next" | number, focus?: "first" | "last") {
+    const next = clampPage(to === "prev" ? current - 1 : to === "next" ? current + 1 : to, plan.pages);
+    if (next === current) return false;
+    setDirection(next > current ? "next" : "prev");
+    if (focus) focusAfter.current = focus;
+    setPageNo(next);
+    return true;
+  }
+
+  useEffect(() => {
+    if (current !== pageNo) setPageNo(current);
+    sessionStorage.setItem("nx-page:" + label, String(current));
+  }, [current, pageNo]);
+
+  // Load the visible page. Re-runs when the capacity, the page or the library changes.
+  useEffect(() => {
+    if (collapsed || area.width <= 0) return;
+    let live = true;
+    (async () => {
+      try {
+        const result = await request<Page>("page", { ...ownerFields, offset: pageStart(current, plan.perPage), limit: plan.perPage });
+        if (!live) return;
+        setPage(result);
+        setTotal(result.total);
+        sh.setError("");
+        if (!ready.current) {
+          ready.current = true;
+          await native("ready");
+        }
+      } catch (e) {
+        if (live) sh.fail(e);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [current, plan.perPage, sh.tick, sh.retry, collapsed, area.width > 0]);
+
+  // The collapsed header still needs its metadata (name, state) even though no items are drawn.
+  useEffect(() => {
+    if (!collapsed) return;
+    let live = true;
+    request<Page>("page", { ...ownerFields, offset: 0, limit: 1 })
+      .then(async (result) => {
+        if (!live) return;
+        setPage(result);
+        setTotal(result.total);
+        if (!ready.current) {
+          ready.current = true;
+          await native("ready");
+        }
+      })
+      .catch((e) => live && sh.fail(e));
+    return () => {
+      live = false;
+    };
+  }, [collapsed, sh.tick, sh.retry]);
+
+  // Debounced search over every page.
+  useEffect(() => {
+    if (!searchOpen || !query.trim()) {
+      setResults(undefined);
+      return;
+    }
+    let live = true;
+    const timer = window.setTimeout(() => {
+      request<SearchResult>("search", { ...ownerFields, query: query.trim() })
+        .then((r) => live && setResults(r))
+        .catch((e) => live && sh.fail(e));
+    }, 120);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, searchOpen, sh.tick]);
+
+  // Restore keyboard focus after a page change or a "locate".
+  useLayoutEffect(() => {
+    const pending = focusAfter.current;
+    if (!pending || !page) return;
+    const tiles = Array.from(main.current?.querySelectorAll<HTMLElement>("[data-tile]") ?? []);
+    const target = typeof pending === "object" ? tiles.find((t) => t.dataset.id === pending.id) : pending === "first" ? tiles[0] : tiles[tiles.length - 1];
+    if (target) {
+      target.focus({ preventScroll: true });
+      focusAfter.current = null;
+    }
+  }, [page, current]);
+
+  function act(op: string, fields: Fields = {}) {
+    return request(op, { ...ownerFields, ...fields }).then(() => sh.setError(""));
+  }
+  function rename(title: string, currentName: string, op: string, fields: Fields) {
+    sh.ask({ title, value: currentName, confirm: "Guardar", apply: (name) => act(op, { ...fields, name }) });
+  }
+  function remove(title: string, op: string, fields: Fields) {
+    sh.ask({ title, confirm: "Quitar", apply: () => act(op, fields) });
+  }
+  const picker = (folder: boolean) => sh.run(() => invoke("pick", { folder }));
+
+  // ───────── Búsqueda ─────────
+  function openSearch() {
+    if (collapsed) return;
+    setMenu(undefined);
+    setSearchOpen(true);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }
+  function clearSearch(close: boolean) {
+    setQuery("");
+    setResults(undefined);
+    if (close) setSearchOpen(false);
+  }
+  function locate(row: Row) {
+    clearSearch(true);
+    setMenu(undefined);
+    const target = pageOfIndex(row.index, plan.perPage);
+    setDirection(target > current ? "next" : "prev");
+    setPageNo(target);
+    focusAfter.current = { id: row.id };
+    setLocated(row.id);
+    window.setTimeout(() => setLocated(undefined), 1600);
+  }
+
+  // ───────── Organización ─────────
+  async function preview(mode: string, text: string) {
+    setMenu(undefined);
+    try {
+      const result = await request<Plan>("organizePreview", { ...ownerFields, mode, capacity: plan.perPage });
+      if (!result.moved) {
+        sh.toast("Ya está en ese orden: " + text.toLowerCase() + ".");
+        return;
+      }
+      setSheet({ ...result, label: text });
+    } catch (e) {
+      sh.fail(e);
+    }
+  }
+  async function undo() {
+    setMenu(undefined);
+    try {
+      await act("organizeUndo");
+      sh.toast("Reorganización deshecha.");
+    } catch (e) {
+      sh.fail(e);
+    }
+  }
+  async function apply() {
+    if (!sheet || applying) return;
+    setApplying(true);
+    try {
+      const result = await request<Plan>("organizeApply", { ...ownerFields, mode: sheet.mode, capacity: plan.perPage });
+      setSheet(undefined);
+      setPageNo(0);
+      sh.toast(`Orden aplicado · ${result.moved} ${result.moved === 1 ? "elemento reubicado" : "elementos reubicados"}.`, {
+        action: { label: "Deshacer", run: () => sh.run(undo) },
+      });
+    } catch (e) {
+      sh.fail(e);
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  const reorder = useReorder({
+    enabled: !searching && !collapsed,
+    goPage: (to) => void go(to),
+    commit: (row, index) => sh.run(() => act("moveTo", { item: row.id, index })),
+    art: page?.art ?? {},
+  });
+
+  // ───────── Menú contextual: descarte y foco ─────────
+  function closeMenuAndRestoreFocus() {
+    setMenu(undefined);
+    if (menu?.trigger.isConnected) menu.trigger.focus({ preventScroll: true });
+  }
+  useLayoutEffect(() => {
+    const surface = menuSurface.current;
+    if (!menu || !surface) return;
+    const dismissOutside = (event: Event) => {
+      const t = event.target;
+      if (t instanceof Node && !surface.contains(t) && !menu.trigger.contains(t)) setMenu(undefined);
+    };
+    const dismiss = () => setMenu(undefined);
+    document.addEventListener("pointerdown", dismissOutside, true);
+    document.addEventListener("focusin", dismissOutside);
+    window.addEventListener("blur", dismiss);
+    window.addEventListener("panel-focus-lost", dismiss);
+    surface.querySelector("button")?.focus({ preventScroll: true });
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      document.removeEventListener("focusin", dismissOutside);
+      window.removeEventListener("blur", dismiss);
+      window.removeEventListener("panel-focus-lost", dismiss);
+    };
+  }, [menu]);
+
+  function escape() {
+    if (sh.form) sh.setForm(undefined);
+    else if (sheet) setSheet(undefined);
+    else if (menu) closeMenuAndRestoreFocus();
+    else if (searchOpen) {
+      if (query) clearSearch(false);
+      else clearSearch(true);
+    } else if (popup) sh.run(() => native("dismiss"));
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        escape();
+      } else if (matchesShortcut(e, ui.searchShortcut)) {
+        e.preventDefault();
+        openSearch();
+      } else if ((e.key === "PageDown" || e.key === "PageUp") && !searching && !menu && !sheet && !sh.form && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        go(e.key === "PageDown" ? "next" : "prev", "first");
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [sh.form, menu, sheet, searchOpen, searching, query, ui.searchShortcut, collapsed, current, plan.pages]);
+
+  // ───────── Arrastre de la ventana y del tirador ─────────
+  const drag = useRef<number | null>(null);
+  const queue = useRef(Promise.resolve<unknown>(null));
+  const updating = useRef(false);
+  function gesture(resize: boolean) {
+    function send(phase: string) {
+      queue.current = queue.current.then(() => invoke("frame", { phase, resize, dx: 0, dy: 0 })).catch(sh.fail);
+    }
+    return {
+      onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+        if (role !== "group" || !page || (!resize && page.locked) || e.button !== 0 || (!resize && (e.target as Element).closest("button,input"))) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = e.pointerId;
+        send("begin");
+      },
+      onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+        if (drag.current !== e.pointerId || updating.current) return;
+        updating.current = true;
+        send("update");
+        void queue.current.finally(() => {
+          updating.current = false;
+        });
+      },
+      onLostPointerCapture: (e: React.PointerEvent<HTMLElement>) => {
+        if (drag.current !== e.pointerId) return;
+        drag.current = null;
+        send("end");
+      },
+    };
+  }
+
+  // ───────── Navegación con teclado y rueda ─────────
+  function onItemsKey(e: React.KeyboardEvent<HTMLElement>) {
+    const tiles = Array.from(main.current?.querySelectorAll<HTMLElement>("[data-tile]") ?? []);
+    const at = tiles.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    const cols = listMode ? 1 : plan.cols;
+    const step: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols };
+    if (e.key === "Home" || e.key === "End") {
+      e.preventDefault();
+      tiles[e.key === "Home" ? 0 : tiles.length - 1]?.focus();
+      return;
+    }
+    if (!(e.key in step) || (listMode && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) return;
+    e.preventDefault();
+    const next = at + step[e.key];
+    if (next >= tiles.length) {
+      if (!go("next", "first")) tiles[tiles.length - 1].focus();
+    } else if (next < 0) {
+      if (!go("prev", "last")) tiles[0].focus();
+    } else tiles[next].focus();
+  }
+  function onWheel(e: React.WheelEvent<HTMLElement>) {
+    const dir = wheelStep(e.deltaX, e.deltaY, plan.pages);
+    if (!dir || searching || performance.now() < wheelLock.current) return;
+    wheelLock.current = performance.now() + 320;
+    go(dir > 0 ? "next" : "prev");
+  }
+
+  // ───────── Subvistas ─────────
+  const rows = page?.rows ?? [];
+  const art = page?.art ?? {};
+  const mark = reorder.mark;
+
+  function tile(row: Row, art: Record<string, string | null>, opts: { result?: boolean; hit?: string } = {}) {
+    const unavailable = row.status !== "available";
+    const classes = [
+      listMode || opts.result ? "nx-row" : "nx-tile",
+      unavailable ? "nx-unavailable" : "",
+      reorder.dragging?.id === row.id ? "dragging" : "",
+      located === row.id ? "located" : "",
+      mark && !opts.result && mark.index === row.index ? (mark.after ? "drop-after" : "drop-before") : "",
+    ].join(" ");
+    return (
+      <button
+        key={row.id}
+        type="button"
+        data-tile=""
+        data-id={row.id}
+        data-index={row.index}
+        data-layout={listMode || opts.result ? "list" : "grid"}
+        className={classes}
+        title={row.name}
+        onPointerDown={opts.result ? undefined : (e) => reorder.onPointerDown(e, row)}
+        onClick={() => {
+          if (reorder.swallowClick()) return;
+          sh.run(() => act("open", { item: row.id }));
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ kind: "entry", row, trigger: e.currentTarget, located: !!opts.result });
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+            e.preventDefault();
+            setMenu({ kind: "entry", row, trigger: e.currentTarget, located: !!opts.result });
+          }
+        }}
+      >
+        <Art row={row} art={art} />
+        <span className="nx-name">
+          {opts.hit ? <Highlighted text={row.name} query={opts.hit} /> : row.name}
+          {unavailable && <span className="nx-sr"> · No disponible</span>}
+        </span>
+        {opts.result && <span className="nx-meta">{row.category}</span>}
+        {opts.result && plan.pages > 1 && <span className="nx-meta">Pág. {pageOfIndex(row.index, plan.perPage) + 1}</span>}
+      </button>
+    );
+  }
+
+  const body = !collapsed && (
+    <div className="nx-body" onWheel={onWheel}>
+      <div className="nx-main" ref={main} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        {page && total === 0 ? (
+          <EmptyState
+            icon={<Inbox />}
+            title="Este contenedor está vacío"
+            text="Arrastra archivos o carpetas aquí, o añádelos con el botón. Tus originales no se mueven."
+          >
+            <button type="button" className="nx-btn primary" onClick={() => picker(false)}>
+              <Plus size={15} /> Añadir primera referencia
+            </button>
+          </EmptyState>
+        ) : searching ? (
+          results && results.total === 0 ? (
+            <EmptyState icon={<SearchX />} title="Sin coincidencias" text={`No hay elementos que coincidan con «${query.trim()}». Prueba con otro nombre, extensión o categoría.`}>
+              <button type="button" className="nx-btn" onClick={() => clearSearch(false)}>
+                Borrar búsqueda
+              </button>
+            </EmptyState>
+          ) : (
+            <section className="nx-items results rows" aria-label={`Resultados de «${query.trim()}»`} onKeyDown={onItemsKey}>
+              <div className="nx-list" style={{ height: "auto" }}>
+                {results?.rows.map((row) => (
+                  <div className="nx-result" key={row.id}>
+                    {tile(row, results.art, { result: true, hit: query })}
+                    <button
+                      type="button"
+                      className="nx-locate"
+                      aria-label={"Mostrar " + row.name + " en su posición"}
+                      title="Mostrar en su posición"
+                      onClick={() => locate(row)}
+                    >
+                      <LocateFixed />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )
+        ) : (
+          <section
+            className={"nx-items " + (listMode ? "rows" : "tiles")}
+            data-dir={direction}
+            key={current}
+            onKeyDown={onItemsKey}
+          >
+            <div className={listMode ? "nx-list" : "nx-grid"} style={{ ["--nx-cols" as string]: plan.cols }}>
+              {rows.map((row) => tile(row, art))}
+            </div>
+          </section>
+        )}
+        {searching && results && results.total > 0 && (
+          <div className="nx-status" aria-live="polite">
+            {results.total} {results.total === 1 ? "resultado" : "resultados"} en todas las páginas
+          </div>
+        )}
+        {!searching && plan.showPager && total > 0 && (
+          <nav className="nx-pager" aria-label="Páginas">
+            <button
+              type="button"
+              className="nx-tool"
+              data-pager-go="prev"
+              aria-label="Página anterior"
+              title="Página anterior (Re Pág)"
+              disabled={current === 0}
+              onClick={() => go("prev")}
+            >
+              <ChevronLeft />
+            </button>
+            {plan.pages <= 7 && (
+              <span className="nx-dots">
+                {Array.from({ length: plan.pages }, (_, i) => (
+                  <button
+                    type="button"
+                    key={i}
+                    className={"nx-dot" + (reorder.overPager === String(i) ? " drop-ready" : "")}
+                    data-pager-go={i}
+                    aria-label={`Ir a la página ${i + 1}`}
+                    aria-current={i === current ? "page" : undefined}
+                    onClick={() => go(i)}
+                  />
+                ))}
+              </span>
+            )}
+            <span className="nx-pagelabel" aria-live="polite" aria-label={`Página ${current + 1} de ${plan.pages}`}>
+              {pageLabel(current, plan.pages)}
+            </span>
+            <button
+              type="button"
+              className="nx-tool"
+              data-pager-go="next"
+              aria-label="Página siguiente"
+              title="Página siguiente (Av Pág)"
+              disabled={current >= plan.pages - 1}
+              onClick={() => go("next")}
+            >
+              <ChevronRight />
+            </button>
+          </nav>
+        )}
+      </div>
+    </div>
+  );
+
+  const entry = menu?.kind === "entry" ? menu.row : undefined;
+  const optionsMenu = menu?.kind === "options" ? menu : undefined;
+
+  function item(text: string, icon: React.ReactNode, action: () => void, extra: { hint?: string; danger?: boolean; checked?: boolean; disabled?: boolean } = {}) {
+    return (
+      <button
+        type="button"
+        role={extra.checked === undefined ? "menuitem" : "menuitemradio"}
+        aria-checked={extra.checked}
+        className={extra.danger ? "danger" : ""}
+        disabled={extra.disabled}
+        onClick={action}
+      >
+        {icon}
+        <span>{text}</span>
+        {extra.hint && <span className="hint">{extra.hint}</span>}
+      </button>
+    );
+  }
+
+  return (
+    <main className={"nx-card glass " + (popup ? "nx-popup" + (page?.vertical ? " side" : "") : "nx-panel") + (collapsed ? " collapsed" : "")}>
+      <header className="nx-head" {...gesture(false)}>
+        <Mark name={page?.name || ""} />
+        {searchOpen ? (
+          <div className="nx-search" role="search">
+            <Search aria-hidden="true" />
+            <input
+              ref={inputRef}
+              value={query}
+              placeholder={`Buscar en ${page?.name ?? "el contenedor"}`}
+              aria-label={`Buscar en ${page?.name ?? "el contenedor"}`}
+              maxLength={128}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <button type="button" className="nx-tool" aria-label="Borrar búsqueda" title="Borrar búsqueda (Esc)" onClick={() => clearSearch(true)}>
+              <X />
+            </button>
+          </div>
+        ) : (
+          <h1 className="nx-title" title={page?.name}>
+            {page?.name || "Cargando…"}
+          </h1>
+        )}
+        {!searchOpen && !collapsed && (
+          <Button name="Buscar" title={`Buscar en este contenedor (${ui.searchShortcut})`} action={openSearch} disabled={!page || total === 0} className="nx-tool">
+            <Search />
+          </Button>
+        )}
+        {(popup || !collapsed) && (
+          <Button
+            name="Opciones"
+            className="nx-tool nx-quiet"
+            expanded={menu?.kind === "options"}
+            action={(event) => {
+              const trigger = event.currentTarget;
+              setMenu((c) => (c?.kind === "options" ? undefined : { kind: "options", trigger, view: "main" }));
+            }}
+          >
+            <Ellipsis />
+          </Button>
+        )}
+        {popup ? (
+          <Button name="Cerrar categoría" className="nx-tool" action={() => sh.run(() => native("dismiss"))}>
+            <X />
+          </Button>
+        ) : (
+          <Button
+            name={collapsed ? "Expandir" : "Contraer"}
+            className="nx-tool"
+            action={() => sh.run(() => act("collapse", { flag: !collapsed }))}
+          >
+            <ChevronDown className={collapsed ? "turned" : ""} />
+          </Button>
+        )}
+      </header>
+
+      {body}
+
+      {menu && (
+        <aside
+          className="choices"
+          role="menu"
+          ref={menuSurface}
+          aria-label={entry ? "Acciones de " + entry.name : optionsMenu?.view === "organize" ? "Organizar elementos" : "Opciones del panel"}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+            const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
+            const at = items.indexOf(document.activeElement as HTMLButtonElement);
+            e.preventDefault();
+            items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+          }}
+          onClick={(event) => {
+            // The item's own handler runs first; closing afterwards keeps the DOM node alive for it.
+            if (event.target instanceof Element && event.target.closest("button") && !event.target.closest("[data-keep-open]"))
+              closeMenuAndRestoreFocus();
+          }}
+        >
+          {entry ? (
+            <>
+              <strong>{entry.name}</strong>
+              {menu?.kind === "entry" && menu.located && item("Mostrar en su posición", <LocateFixed />, () => locate(entry))}
+              {item("Renombrar", <Pencil />, () => rename("Nombre de referencia", entry.name, "rename", { item: entry.id }))}
+              {!searching && item("Mover antes", <ChevronLeft />, () => sh.run(() => act("moveItem", { item: entry.id, offset: -1 })))}
+              {!searching && item("Mover después", <ChevronRight />, () => sh.run(() => act("moveItem", { item: entry.id, offset: 1 })))}
+              <div className="nx-sep" />
+              {item("Quitar referencia", <Trash2 />, () => remove("¿Quitar la referencia? El original se conserva.", "remove", { item: entry.id }), { danger: true })}
+            </>
+          ) : optionsMenu?.view === "organize" ? (
+            <>
+              <button type="button" data-keep-open="" role="menuitem" onClick={() => setMenu({ ...optionsMenu, view: "main" })}>
+                <ChevronLeft />
+                <span>Organizar</span>
+              </button>
+              <div className="nx-sep" />
+              {item("Manual (tu orden)", <Rows3 />, () => {}, { checked: true, hint: "arrastra para ordenar" })}
+              {ORGANIZE_MODES.map((m) => item(m.label, m.icon, () => sh.run(() => preview(m.mode, m.label))))}
+              {page?.canUndo && (
+                <>
+                  <div className="nx-sep" />
+                  {item("Deshacer última organización", <Undo2 />, () => sh.run(undo))}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {item("Añadir archivos o accesos", <Plus />, () => picker(false))}
+              {item("Añadir carpeta", <FolderPlus />, () => picker(true))}
+              <div className="nx-sep" />
+              <button type="button" data-keep-open="" role="menuitem" disabled={!page?.organizable || total < 2} onClick={() => setMenu({ ...optionsMenu!, view: "organize" })}>
+                <ArrowDownAZ />
+                <span>Organizar y ordenar</span>
+                <ChevronRight className="hint" />
+              </button>
+              {page?.canUndo && item("Deshacer última organización", <Undo2 />, () => sh.run(undo))}
+              {!popup && (
+                <>
+                  <div className="nx-sep" />
+                  {page?.multipleDisplays && !page.locked &&
+                    item("Mover a otra pantalla", <Monitor />, () =>
+                      sh.run(() => invoke("frame", { phase: "next-monitor", resize: false, dx: 0, dy: 0 })),
+                    )}
+                  {item(page?.list ? "Mostrar cuadrícula" : "Mostrar lista", page?.list ? <LayoutGrid /> : <List />, () => sh.run(() => act("listView", { flag: !page?.list })))}
+                  {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke("layout", { op: "reset" }).then(() => sh.toast("Tamaño estándar restablecido."))))}
+                  {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke("layout", { op: "match-this" }).then(() => sh.toast("Contenedores igualados a este tamaño."))))}
+                  {item(page?.locked ? "Desbloquear posición" : "Bloquear posición", <Lock />, () => sh.run(() => act("lock", { flag: !page?.locked })))}
+                  <div className="nx-sep" />
+                  {item("Renombrar contenedor", <Pencil />, () => rename("Renombrar contenedor", page?.name || "", "renameGroup", {}))}
+                  {item("Quitar contenedor", <Trash2 />, () => remove("¿Quitar " + page?.name + " y sus referencias?", "deleteGroup", {}), { danger: true })}
+                </>
+              )}
+            </>
+          )}
+        </aside>
+      )}
+
+      {sheet && (
+        <div className="nx-sheet" role="dialog" aria-label={"Vista previa: " + sheet.label}>
+          <h2>Organizar · {sheet.label}</h2>
+          <ul>
+            {sheet.rules.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+          <ol className="nx-changes" aria-label={`${sheet.moved} elementos cambian de posición`}>
+            {sheet.changes.map((c) => (
+              <li key={c.id}>
+                <span>{c.name}</span>
+                <span>
+                  {c.from + 1} → {c.to + 1}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <p className="nx-note">
+            Cambian de posición {sheet.moved} {sheet.moved === 1 ? "elemento" : "elementos"}. Solo se modifica el orden dentro de NexSpace: tus archivos no se mueven.
+          </p>
+          <div className="nx-actions">
+            <button type="button" className="nx-btn" onClick={() => setSheet(undefined)}>
+              Cancelar
+            </button>
+            <button type="button" className="nx-btn primary" disabled={applying} onClick={() => void apply()}>
+              Aplicar orden
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!popup && !collapsed && (
+        <button
+          type="button"
+          className="nx-grip"
+          aria-label="Redimensionar"
+          {...gesture(true)}
+          onKeyDown={(e) => {
+            const d: Record<string, number[]> = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] };
+            if (d[e.key]) {
+              e.preventDefault();
+              sh.run(() => invoke("frame", { phase: "key", resize: true, dx: d[e.key][0], dy: d[e.key][1] }));
+            }
+          }}
+        >
+          <Grip size={14} />
+        </button>
+      )}
+
+      {sh.dialog}
+      {sh.toasts}
+      {sh.error && (
+        <output role="alert">
+          <span style={{ flex: 1 }}>{sh.error}</span>
+          <button onClick={() => sh.run(async () => sh.setRetry((i) => i + 1))}>Reintentar</button>
+        </output>
+      )}
+      {reorder.ghostView}
+    </main>
+  );
+}

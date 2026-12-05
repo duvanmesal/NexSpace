@@ -47,6 +47,12 @@ struct Action {
     offset: i32,
     #[serde(default)]
     category: bool,
+    query: Option<String>,
+    limit: Option<i32>,
+    mode: Option<String>,
+    index: Option<i32>,
+    capacity: Option<i32>,
+    ui: Option<Value>,
 }
 fn ident(value: &Value) -> Result<&str, String> {
     value
@@ -289,8 +295,12 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     let work = placement::area(&dock_monitor);
     let scale = dock_monitor.scale_factor();
     let vertical = data["vertical"] == true;
-    let length = (100. + categories.len() as f64 * 60.) * scale;
-    let thickness = 70. * scale;
+    // Item size 44 reproduces the original 60 px pitch and 70 px thickness.
+    let item = data["dock"]["size"].as_f64().unwrap_or(44.).clamp(32., 64.);
+    let pitch = item + 16.;
+    // Settings, search and one slot per category.
+    let length = (40. + (categories.len() as f64 + 2.) * pitch) * scale;
+    let thickness = (item + 26.) * scale;
     let dock = if vertical {
         Rect::new(
             work.x + 12. * scale,
@@ -301,7 +311,7 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     } else {
         Rect::new(
             work.x + (work.width - length) / 2.,
-            work.y + work.height - 87. * scale,
+            work.y + work.height - (item + 43.) * scale,
             length,
             thickness,
         )
@@ -380,6 +390,10 @@ fn authorized(label: &str, r: &Action) -> bool {
                         | "deleteCategory"
                         | "moveCategory"
                         | "vertical"
+                        | "searchAll"
+                        | "open"
+                        | "setUi"
+                        | "dockSize"
                 );
     }
     let Some((kind, p, id)) = scope(label) else {
@@ -393,7 +407,16 @@ fn authorized(label: &str, r: &Action) -> bool {
     }
     matches!(
         r.op.as_str(),
-        "page" | "open" | "rename" | "remove" | "moveItem"
+        "page"
+            | "open"
+            | "rename"
+            | "remove"
+            | "moveItem"
+            | "search"
+            | "organizePreview"
+            | "organizeApply"
+            | "organizeUndo"
+            | "moveTo"
     ) || kind == "group"
         && matches!(
             r.op.as_str(),
@@ -408,7 +431,7 @@ async fn library(window: WebviewWindow, request: Action) -> Result<Value, String
     let app = window.app_handle();
     let op = request.op.clone();
     let mut message = serde_json::to_value(request).map_err(err)?;
-    if op == "page" {
+    if matches!(op.as_str(), "page" | "search" | "searchAll") {
         let scale = window.scale_factor().unwrap_or(1.0);
         message["iconPixels"] = json!(if scale > 1.5 {
             96
@@ -431,7 +454,11 @@ async fn library(window: WebviewWindow, request: Action) -> Result<Value, String
     if op == "vertical" {
         dismiss(app)?;
     }
-    if !matches!(op.as_str(), "open" | "page") {
+    // Read-only operations must not refresh every window, or they would loop.
+    if !matches!(
+        op.as_str(),
+        "open" | "page" | "search" | "searchAll" | "organizePreview"
+    ) {
         sync(app, false).await?;
     }
     Ok(result)
@@ -726,6 +753,104 @@ async fn frame(
     sync(app, false).await?;
     Ok(())
 }
+/// Standard container size in logical pixels; each monitor scales it to physical pixels.
+const STANDARD_LOGICAL: (f64, f64) = (386., 272.);
+const MINIMUM_LOGICAL: (f64, f64) = (320., 220.);
+
+fn to_logical(width: f64, height: f64, scale: f64) -> (f64, f64) {
+    let scale = if scale > 0. { scale } else { 1. };
+    (width / scale, height / scale)
+}
+fn to_physical(logical: (f64, f64), scale: f64) -> (f64, f64) {
+    let scale = if scale > 0. { scale } else { 1. };
+    (
+        logical.0.max(MINIMUM_LOGICAL.0) * scale,
+        logical.1.max(MINIMUM_LOGICAL.1) * scale,
+    )
+}
+
+/// Resizes container windows to one common logical size. Positions and lock state are kept; the saved
+/// expanded height changes even when a container is collapsed, so expanding it later honours the new size.
+async fn equalize(
+    app: &AppHandle,
+    ids: Option<&[String]>,
+    reference: Option<&str>,
+) -> Result<(), String> {
+    let data = ipc(app, json!({"op":"manifest"})).await?;
+    let profile = ident(&data["profile"])?.to_owned();
+    let groups = data["groups"].as_array().ok_or("invalid-library")?;
+    let logical = match reference {
+        None => STANDARD_LOGICAL,
+        Some(id) => {
+            let g = groups.iter().find(|g| g["id"] == id).ok_or("not-found")?;
+            let monitor = placement::named(app, g["placement"]["monitorKey"].as_str().unwrap_or_default())?;
+            to_logical(
+                g["placement"]["width"].as_f64().ok_or("invalid-library")?,
+                g["placement"]["height"].as_f64().ok_or("invalid-library")?,
+                monitor.scale_factor(),
+            )
+        }
+    };
+    for g in groups.iter().filter(|g| g["shown"] == true) {
+        let id = ident(&g["id"])?;
+        if ids.is_some_and(|list| !list.iter().any(|x| x == id)) {
+            continue;
+        }
+        let label = group_label(&profile, id);
+        let Some(w) = app.get_webview_window(&label) else { continue };
+        let monitor = w.current_monitor().map_err(err)?.unwrap_or(placement::primary(app)?);
+        let (width, height) = to_physical(logical, monitor.scale_factor());
+        let collapsed = g["isCollapsed"] == true;
+        let mut rect = placement::frame(&w)?;
+        rect.width = width;
+        if !collapsed {
+            rect.height = height;
+        }
+        let rect = rect.fit(placement::area(&monitor));
+        place(&w, rect)?;
+        ipc(app,json!({"op":"placement","profile":profile,"target":id,"placement":{
+            "monitorKey":monitor.name().map(String::as_str).unwrap_or("primary"),
+            "x":rect.position().x,"y":rect.position().y,"width":rect.size().width,
+            "height":if collapsed { g["placement"]["height"].clone() } else { json!(height.round()) }
+        }})).await?;
+    }
+    sync(app, false).await?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn layout(
+    window: WebviewWindow,
+    op: String,
+    targets: Option<Vec<String>>,
+    reference: Option<String>,
+) -> Result<(), String> {
+    let app = window.app_handle();
+    if let Some(list) = &targets {
+        if list.len() > 200 {
+            return Err("invalid-id".into());
+        }
+        for id in list {
+            ident(&json!(id))?;
+        }
+    }
+    if let Some(id) = &reference {
+        ident(&json!(id))?;
+    }
+    match (op.as_str(), scope(window.label())) {
+        // A container restores its own default size.
+        ("reset", Some(("group", _, id))) => equalize(app, Some(&[id.to_owned()]), None).await,
+        // A container shares its size with every other visible container.
+        ("match-this", Some(("group", _, id))) => equalize(app, None, Some(id)).await,
+        _ if window.label() == "organize" => match op.as_str() {
+            "standard" => equalize(app, targets.as_deref(), None).await,
+            "match" => equalize(app, targets.as_deref(), Some(reference.as_deref().ok_or("invalid-id")?)).await,
+            _ => Err("unsupported-operation".into()),
+        },
+        _ => Err("invalid-window".into()),
+    }
+}
+
 #[tauri::command]
 async fn surface(
     window: WebviewWindow,
@@ -750,7 +875,7 @@ async fn surface(
                     app,
                     "organize",
                     "Organizar NexSpace",
-                    centered(placement::area(&monitor), 450. * scale, 420. * scale),
+                    centered(placement::area(&monitor), 520. * scale, 540. * scale),
                 )
                 .await?;
             }
@@ -813,6 +938,20 @@ async fn surface(
             }
         }
         "dismiss" if window.label() == "organize" => window.destroy().map_err(err)?,
+        "focus" if window.label() == "organize" => {
+            let label = group_label(
+                profile.as_deref().ok_or("invalid-id")?,
+                category.as_deref().ok_or("invalid-id")?,
+            );
+            let (_, p, id) = scope(&label).ok_or("invalid-id")?;
+            if p.len() != 36 || id.len() != 36 {
+                return Err("invalid-id".into());
+            }
+            let target = app.get_webview_window(&label).ok_or("not-found")?;
+            let _ = target.unminimize();
+            target.show().map_err(err)?;
+            target.set_focus().map_err(err)?;
+        }
         "recover" => {
             sync(app, true).await?;
         }
@@ -930,7 +1069,7 @@ async fn watch_displays(app: AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![library, pick, frame, surface])
+        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, layout])
         .on_window_event(|win, event| {
             if matches!(event, WindowEvent::Destroyed) {
                 if let Ok(mut work) = win.state::<Runtime>().gestures.lock() {
@@ -1295,4 +1434,36 @@ async fn lifecycle(app: &AppHandle) -> Result<(), String> {
         return Err("dock-not-restored".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn standard_size_scales_to_each_monitor_without_changing_its_logical_size() {
+        for scale in [1.0, 1.25, 1.5, 2.0, 3.0] {
+            let (w, h) = to_physical(STANDARD_LOGICAL, scale);
+            assert_eq!(to_logical(w, h, scale), STANDARD_LOGICAL);
+        }
+    }
+
+    #[test]
+    fn equalized_sizes_never_go_below_the_usable_minimum() {
+        let (w, h) = to_physical((100., 50.), 1.5);
+        assert_eq!((w, h), (MINIMUM_LOGICAL.0 * 1.5, MINIMUM_LOGICAL.1 * 1.5));
+    }
+
+    #[test]
+    fn invalid_scale_falls_back_to_one() {
+        assert_eq!(to_logical(386., 272., 0.), (386., 272.));
+        assert_eq!(to_physical(STANDARD_LOGICAL, -1.), STANDARD_LOGICAL);
+    }
+
+    #[test]
+    fn a_reference_from_a_hidpi_monitor_maps_to_the_same_logical_size_elsewhere() {
+        let logical = to_logical(579., 408., 1.5);
+        assert_eq!(logical, (386., 272.));
+        assert_eq!(to_physical(logical, 1.0), (386., 272.));
+    }
 }

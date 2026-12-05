@@ -1,0 +1,139 @@
+/*
+ * NexSpace · Liquid Glass · tokens de diseño
+ * Una sola fuente para radios, espaciado, tipografía, elevación, transparencias, color y movimiento.
+ * Ningún componente usa valores sueltos: todo sale de estas variables (prefijo --nx-).
+ *
+ * Material: la ventana es transparente, pero WebView2 no puede desenfocar el escritorio que hay detrás.
+ * El vidrio se logra con una base translúcida lo bastante oscura para que el texto siempre sea legible
+ * (peor caso: fondo blanco, ver tokens.test.ts) más borde luminoso, brillo superior y degradado.
+ * El desenfoque real (backdrop-filter) se usa en superficies que flotan sobre contenido propio:
+ * menús, hojas de vista previa y avisos.
+ */
+:root {
+  --nx-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+  /* Tipografía */
+  --nx-fs-xs: 11px;
+  --nx-fs-sm: 12px;
+  --nx-fs-md: 13px;
+  --nx-fs-lg: 14px;
+  --nx-fs-title: 15px;
+  --nx-fw-regular: 400;
+  --nx-fw-medium: 540;
+  --nx-fw-strong: 640;
+
+  /* Espaciado (escala de 4) */
+  --nx-sp-1: 4px;
+  --nx-sp-2: 8px;
+  --nx-sp-3: 12px;
+  --nx-sp-4: 16px;
+  --nx-sp-5: 20px;
+
+  /* Geometría */
+  --nx-r-sm: 8px;
+  --nx-r-md: 12px;
+  --nx-r-lg: 18px;
+  --nx-r-pill: 999px;
+  --nx-control: 32px; /* alto táctil mínimo de un botón de cabecera */
+  --nx-margin: 6px; /* margen transparente que aloja la sombra de la tarjeta */
+
+  /* Tinta y bordes */
+  --nx-ink: #f4f7fb;
+  --nx-ink-2: rgba(244, 247, 251, 0.78);
+  --nx-ink-3: rgba(244, 247, 251, 0.64);
+  --nx-edge: rgba(255, 255, 255, 0.16);
+  --nx-edge-strong: rgba(255, 255, 255, 0.32);
+  --nx-rule: rgba(255, 255, 255, 0.1);
+  --nx-hover: rgba(255, 255, 255, 0.09);
+  --nx-press: rgba(255, 255, 255, 0.16);
+  --nx-danger: #ff9b9b;
+
+  /* Acento (lo sobrescribe appearance.ts desde las preferencias) */
+  --accent: #7fd1c2;
+  --accent-ink: #06201b;
+  --nx-sel: color-mix(in srgb, var(--accent) 24%, transparent);
+  --nx-sel-edge: color-mix(in srgb, var(--accent) 55%, transparent);
+
+  /* Material: vidrio (predeterminado) */
+  --nx-wash: rgba(20, 24, 30, 0.82);
+  --nx-wash-2: rgba(34, 40, 48, 0.86);
+  /* Superficies que flotan sobre contenido propio (menús, hojas, avisos): casi opacas para leerse siempre. */
+  --nx-float: rgba(27, 32, 40, 0.97);
+  --nx-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0) 44%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0) 38%);
+  --nx-rim: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --nx-blur: 18px;
+
+  /* Elevación */
+  --nx-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --nx-shadow-2: 0 2px 5px rgba(0, 0, 0, 0.42), 0 0 0 1px rgba(0, 0, 0, 0.22);
+  --nx-shadow-3: 0 10px 26px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.3);
+
+  /* Movimiento */
+  --nx-dur-fast: 110ms;
+  --nx-dur: 180ms;
+  --nx-dur-slow: 300ms;
+  --nx-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Densidad de iconos (appearance.ts los fija según la preferencia) */
+  --nx-tile-min: 84px;
+  --nx-tile-h: 76px;
+  --nx-row-h: 34px;
+  --nx-art: 30px;
+  --nx-gap: 4px;
+
+  font-family: var(--nx-font);
+  font-size: var(--nx-fs-lg);
+  color: var(--nx-ink);
+  color-scheme: dark;
+}
+
+/* Reforzado: más opaco, para fotografías con mucho detalle o fondos claros muy brillantes. */
+:root[data-material="reinforced"] {
+  --nx-wash: rgba(17, 20, 26, 0.9);
+  --nx-wash-2: rgba(30, 35, 43, 0.92);
+  --nx-float: rgba(24, 28, 35, 0.99);
+}
+
+/* Sólido: sin transparencia ni desenfoque; la opción más ligera. */
+:root[data-material="solid"] {
+  --nx-wash: #1b2027;
+  --nx-wash-2: #252b34;
+  --nx-float: #252b34;
+  --nx-sheen: none;
+  --nx-blur: 0px;
+  --nx-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* "Seguir a Windows" se resuelve en appearance.ts leyendo prefers-reduced-transparency y fijando data-material. */
+
+/* Movimiento reducido: del sistema o elegido en preferencias. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --nx-dur-fast: 0ms;
+    --nx-dur: 0ms;
+    --nx-dur-slow: 0ms;
+  }
+}
+:root[data-motion="reduced"] {
+  --nx-dur-fast: 0ms;
+  --nx-dur: 0ms;
+  --nx-dur-slow: 0ms;
+}
+
+/* Contraste alto de Windows: el sistema manda. */
+@media (forced-colors: active) {
+  :root {
+    --nx-wash: Canvas;
+    --nx-wash-2: Canvas;
+    --nx-float: Canvas;
+    --nx-sheen: none;
+    --nx-blur: 0px;
+    --nx-ink: CanvasText;
+    --nx-ink-2: CanvasText;
+    --nx-ink-3: CanvasText;
+    --nx-edge: CanvasText;
+    --nx-rule: CanvasText;
+    --accent: Highlight;
+  }
+}

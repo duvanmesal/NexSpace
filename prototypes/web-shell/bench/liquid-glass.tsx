@@ -1,0 +1,101 @@
+// Runs the real React surfaces against an in-memory NexCore double. Used by Test-LiquidGlass.mjs.
+import React from "react";
+import { createRoot } from "react-dom/client";
+import { Floating } from "../src/Floating";
+import { DEFAULT_UI } from "../src/bridge";
+import "../src/style.css";
+
+type Item = { id: string; name: string; kind: string; status: string; added: number; ext: string; category: string };
+const params = new URLSearchParams(location.search);
+const PROFILE = "00000000-0000-0000-0000-000000000001";
+const G1 = "10000000-0000-0000-0000-000000000001";
+const G2 = "10000000-0000-0000-0000-000000000002";
+const G3 = "10000000-0000-0000-0000-000000000003";
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const natural = (a: string, b: string) => fold(a).localeCompare(fold(b), "es", { numeric: true });
+
+const base = ["Informe", "Presentación", "Fotos", "Proyecto", "Notas", "Factura", "Manual", "Plano", "Música", "Guion"];
+const exts: Array<[string, string, string]> = [["pdf", "File", "Documento"], ["docx", "File", "Documento"], ["png", "File", "Imagen"], ["", "Folder", "Carpeta"], ["txt", "File", "Documento"], ["exe", "Application", "Aplicación"]];
+function build(n: number, prefix = ""): Item[] {
+  return Array.from({ length: n }, (_, i) => {
+    const [ext, kind, category] = exts[(i * 7) % exts.length];
+    const name = `${prefix}${base[(i * 3) % base.length]} ${String(i + 1).padStart(2, "0")}${ext ? "." + ext : ""}`;
+    return { id: `20000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`, name, kind, status: "available", added: i, ext, category };
+  });
+}
+const lib: Record<string, Item[]> = {
+  [G1]: build(Number(params.get("n") ?? 40)),
+  [G2]: build(5, "Juego · "),
+  [G3]: build(3, "App · "),
+};
+const history: Record<string, string[][]> = {};
+let ui = { ...DEFAULT_UI, ...JSON.parse(params.get("ui") || "{}") };
+let size = 44;
+let collapsed = params.get("collapsed") === "1";
+let list = params.get("list") === "1";
+const calls: string[] = [];
+const ownerId = () => (location.search.match(/floating=\w+_[^_]+_([^&]+)/)?.[1] ?? G1);
+const items = (id = ownerId()) => lib[id] ?? lib[G1];
+const row = (i: Item, index: number) => ({ id: i.id, name: i.name, status: i.status, kind: i.kind, key: "k" + i.id, index, category: i.category });
+const search = (list: Item[], q: string) => {
+  const tokens = fold(q).split(/\s+/).filter(Boolean);
+  return list.map((item, index) => ({ item, index })).filter(({ item }) => tokens.every((t) => fold(item.name).includes(t) || fold(item.ext) === t.replace(".", "") || fold(item.category).includes(t)));
+};
+function plan(list: Item[], mode: string) {
+  const sorted = [...list].sort((a, b) =>
+    mode === "name-desc" ? natural(b.name, a.name) : mode === "added" ? a.added - b.added : mode === "type" || mode === "category" || mode === "smart" ? natural(a.category, b.category) || natural(a.name, b.name) : natural(a.name, b.name));
+  const changes = sorted.map((item, to) => ({ id: item.id, name: item.name, from: list.indexOf(item), to })).filter((c) => c.from !== c.to);
+  return { sorted, changes, rules: ["Regla simulada del arnés."], moved: changes.length };
+}
+function notify() { setTimeout(() => window.dispatchEvent(new Event("library-changed")), 0); }
+
+Object.assign(window, {
+  IS_REACT_ACT_ENVIRONMENT: false,
+  __lg: { calls, names: () => items().map((i) => i.name), size: () => size, ui: () => ui },
+  __TAURI_INTERNALS__: {
+    async invoke(command: string, fields: any) {
+      if (command === "surface") { calls.push("surface:" + fields.op); return; }
+      if (command === "layout") { calls.push("layout:" + fields.op); return; }
+      if (command === "frame") { calls.push("frame:" + fields.phase); return; }
+      if (command === "pick") { calls.push("pick"); return; }
+      const r = fields.request;
+      const own = r.target ?? ownerId();
+      const list0 = items(own);
+      switch (r.op) {
+        case "manifest":
+          return { profile: PROFILE, profiles: [{ id: PROFILE, name: "Principal", shown: true }, { id: "p2", name: "Trabajo", shown: false }],
+            groups: [{ id: G1, name: "Archivos", shown: true }, { id: G2, name: "Juegos", shown: true }, { id: G3, name: "Aplicaciones", shown: false }],
+            categories: [{ id: "c1", name: "Archivos", glyph: "", containerId: G1 }, { id: "c2", name: "Juegos", glyph: "", containerId: G2 }, { id: "c3", name: "Aplicaciones", glyph: "", containerId: G3 }],
+            vertical: false, selected: params.get("selected"), hotkey: true, ui, dock: { size } };
+        case "page": {
+          const offset = Math.min(Math.max(r.offset ?? 0, 0), list0.length), limit = r.limit ?? 24;
+          calls.push(`page:${offset}:${limit}`);
+          const undo = history[own]?.length > 0;
+          return { name: own === G2 ? "Juegos" : own === G3 ? "Aplicaciones" : "Archivos", rows: list0.slice(offset, offset + limit).map((i, n) => row(i, offset + n)), art: {}, total: list0.length, offset, list, locked: false, collapsed, vertical: false, ui, canUndo: !!undo, organizable: true, multipleDisplays: true };
+        }
+        case "search": { const f = search(list0, r.query); return { query: r.query, total: f.length, rows: f.slice(0, 60).map(({ item, index }) => row(item, index)), art: {} }; }
+        case "searchAll": {
+          const rows = Object.entries(lib).filter(([id]) => r.flag || id !== G3).flatMap(([id, l]) => search(l, r.query).map(({ item, index }) => ({ row: row(item, index), ownerId: id, owner: id === G1 ? "Archivos" : id === G2 ? "Juegos" : "Aplicaciones", isCategory: false })));
+          return { query: r.query, total: rows.length, rows: rows.slice(0, 60), art: {} };
+        }
+        case "organizePreview": case "organizeApply": {
+          const p = plan(list0, r.mode);
+          if (r.op === "organizeApply") { (history[own] ??= []).push(list0.map((i) => i.id)); lib[own] = p.sorted; notify(); }
+          calls.push(r.op + ":" + r.mode + ":" + r.capacity);
+          return { mode: r.mode, rules: p.rules, moved: p.moved, changes: p.changes.slice(0, 200), applied: r.op === "organizeApply", canUndo: true };
+        }
+        case "organizeUndo": { const prev = history[own]?.pop(); if (!prev) throw "nothing-to-undo"; lib[own] = prev.map((id) => list0.find((i) => i.id === id)!).filter(Boolean); notify(); calls.push("organizeUndo"); return { canUndo: !!history[own]?.length }; }
+        case "moveTo": { const from = list0.findIndex((i) => i.id === r.item); const [it] = list0.splice(from, 1); list0.splice(Math.min(r.index, list0.length), 0, it); calls.push(`moveTo:${r.index}`); notify(); return { canUndo: false }; }
+        case "moveItem": { const from = list0.findIndex((i) => i.id === r.item); const to = from + Math.sign(r.offset); if (to >= 0 && to < list0.length) [list0[from], list0[to]] = [list0[to], list0[from]]; notify(); return true; }
+        case "remove": lib[own] = list0.filter((i) => i.id !== r.item); notify(); return true;
+        case "open": calls.push("open:" + (list0.find((i) => i.id === r.item)?.name ?? r.item)); return true;
+        case "collapse": collapsed = !!r.flag; notify(); return true;
+        case "listView": list = !!r.flag; notify(); return true;
+        case "setUi": ui = { ...ui, ...r.ui }; calls.push("setUi"); notify(); return true;
+        case "dockSize": size = r.index; notify(); return true;
+        default: calls.push("op:" + r.op); return true;
+      }
+    },
+  },
+});
+createRoot(document.getElementById("root")!).render(<Floating />);

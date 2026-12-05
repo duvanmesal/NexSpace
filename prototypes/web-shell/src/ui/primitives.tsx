@@ -1,0 +1,190 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { describe } from "../bridge";
+import { highlightRanges } from "../engine/text";
+
+/** Icon button with an accessible name. `name` is both the tooltip and the aria-label. */
+export function Button({
+  name,
+  action,
+  children,
+  selected = false,
+  expanded,
+  className = "",
+  title,
+  disabled,
+}: {
+  name: string;
+  action: React.MouseEventHandler<HTMLButtonElement>;
+  children: React.ReactNode;
+  selected?: boolean;
+  expanded?: boolean;
+  className?: string;
+  title?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={(selected ? "selected " : "") + className}
+      title={title ?? name}
+      aria-label={name}
+      aria-expanded={expanded}
+      disabled={disabled}
+      onClick={action}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Text with the matched part of a search emphasised. */
+export function Highlighted({ text, query }: { text: string; query: string }) {
+  const ranges = highlightRanges(text, query);
+  if (!ranges.length) return <>{text}</>;
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  ranges.forEach(([start, end], i) => {
+    if (start > at) parts.push(text.slice(at, start));
+    parts.push(
+      <mark className="nx-mark-hit" key={i}>
+        {text.slice(start, end)}
+      </mark>,
+    );
+    at = end;
+  });
+  if (at < text.length) parts.push(text.slice(at));
+  return <>{parts}</>;
+}
+
+export function EmptyState({
+  icon,
+  title,
+  text,
+  children,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  text?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="nx-empty">
+      {icon}
+      <strong>{title}</strong>
+      {text && <p>{text}</p>}
+      {children}
+    </div>
+  );
+}
+
+export type Toast = { id: number; text: string; kind: "info" | "error"; action?: { label: string; run: () => void } };
+
+/** Short confirmations and undo offers. Announced politely; never steals focus. */
+export function useToasts() {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const serial = useRef(0);
+  const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), []);
+  const push = useCallback(
+    (text: string, options: { kind?: Toast["kind"]; action?: Toast["action"]; ms?: number } = {}) => {
+      const id = ++serial.current;
+      setToasts((all) => [...all.slice(-2), { id, text, kind: options.kind ?? "info", action: options.action }]);
+      window.setTimeout(() => dismiss(id), options.ms ?? (options.action ? 9000 : 4500));
+    },
+    [dismiss],
+  );
+  const view = (
+    <div className="nx-toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <div className={"nx-toast " + t.kind} key={t.id}>
+          <span>{t.text}</span>
+          {t.action && (
+            <button
+              type="button"
+              className="nx-btn"
+              onClick={() => {
+                dismiss(t.id);
+                t.action!.run();
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+  return { push, view };
+}
+
+export type Form = {
+  title: string;
+  value?: string;
+  confirm: string;
+  apply: (value: string) => Promise<void>;
+};
+
+/** State shared by every surface: errors, retry, library change ticks, and the rename/confirm dialog. */
+export function useShell() {
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [tick, setTick] = useState(0);
+  const [form, setForm] = useState<Form>();
+  const [value, setValue] = useState("");
+  const [pending, setPending] = useState(false);
+  const toasts = useToasts();
+
+  const fail = useCallback((e: unknown) => setError(describe(e)), []);
+  const run = useCallback((fn: () => Promise<unknown>) => void fn().catch(fail), [fail]);
+
+  useEffect(() => {
+    const change = () => setTick((t) => t + 1);
+    const dropped = (e: Event) => fail((e as CustomEvent).detail);
+    window.addEventListener("library-changed", change);
+    window.addEventListener("drop-error", dropped);
+    return () => {
+      window.removeEventListener("library-changed", change);
+      window.removeEventListener("drop-error", dropped);
+    };
+  }, [fail]);
+
+  function ask(f: Form) {
+    setValue(f.value || "");
+    setForm(f);
+  }
+
+  const dialog = form && (
+    <form
+      className="editor"
+      role="dialog"
+      aria-label={form.title}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (pending) return;
+        setPending(true);
+        run(async () => {
+          try {
+            await form.apply(value);
+            setForm(undefined);
+          } finally {
+            setPending(false);
+          }
+        });
+      }}
+    >
+      <strong>{form.title}</strong>
+      {form.value !== undefined && (
+        <input autoFocus aria-label={form.title} value={value} maxLength={260} onChange={(e) => setValue(e.target.value)} />
+      )}
+      <div>
+        <button type="button" className="nx-btn" onClick={() => setForm(undefined)}>
+          Cancelar
+        </button>
+        <button disabled={pending} type="submit" className="nx-btn primary">
+          {form.confirm}
+        </button>
+      </div>
+    </form>
+  );
+
+  return { error, setError, retry, setRetry, tick, form, setForm, ask, dialog, fail, run, toast: toasts.push, toasts: toasts.view };
+}

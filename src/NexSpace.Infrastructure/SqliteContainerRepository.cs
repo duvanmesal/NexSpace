@@ -159,6 +159,32 @@ public sealed class SqliteContainerRepository(string databasePath, string? backu
         return true;
     }
 
+    public bool ReorderReferences(Guid containerId, IReadOnlyList<Guid> orderedIds)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var read = connection.CreateCommand();
+        read.Transaction = transaction;
+        read.CommandText = "SELECT item_id FROM container_items WHERE container_id=$container ORDER BY sort_order,item_id";
+        read.Parameters.AddWithValue("$container", containerId.ToString("D"));
+        var current = new List<Guid>();
+        using (var reader = read.ExecuteReader()) while (reader.Read()) current.Add(Guid.Parse(reader.GetString(0)));
+        if (current.Count == 0) return false;
+        var order = ItemOrganizer.Reconcile(current, orderedIds);
+        for (var i = 0; i < order.Count; i++)
+        {
+            using var update = connection.CreateCommand();
+            update.Transaction = transaction;
+            update.CommandText = "UPDATE container_items SET sort_order=$order WHERE container_id=$container AND item_id=$item";
+            update.Parameters.AddWithValue("$order", i);
+            update.Parameters.AddWithValue("$container", containerId.ToString("D"));
+            update.Parameters.AddWithValue("$item", order[i].ToString("D"));
+            update.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return true;
+    }
+
     public ContainerItemReference UpdateReference(Guid containerId, ContainerItemReference item)
     {
         using var connection = Open();

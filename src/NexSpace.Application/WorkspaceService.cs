@@ -70,6 +70,15 @@ public sealed class WorkspaceService(IWorkspaceRepository repository, ContainerS
         var c = Editable(w, categoryId, itemId);
         return Replace(w, c with { Items = Move(c.Items, itemId, offset, i => i.Id).Select((i, index) => i with { SortOrder = index }).ToArray() });
     });
+    public ServiceResult<NexWorkspace> ReorderReferences(Guid categoryId, IReadOnlyList<Guid> orderedIds) => Change(w =>
+    {
+        var c = Find(w, categoryId);
+        if (c.ContainerId is not null) throw new ArgumentException("Edita las referencias en el contenedor enlazado.");
+        var order = ItemOrganizer.Reconcile(c.Items.Select(i => i.Id).ToArray(), orderedIds);
+        var byId = c.Items.ToDictionary(i => i.Id);
+        return Replace(w, c with { Items = order.Select((id, index) => byId[id] with { SortOrder = index }).ToArray() });
+    });
+    public ServiceResult<NexWorkspace> SetUiPreferences(UiPreferences preferences) => Change(w => w with { Ui = preferences });
     public IReadOnlyList<ContainerItemReference> Resolve(DockCategory category) => category.ContainerId is Guid id ? containers.Get(id)?.Items ?? [] : category.Items;
     private static DockCategory Find(NexWorkspace w, Guid id) => w.Categories.FirstOrDefault(c => c.Id == id) ?? throw new ArgumentException("La categoría ya no existe.");
     private static DockCategory Editable(NexWorkspace w, Guid categoryId, Guid itemId)

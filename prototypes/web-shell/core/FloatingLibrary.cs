@@ -13,6 +13,8 @@ internal sealed class FloatingLibrary
     readonly ContainerService containers;
     readonly WorkspaceService workspace;
     readonly ProfileService profiles;
+    readonly ReorganizationService reorganization;
+    readonly LibrarySearchService librarySearch;
     readonly WindowsContainerItemPlatformService shell = new();
     readonly ShellIcons icons = new();
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
@@ -24,6 +26,8 @@ internal sealed class FloatingLibrary
         Environment.SetEnvironmentVariable("NEXSPACE_DATA_DIR", Path.GetDirectoryName(db));
         workspace = new(new SqliteWorkspaceRepository(db), containers, new JsonEventLog(logDirectory));
         profiles = new(new SqliteProfileRepository(db));
+        reorganization = new(containers, workspace);
+        librarySearch = new(containers, workspace);
     }
 
     public static void Start(string[] args, string root)
@@ -124,6 +128,19 @@ internal sealed class FloatingLibrary
         Value(workspace.Change(w => w with { Session = w.Session with { OpenContainers = open } }));
     }
 
+    object Row(ContainerItemReference i, int index, int? iconPixels, Dictionary<string, string?> art)
+    {
+        var status = shell.Inspect(i);
+        var (key, png) = status.Exists ? icons.Get(i, Math.Clamp(iconPixels ?? 48, 48, 96)) : ("", null);
+        if (png is not null) art.TryAdd(key, png);
+        return new { i.Id, name = i.DisplayName, status = status.Code, kind = i.Kind.ToString(), key, index, category = ItemCatalog.Label(ItemCatalog.Classify(i)) };
+    }
+
+    static OrderOwner? Owner(DockCategory? category, NexContainer? group) =>
+        category is null ? group is null ? null : new OrderOwner(group.Id, false)
+        : category.ContainerId is Guid link ? new OrderOwner(link, false)
+        : new OrderOwner(category.Id, true);
+
     static T Value<T>(ServiceResult<T> r) => r.Succeeded ? r.Value! : throw new Fault(r.Code);
     void Serve()
     {
@@ -168,6 +185,8 @@ internal sealed class FloatingLibrary
             groups = containers.GetAll().Select(c => new { c.Id, c.Name, c.Placement, c.IsCollapsed, c.IsPositionLocked, shown = w.Session.OpenContainers.Contains(c.Id) && !hiddenAtStartup.Contains(c.Id) }),
             categories = w.Categories.Select(c => new { c.Id, c.Name, c.Glyph, c.ContainerId }),
             dockMonitor = w.Dock.MonitorKey,
+            ui = w.Ui,
+            dock = new { size = w.Dock.ItemSize, spacing = w.Dock.Spacing },
             w.Session.RestoreContainers
         };
     }
@@ -233,6 +252,27 @@ internal sealed class FloatingLibrary
             case "createProfile": return profiles.Create(Name(), r.Flag == true).Id;
             case "renameProfile": profiles.Rename(target, Name()); break;
             case "switchProfile": profiles.Switch(target); RestoreSession(false); break;
+            case "setUi":
+                if (r.Ui is not { } ui) throw new Fault("invalid-preferences");
+                var next = ui.Deserialize<UiPreferences>(Json) ?? throw new Fault("invalid-preferences");
+                Value(workspace.SetUiPreferences(next)); break;
+            case "dockSize":
+                var size = r.Index ?? throw new Fault("invalid-index");
+                Value(workspace.Change(w => w with { Dock = w.Dock with { ItemSize = Math.Clamp(size, 32, 64) } })); break;
+            case "searchAll":
+                {
+                    var visible = workspace.Load().Session.OpenContainers;
+                    var art = new Dictionary<string, string?>();
+                    var found = librarySearch.Global(r.Query, id => visible.Contains(id) && !hiddenAtStartup.Contains(id), r.Flag == true, 120);
+                    var rows = found.Take(60).Select(h => new
+                    {
+                        row = Row(h.Hit.Item, h.Hit.Index, r.IconPixels, art),
+                        ownerId = h.Owner.Id,
+                        owner = h.OwnerName,
+                        isCategory = h.Owner.IsCategory
+                    }).ToArray();
+                    return new { query = r.Query, total = found.Count, rows, art };
+                }
             default:
                 var cat = r.Category ? Category() : null;
                 var group = cat == null ? Group() : cat.ContainerId is Guid link ? containers.Get(link) : null;
@@ -240,17 +280,35 @@ internal sealed class FloatingLibrary
                 var items = cat == null ? group!.Items : workspace.Resolve(cat);
                 if (r.Op == "page")
                 {
-                    var entries = items.Skip(Math.Clamp(r.Offset, 0, items.Count)).Take(24).ToArray();
+                    var limit = Math.Clamp(r.Limit ?? 24, 1, 200);
+                    var offset = Math.Clamp(r.Offset, 0, items.Count);
+                    var entries = items.Skip(offset).Take(limit).ToArray();
                     var art = new Dictionary<string, string?>();
-                    var rows = entries.Select(i =>
-                    {
-                        var status = shell.Inspect(i);
-                        var (key, png) = status.Exists ? icons.Get(i, Math.Clamp(r.IconPixels ?? 48, 48, 96)) : ("", null);
-                        if (png is not null) art.TryAdd(key, png);
-                        return new { i.Id, name = i.DisplayName, status = status.Code, kind = i.Kind.ToString(), key };
-                    }).ToArray();
-                    var dock = cat == null ? null : workspace.Load().Dock;
-                    return new { vertical = dock != null && (dock.Orientation == DockOrientation.Vertical || (dock.Orientation == DockOrientation.Automatic && dock.Edge is DockEdge.Left or DockEdge.Right)), name = cat?.Name ?? group!.Name, rows, art, total = items.Count, list = group?.ViewMode == ContainerViewMode.List, locked = group?.IsPositionLocked, collapsed = group?.IsCollapsed };
+                    var rows = entries.Select((i, n) => Row(i, offset + n, r.IconPixels, art)).ToArray();
+                    var current = workspace.Load();
+                    var dock = cat == null ? null : current.Dock;
+                    var owner = Owner(cat, group);
+                    return new { vertical = dock != null && (dock.Orientation == DockOrientation.Vertical || (dock.Orientation == DockOrientation.Automatic && dock.Edge is DockEdge.Left or DockEdge.Right)), name = cat?.Name ?? group!.Name, rows, art, total = items.Count, offset, list = group?.ViewMode == ContainerViewMode.List, locked = group?.IsPositionLocked, collapsed = group?.IsCollapsed, ui = current.Ui, canUndo = owner is { } o && reorganization.CanUndo(o), organizable = owner is not null };
+                }
+                if (r.Op == "search")
+                {
+                    var found = librarySearch.InOwner(items, r.Query, 200);
+                    var art = new Dictionary<string, string?>();
+                    var rows = found.Take(60).Select(h => Row(h.Item, h.Index, r.IconPixels, art)).ToArray();
+                    return new { query = r.Query, total = found.Count, rows, art };
+                }
+                if (r.Op is "organizePreview" or "organizeApply" or "organizeUndo" or "moveTo")
+                {
+                    var owner = Owner(cat, group) ?? throw new Fault("not-organizable");
+                    if (r.Op == "organizeUndo") { Value(reorganization.Undo(owner)); return new { canUndo = reorganization.CanUndo(owner) }; }
+                    if (r.Op == "moveTo") { Value(reorganization.MoveTo(owner, item, r.Index ?? throw new Fault("invalid-index"))); return new { canUndo = reorganization.CanUndo(owner) }; }
+                    if (!ItemOrganizer.TryParse(r.Mode, out var mode)) throw new Fault("invalid-mode");
+                    var capacity = Math.Clamp(r.Capacity ?? 0, 0, 500);
+                    var plan = Value(r.Op == "organizePreview" ? reorganization.Preview(owner, mode, capacity) : reorganization.Apply(owner, mode, capacity));
+                    var position = items.OrderBy(i => i.SortOrder).ThenBy(i => i.Id).Select((i, n) => (i.Id, n)).ToDictionary(t => t.Id, t => t.n);
+                    var byId = items.ToDictionary(i => i.Id);
+                    var changes = plan.Order.Select((id, n) => new { id, name = byId[id].DisplayName, from = position[id], to = n }).Where(c => c.from != c.to).Take(200).ToArray();
+                    return new { mode = r.Mode, plan.Rules, plan.Moved, changes, applied = r.Op == "organizeApply", canUndo = reorganization.CanUndo(owner) };
                 }
                 if (r.Op == "add")
                 {
@@ -284,5 +342,5 @@ internal sealed class FloatingLibrary
     [DllImport("ole32.dll")] private static extern int CoInitializeEx(nint reserved, uint mode);
     [DllImport("ole32.dll")] private static extern void CoUninitialize();
 
-    sealed record Command(int V, long Id, string Op, Guid? Profile, Guid? Target, Guid? Item, bool Category, Guid? Link, string? Name, bool? Flag, int Offset, string? Path, ContainerPlacement? Placement, int? IconPixels, string? Source);
+    sealed record Command(int V, long Id, string Op, Guid? Profile, Guid? Target, Guid? Item, bool Category, Guid? Link, string? Name, bool? Flag, int Offset, string? Path, ContainerPlacement? Placement, int? IconPixels, string? Source, string? Query, int? Limit, string? Mode, int? Index, int? Capacity, JsonElement? Ui);
 }

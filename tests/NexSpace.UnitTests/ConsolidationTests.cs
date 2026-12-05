@@ -66,5 +66,6 @@ public sealed class ConsolidationTests
         public bool RemoveReference(Guid containerId, Guid itemId) => false;
         public ContainerItemReference UpdateReference(Guid containerId, ContainerItemReference item) => item;
         public bool MoveReference(Guid containerId, Guid itemId, int offset) => false;
+        public bool ReorderReferences(Guid containerId, IReadOnlyList<Guid> orderedIds) => false;
     }
 }

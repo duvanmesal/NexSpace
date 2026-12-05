@@ -13,6 +13,7 @@ public sealed record SessionPreferences(bool RestoreContainers, bool ShowManager
 public sealed record NexWorkspace(long Revision, DockSettings Dock, SessionPreferences Session, IReadOnlyList<DockCategory> Categories)
 {
     public ThemeSettings Theme { get; init; } = ThemeSettings.Default;
+    public UiPreferences Ui { get; init; } = UiPreferences.Default;
     public static NexWorkspace Empty => new(0, new(DockEdge.Bottom, "", 100, 100, 44, "blue-hour", true), new(true, true, []), []);
 }
 
@@ -60,7 +61,7 @@ public static class WorkspaceRules
             }
         }
         if (!Enum.IsDefined(workspace.Dock.Orientation)) throw new ArgumentException("Orientación no válida.");
-        return workspace with { Theme = ThemeSettings.Validate(workspace.Theme), Dock = workspace.Dock with { Spacing = Math.Clamp(workspace.Dock.Spacing, 4, 20), ItemSize = Math.Clamp(workspace.Dock.ItemSize, 32, 64), X = Math.Clamp(workspace.Dock.X, -100000, 100000), Y = Math.Clamp(workspace.Dock.Y, -100000, 100000) } };
+        return workspace with { Theme = ThemeSettings.Validate(workspace.Theme), Ui = UiPreferences.Validate(workspace.Ui), Dock = workspace.Dock with { Spacing = Math.Clamp(workspace.Dock.Spacing, 4, 20), ItemSize = Math.Clamp(workspace.Dock.ItemSize, 32, 64), X = Math.Clamp(workspace.Dock.X, -100000, 100000), Y = Math.Clamp(workspace.Dock.Y, -100000, 100000) } };
     }
 
     public static void ValidateReference(ContainerItemKind kind, string target, string label)

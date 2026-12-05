@@ -113,6 +113,12 @@ public sealed class ContainerService(IContainerRepository repository)
         catch (Exception) { return ServiceResult<NexContainer>.Failure("placement-save-failed", "No se pudo guardar la posición del contenedor."); }
     }
 
+    public ServiceResult<bool> ReorderReferences(Guid containerId, IReadOnlyList<Guid> orderedIds)
+    {
+        try { return repository.ReorderReferences(containerId, orderedIds) ? ServiceResult<bool>.Success(true) : ServiceResult<bool>.Failure("not-found", "El contenedor ya no existe o está vacío."); }
+        catch (Exception) { return ServiceResult<bool>.Failure("reorder-failed", "No se pudo guardar el orden."); }
+    }
+
     public ServiceResult<bool> MoveReference(Guid containerId, Guid itemId, int offset)
     {
         try { return repository.MoveReference(containerId, itemId, Math.Sign(offset)) ? ServiceResult<bool>.Success(true) : ServiceResult<bool>.Failure("not-movable", "La referencia no se pudo mover en esa dirección."); }

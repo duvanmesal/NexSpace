@@ -13,6 +13,8 @@ public interface IContainerRepository
     bool RemoveReference(Guid containerId, Guid itemId);
     ContainerItemReference UpdateReference(Guid containerId, ContainerItemReference item);
     bool MoveReference(Guid containerId, Guid itemId, int offset);
+    /// <summary>Rewrites the order of a container's references in one transaction. Unknown ids are ignored; omitted ids keep their relative order at the end.</summary>
+    bool ReorderReferences(Guid containerId, IReadOnlyList<Guid> orderedIds);
 }
 
 public sealed record ServiceResult<T>(bool Succeeded, string Code, string Message, T? Value = default)
