@@ -109,9 +109,9 @@ internal sealed class FloatingLibrary
         var sources = demoReferences ? Directory.CreateDirectory(Path.Combine(root, "recursos")).FullName : root;
         var open = new List<Guid>();
         foreach (var (name, place, names, glyph) in new[]{
-            ("Archivos",new ContainerPlacement("primary",24,24,386,272),new[]{"Proyectos","Brief.txt","Notas.txt"},"\uE8B7"),
-            ("Juegos",new ContainerPlacement("primary",24,316,386,272),new[]{"Partidas","Guías","Controles.txt"},"\uE7FC"),
-            ("Aplicaciones",new ContainerPlacement("primary",1200,24,386,272),new[]{"Herramientas","Manuales","Inventario.txt"},"\uE71D")})
+            ("Archivos",new ContainerPlacement("primary",24,24,ContainerGeometry.StandardWidth,ContainerGeometry.StandardHeight),new[]{"Proyectos","Brief.txt","Notas.txt"},"\uE8B7"),
+            ("Juegos",new ContainerPlacement("primary",24,328,ContainerGeometry.StandardWidth,ContainerGeometry.StandardHeight),new[]{"Partidas","Guías","Controles.txt"},"\uE7FC"),
+            ("Aplicaciones",new ContainerPlacement("primary",1200,24,ContainerGeometry.StandardWidth,ContainerGeometry.StandardHeight),new[]{"Herramientas","Manuales","Inventario.txt"},"\uE71D")})
         {
             var group = Value(containers.Create(name, place));
             open.Add(group.Id);

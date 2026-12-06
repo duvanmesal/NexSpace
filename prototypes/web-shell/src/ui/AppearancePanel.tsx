@@ -190,7 +190,13 @@ export interface AppearanceProps {
 }
 
 export const lookOf = (ui: Ui) => normalizeLook(ui.look, ui);
-export const isDirty = (saved: Ui, draft: Ui | undefined) => !!draft && JSON.stringify({ ...draft, look: serializeLook(lookOf(draft)) }) !== JSON.stringify({ ...saved, look: serializeLook(lookOf(saved)) });
+/** Window sizing lives in the same document but is edited in Organizar › Contenedores and saved at once: a draft
+ *  of Appearance always carries the stored value, so applying or resetting it never undoes a sizing change. */
+const sized = (draft: Ui, saved: Ui): Look => {
+  const stored = lookOf(saved);
+  return { ...lookOf(draft), sizing: stored.sizing, frame: stored.frame };
+};
+export const isDirty = (saved: Ui, draft: Ui | undefined) => !!draft && JSON.stringify({ ...draft, look: serializeLook(sized(draft, saved)) }) !== JSON.stringify({ ...saved, look: serializeLook(lookOf(saved)) });
 
 export function AppearancePanel(p: AppearanceProps) {
   const { data, saved, act, sh } = p;
@@ -239,12 +245,13 @@ export function AppearancePanel(p: AppearanceProps) {
 
   const apply = () => sh.run(async () => {
     if (!p.draft) return;
-    await act("setUi", { ui: { ...p.draft, look: serializeLook(lookOf(p.draft)) } });
+    await act("setUi", { ui: { ...p.draft, look: serializeLook(sized(p.draft, saved)) } });
     p.setDraft(undefined);
     setApplied(true);
   });
   const reset = () => {
-    const fresh: Look = { ...DEFAULT_LOOK, profiles: look.profiles, containers: look.containers };
+    const stored = lookOf(saved);
+    const fresh: Look = { ...DEFAULT_LOOK, profiles: look.profiles, containers: look.containers, sizing: stored.sizing, frame: stored.frame };
     p.setDraft({ ...DEFAULT_UI, searchShortcut: ui.searchShortcut, globalSearchShortcut: ui.globalSearchShortcut, look: serializeLook(fresh) });
   };
 

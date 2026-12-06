@@ -8,6 +8,13 @@ import { useState } from "react";
 
 export const OPEN_TAB_KEY = "nx-open-tab";
 
+/**
+ * Liquid Glass 3.2 · NexDock zones, in reading order. Only "system" and "pinned" are drawn today; "tasks" (open
+ * applications) and "status" (clock, tray) are reserved for NexDock Taskbar and render nothing until then, so the
+ * geometry (src-tauri dock_frame, one slot per button) and the CSS already know where they go.
+ */
+export const DOCK_ZONES = ["system", "pinned", "tasks", "status"] as const;
+
 /** The dock never opens windows itself: it asks the organizer, passing the wanted tab through shared storage. */
 export function openOrganizer(tab?: string) {
   if (tab) localStorage.setItem(OPEN_TAB_KEY, tab + ":" + Date.now());
@@ -56,10 +63,11 @@ export function Dock() {
   return (
     <nav
       className={"nx-card glass nx-dock floating-dock" + (data?.vertical ? " vertical" : "")}
+      data-orientation={data?.vertical ? "vertical" : "horizontal"}
       aria-label="NexDock"
       style={{ ["--dock-item" as string]: size + "px", ["--dock-spacing" as string]: (data?.dock?.spacing ?? 8) + "px" }}
     >
-      <div className="nx-dock-slots">
+      <div className="nx-dock-slots" data-zone="system">
         <Button name="Organizar espacio y perfiles" className="nx-dock-btn" action={() => sh.run(() => native("organize"))}>
           <Settings2 />
         </Button>
@@ -76,7 +84,7 @@ export function Dock() {
         </Button>
       </div>
       <i className="nx-dock-sep" />
-      <div className="categories">
+      <div className="categories" data-zone="pinned">
         {data?.categories.map((c) => {
           const selected = c.id === data.selected;
           const open = !!c.containerId && shown.has(c.containerId);
@@ -105,6 +113,9 @@ export function Dock() {
           );
         })}
       </div>
+      {/* Reserved for NexDock Taskbar (open applications, clock and tray). Empty zones take no space. */}
+      <div className="nx-dock-zone" data-zone="tasks" hidden />
+      <div className="nx-dock-zone" data-zone="status" hidden />
       {sh.error && (
         <output role="alert">
           <span style={{ flex: 1 }}>{sh.error}</span>

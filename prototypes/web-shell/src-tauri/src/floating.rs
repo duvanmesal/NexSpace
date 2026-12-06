@@ -30,6 +30,8 @@ struct Runtime {
     hotkey: Mutex<bool>,
     serial: AtomicU64,
     gestures: Mutex<HashMap<String, Gesture>>,
+    /// Liquid Glass 3.2 · logical heights asked by containers in the adaptive mode (label → height).
+    fitted: Mutex<HashMap<String, f64>>,
     managed: Option<PilotSession>,
     trace_lock: Mutex<()>,
 }
@@ -178,18 +180,100 @@ fn centered(work: Rect, width: f64, height: f64) -> Rect {
     .fit(work)
 }
 
-fn saved_frame(group: &Value, work: Rect, scale: f64) -> Rect {
+/// Liquid Glass 3.2 · how container windows are sized (stored in the appearance document, `UiPreferences.Look`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Sizing {
+    /// Every container takes the logical size of one class.
+    Uniform(f64, f64),
+    /// The height follows the rows in use, never above the saved frame.
+    Adaptive,
+    /// The saved size, as the user left it.
+    Custom,
+}
+
+fn sizing(data: &Value) -> Sizing {
+    let look: Value = data["ui"]["look"]
+        .as_str()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null);
+    match look["sizing"].as_str() {
+        Some("uniform") => {
+            let (w, h) = match look["frame"].as_str() {
+                Some("compact") => (336., 272.),
+                Some("large") => (488., 376.),
+                _ => STANDARD_LOGICAL,
+            };
+            Sizing::Uniform(w, h)
+        }
+        Some("adaptive") => Sizing::Adaptive,
+        _ => Sizing::Custom,
+    }
+}
+
+/// Height of the frame the capacity is computed from (physical px): the class height in the uniform mode, the
+/// saved height otherwise. Locked containers keep their saved size in every mode.
+fn frame_height(group: &Value, mode: Sizing, scale: f64) -> f64 {
+    match mode {
+        Sizing::Uniform(_, h) if group["isPositionLocked"] != true => h * scale,
+        _ => group["placement"]["height"].as_f64().unwrap_or(STANDARD_LOGICAL.1 * scale),
+    }
+}
+
+fn saved_frame(group: &Value, work: Rect, scale: f64, mode: Sizing, fitted: Option<f64>) -> Rect {
     let p = &group["placement"];
-    Rect::new(
-        p["x"].as_f64().unwrap_or(work.x),
-        p["y"].as_f64().unwrap_or(work.y),
-        p["width"].as_f64().unwrap_or(386. * scale),
-        if group["isCollapsed"] == true {
-            52. * scale
-        } else {
-            p["height"].as_f64().unwrap_or(272. * scale)
-        },
-    )
+    let locked = group["isPositionLocked"] == true;
+    let width = match mode {
+        Sizing::Uniform(w, _) if !locked => w * scale,
+        _ => p["width"].as_f64().unwrap_or(STANDARD_LOGICAL.0 * scale),
+    };
+    let frame = frame_height(group, mode, scale);
+    let height = if group["isCollapsed"] == true {
+        52. * scale
+    } else {
+        match (mode, fitted) {
+            (Sizing::Adaptive, Some(h)) if !locked => (h * scale).clamp(MIN_FIT_LOGICAL * scale, frame.max(MIN_FIT_LOGICAL * scale)),
+            _ => frame,
+        }
+    };
+    Rect::new(p["x"].as_f64().unwrap_or(work.x), p["y"].as_f64().unwrap_or(work.y), width, height)
+}
+
+#[cfg(test)]
+mod sizing_tests {
+    use super::*;
+
+    fn group(locked: bool, collapsed: bool) -> Value {
+        json!({"placement":{"x":10.,"y":20.,"width":500.,"height":400.},"isPositionLocked":locked,"isCollapsed":collapsed})
+    }
+    fn look(text: &str) -> Value {
+        json!({"ui":{"look":text}})
+    }
+
+    #[test]
+    fn reads_the_mode_from_the_appearance_document() {
+        assert_eq!(sizing(&look(r#"{"sizing":"uniform","frame":"large"}"#)), Sizing::Uniform(488., 376.));
+        assert_eq!(sizing(&look(r#"{"sizing":"uniform"}"#)), Sizing::Uniform(400., 288.));
+        assert_eq!(sizing(&look(r#"{"sizing":"adaptive"}"#)), Sizing::Adaptive);
+        assert_eq!(sizing(&look("not json")), Sizing::Custom);
+        assert_eq!(sizing(&json!({})), Sizing::Custom);
+    }
+
+    #[test]
+    fn uniform_and_adaptive_respect_locks_positions_and_the_frame() {
+        let work = Rect::new(0., 0., 1920., 1040.);
+        let r = saved_frame(&group(false, false), work, 1.5, Sizing::Uniform(400., 288.), None);
+        assert_eq!((r.x, r.y, r.width, r.height), (10., 20., 600., 432.));
+        let locked = saved_frame(&group(true, false), work, 1.5, Sizing::Uniform(400., 288.), None);
+        assert_eq!((locked.width, locked.height), (500., 400.));
+        let fit = saved_frame(&group(false, false), work, 1., Sizing::Adaptive, Some(180.));
+        assert_eq!((fit.x, fit.y, fit.width, fit.height), (10., 20., 500., 180.));
+        // Never taller than the frame, never shorter than the minimum, never on a locked container.
+        assert_eq!(saved_frame(&group(false, false), work, 1., Sizing::Adaptive, Some(900.)).height, 400.);
+        assert_eq!(saved_frame(&group(false, false), work, 1., Sizing::Adaptive, Some(20.)).height, MIN_FIT_LOGICAL);
+        assert_eq!(saved_frame(&group(true, false), work, 1., Sizing::Adaptive, Some(180.)).height, 400.);
+        assert_eq!(saved_frame(&group(false, true), work, 1., Sizing::Adaptive, Some(180.)).height, 52.);
+        assert_eq!(saved_frame(&group(false, false), work, 1., Sizing::Custom, Some(180.)).height, 400.);
+    }
 }
 
 fn window(app: &AppHandle, label: &str, title: &str, r: Rect) -> Result<WebviewWindow, String> {
@@ -267,6 +351,7 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     let profile = ident(&data["profile"])?;
     let groups = data["groups"].as_array().ok_or("invalid-library")?;
     let categories = data["categories"].as_array().ok_or("invalid-library")?;
+    let mode = sizing(&data);
     if change.is_some() {
         trace_displays(app, "display-placement", json!({
             "profile":profile,"dockMonitor":data["dockMonitor"],
@@ -295,30 +380,14 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     let work = placement::area(&dock_monitor);
     let scale = dock_monitor.scale_factor();
     let vertical = data["vertical"] == true;
-    // Item size 44 reproduces the original 60 px pitch and 70 px thickness.
-    let item = data["dock"]["size"].as_f64().unwrap_or(44.).clamp(32., 64.);
-    // Button (item + 10) plus the gap the user chose (spacing − 2; default spacing 8 → the original 6 px gap).
-    let spacing = data["dock"]["spacing"].as_f64().unwrap_or(8.).clamp(4., 20.);
-    let pitch = item + 8. + spacing;
-    // Settings, search and one slot per category.
-    let length = (40. + (categories.len() as f64 + 2.) * pitch) * scale;
-    let thickness = (item + 26.) * scale;
-    let dock = if vertical {
-        Rect::new(
-            work.x + 12. * scale,
-            work.y + (work.height - length) / 2.,
-            thickness,
-            length,
-        )
-    } else {
-        Rect::new(
-            work.x + (work.width - length) / 2.,
-            work.y + work.height - (item + 43.) * scale,
-            length,
-            thickness,
-        )
-    }
-    .fit(work);
+    let dock = dock_frame(
+        work,
+        scale,
+        vertical,
+        data["dock"]["size"].as_f64().unwrap_or(44.),
+        data["dock"]["spacing"].as_f64().unwrap_or(8.),
+        categories.len() + 2,
+    );
     if let Some(w) = app.get_webview_window("dock") {
         place_for_layout(&w, dock, dock_key, change).await?;
         if recover {
@@ -333,7 +402,8 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
         let key = p["monitorKey"].as_str().unwrap_or_default();
         let monitor = placement::named(app, key)?;
         let work = placement::area(&monitor);
-        let saved = saved_frame(g, work, monitor.scale_factor());
+        let fitted = state.fitted.lock().map_err(err)?.get(&label).copied();
+        let saved = saved_frame(g, work, monitor.scale_factor(), mode, fitted);
         let rect = saved.fit(work);
         if recover && (saved.x != rect.x || saved.y != rect.y) {
             let mut corrected = p.clone();
@@ -361,6 +431,47 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     }
     refresh(app);
     Ok(data)
+}
+
+/// NexDock frame (physical px). Item size 44 reproduces the original 60 px pitch and 70 px thickness; the pitch
+/// is the button (item + 10) plus the gap the user chose (spacing − 2). `slots` counts every button: today the
+/// two system buttons and one per category. Liquid Glass 3.2 keeps this in one pure function so the future
+/// taskbar zones (open applications, clock and tray) only add slots here, and the desktop arrangement can
+/// reserve the same band.
+fn dock_frame(work: Rect, scale: f64, vertical: bool, item: f64, spacing: f64, slots: usize) -> Rect {
+    let item = item.clamp(32., 64.);
+    let spacing = spacing.clamp(4., 20.);
+    let pitch = item + 8. + spacing;
+    let length = (40. + slots as f64 * pitch) * scale;
+    let thickness = (item + 26.) * scale;
+    if vertical {
+        Rect::new(work.x + 12. * scale, work.y + (work.height - length) / 2., thickness, length)
+    } else {
+        Rect::new(work.x + (work.width - length) / 2., work.y + work.height - (item + 43.) * scale, length, thickness)
+    }
+    .fit(work)
+}
+
+#[cfg(test)]
+mod dock_tests {
+    use super::*;
+
+    #[test]
+    fn dock_geometry_is_centred_scaled_and_never_leaves_the_work_area() {
+        let work = Rect::new(0., 0., 1920., 1032.);
+        let d = dock_frame(work, 1., false, 44., 8., 5);
+        assert_eq!((d.width, d.height), (40. + 5. * 60., 70.));
+        assert_eq!(d.x, (1920. - d.width) / 2.);
+        assert_eq!(d.y, 1032. - 87.);
+        let hi = dock_frame(work, 1.5, false, 44., 8., 5);
+        assert_eq!((hi.width, hi.height), (d.width * 1.5, d.height * 1.5));
+        let v = dock_frame(work, 1., true, 44., 8., 5);
+        assert_eq!((v.x, v.width, v.height), (12., 70., 340.));
+        // Out-of-range values are clamped; a huge dock is fitted to the work area.
+        assert_eq!(dock_frame(work, 1., false, 500., 0., 5).height, 90.);
+        let long = dock_frame(work, 1., false, 64., 20., 200);
+        assert!(long.x >= 0. && long.x + long.width <= 1920.);
+    }
 }
 
 async fn place_for_layout(window: &WebviewWindow, rect: Rect, saved_monitor: &str,
@@ -648,7 +759,7 @@ async fn frame(
     resize: bool,
     dx: f64,
     dy: f64,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     let (kind, p, id) = scope(window.label()).ok_or("invalid-window")?;
     if kind != "group" {
         return Err("invalid-window".into());
@@ -656,6 +767,9 @@ async fn frame(
     let app = window.app_handle();
     let state = app.state::<Runtime>();
     let label = window.label().to_owned();
+    if phase == "fit" {
+        return fit(&window, id, dy).await;
+    }
     if phase == "begin" {
         let start = placement::frame(&window)?;
         let cursor = placement::cursor()?;
@@ -669,7 +783,7 @@ async fn frame(
                 scale,
             },
         );
-        return Ok(());
+        return Ok(Value::Null);
     }
 
     let (desired, monitor) = if phase == "next-monitor" {
@@ -712,7 +826,7 @@ async fn frame(
                 gestures.get(&label).copied()
             }
         }) else {
-            return Ok(());
+            return Ok(Value::Null);
         };
         let cursor = placement::cursor()?;
         let mut rect = gesture.start;
@@ -747,7 +861,7 @@ async fn frame(
     };
     let rect = rect.fit(placement::area(&monitor));
     if phase == "update" {
-        return place(&window, rect);
+        return place(&window, rect).map(|_| Value::Null);
     }
 
     let data = ipc(app, json!({"op":"manifest"})).await?;
@@ -765,10 +879,50 @@ async fn frame(
         "x":rect.position().x,"y":rect.position().y,"width":rect.size().width,"height":expanded_height
     }})).await?;
     sync(app, false).await?;
-    Ok(())
+    Ok(Value::Null)
 }
+
+/// Liquid Glass 3.2 · adaptive height. `height` > 0 asks for that logical height, 0 returns to the frame height
+/// and a negative value only reads the frame. The top-left corner never moves and nothing is persisted: the
+/// saved placement stays the frame, so leaving the adaptive mode restores the user's size.
+async fn fit(window: &WebviewWindow, id: &str, height: f64) -> Result<Value, String> {
+    let app = window.app_handle();
+    let state = app.state::<Runtime>();
+    let data = ipc(app, json!({"op":"manifest"})).await?;
+    let g = data["groups"].as_array().and_then(|groups| groups.iter().find(|g| g["id"] == id)).ok_or("not-found")?;
+    let mode = sizing(&data);
+    let scale = window.scale_factor().map_err(err)?;
+    let frame = frame_height(g, mode, scale) / scale;
+    if height < 0. {
+        return Ok(json!({"frame": frame}));
+    }
+    let label = window.label().to_owned();
+    let active = mode == Sizing::Adaptive && height > 0. && height.is_finite() && g["isPositionLocked"] != true && g["isCollapsed"] != true;
+    {
+        let mut fitted = state.fitted.lock().map_err(err)?;
+        if active {
+            fitted.insert(label, height.min(4000.));
+        } else {
+            fitted.remove(&label);
+        }
+    }
+    if g["isCollapsed"] != true {
+        let monitor = window.current_monitor().map_err(err)?.unwrap_or(placement::primary(app)?);
+        let work = placement::area(&monitor);
+        let current = placement::frame(window)?;
+        let wanted = saved_frame(g, work, scale, mode, active.then_some(height));
+        let rect = Rect::new(current.x, current.y, wanted.width, wanted.height);
+        if (rect.width - current.width).abs() > 0.5 || (rect.height - current.height).abs() > 0.5 {
+            place(window, rect)?;
+        }
+    }
+    Ok(json!({"frame": frame, "fitted": active}))
+}
+
 /// Standard container size in logical pixels; each monitor scales it to physical pixels.
-const STANDARD_LOGICAL: (f64, f64) = (386., 272.);
+const STANDARD_LOGICAL: (f64, f64) = (400., 288.);
+/// Smallest adaptive height (logical px); matches `MIN_FIT_HEIGHT` in engine/layout.ts.
+const MIN_FIT_LOGICAL: f64 = 132.;
 const MINIMUM_LOGICAL: (f64, f64) = (320., 220.);
 
 fn to_logical(width: f64, height: f64, scale: f64) -> (f64, f64) {
@@ -832,13 +986,76 @@ async fn equalize(
     Ok(())
 }
 
+/// Liquid Glass 3.2 · read-only geometry for the desktop arrangement preview: work areas, the dock frame and the
+/// real frame of every visible container (fitted heights included). Physical pixels.
+async fn geometry(app: &AppHandle) -> Result<Value, String> {
+    let data = ipc(app, json!({"op":"manifest"})).await?;
+    let profile = ident(&data["profile"])?.to_owned();
+    let monitors = app.available_monitors().map_err(err)?;
+    let primary = placement::primary(app)?;
+    let key = |m: &tauri::window::Monitor| m.name().cloned().unwrap_or_else(|| "primary".into());
+    let screens: Vec<Value> = monitors.iter().map(|m| {
+        let a = placement::area(m);
+        json!({"key":key(m),"primary":m.name() == primary.name(),"work":[a.x,a.y,a.width,a.height],"scale":m.scale_factor()})
+    }).collect();
+    let dock = app.get_webview_window("dock").filter(|w| w.is_visible().unwrap_or(false))
+        .and_then(|w| placement::frame(&w).ok()).map(|r| json!([r.x, r.y, r.width, r.height]));
+    let mut groups = vec![];
+    for g in data["groups"].as_array().ok_or("invalid-library")?.iter().filter(|g| g["shown"] == true) {
+        let id = ident(&g["id"])?;
+        let Some(w) = app.get_webview_window(&group_label(&profile, id)) else { continue };
+        let r = placement::frame(&w)?;
+        let monitor = w.current_monitor().map_err(err)?.unwrap_or(primary.clone());
+        groups.push(json!({"id":id,"name":g["name"],"rect":[r.x,r.y,r.width,r.height],"monitor":key(&monitor),
+            "locked":g["isPositionLocked"] == true}));
+    }
+    Ok(json!({"monitors":screens,"dock":dock,"groups":groups}))
+}
+
+/// Moves containers to the given top-left corners (physical px). Sizes, locked containers and the items inside
+/// each container are never changed; every position is kept inside the work area of its monitor.
+async fn arrange(app: &AppHandle, moves: &[Value]) -> Result<Value, String> {
+    if moves.len() > 200 {
+        return Err("invalid-id".into());
+    }
+    let data = ipc(app, json!({"op":"manifest"})).await?;
+    let profile = ident(&data["profile"])?.to_owned();
+    let groups = data["groups"].as_array().ok_or("invalid-library")?;
+    let mut moved = 0;
+    for m in moves {
+        let id = ident(&m["id"])?;
+        let (x, y) = (m["x"].as_f64().ok_or("invalid-placement")?, m["y"].as_f64().ok_or("invalid-placement")?);
+        if !x.is_finite() || !y.is_finite() {
+            return Err("invalid-placement".into());
+        }
+        let Some(g) = groups.iter().find(|g| g["id"] == id && g["shown"] == true) else { continue };
+        if g["isPositionLocked"] == true {
+            continue;
+        }
+        let Some(w) = app.get_webview_window(&group_label(&profile, id)) else { continue };
+        let current = placement::frame(&w)?;
+        let monitor = app.monitor_from_point(x + 1., y + 1.).map_err(err)?.unwrap_or(placement::primary(app)?);
+        let rect = Rect::new(x, y, current.width, current.height).fit(placement::area(&monitor));
+        place(&w, rect)?;
+        let mut saved = g["placement"].clone();
+        saved["x"] = json!(rect.position().x);
+        saved["y"] = json!(rect.position().y);
+        saved["monitorKey"] = json!(monitor.name().map(String::as_str).unwrap_or("primary"));
+        ipc(app, json!({"op":"placement","profile":profile,"target":id,"placement":saved})).await?;
+        moved += 1;
+    }
+    sync(app, false).await?;
+    Ok(json!({"moved": moved}))
+}
+
 #[tauri::command]
 async fn layout(
     window: WebviewWindow,
     op: String,
     targets: Option<Vec<String>>,
     reference: Option<String>,
-) -> Result<(), String> {
+    moves: Option<Vec<Value>>,
+) -> Result<Value, String> {
     let app = window.app_handle();
     if let Some(list) = &targets {
         if list.len() > 200 {
@@ -851,14 +1068,17 @@ async fn layout(
     if let Some(id) = &reference {
         ident(&json!(id))?;
     }
+    let done = |r: Result<(), String>| r.map(|_| Value::Null);
     match (op.as_str(), scope(window.label())) {
         // A container restores its own default size.
-        ("reset", Some(("group", _, id))) => equalize(app, Some(&[id.to_owned()]), None).await,
+        ("reset", Some(("group", _, id))) => done(equalize(app, Some(&[id.to_owned()]), None).await),
         // A container shares its size with every other visible container.
-        ("match-this", Some(("group", _, id))) => equalize(app, None, Some(id)).await,
+        ("match-this", Some(("group", _, id))) => done(equalize(app, None, Some(id)).await),
         _ if window.label() == "organize" => match op.as_str() {
-            "standard" => equalize(app, targets.as_deref(), None).await,
-            "match" => equalize(app, targets.as_deref(), Some(reference.as_deref().ok_or("invalid-id")?)).await,
+            "standard" => done(equalize(app, targets.as_deref(), None).await),
+            "match" => done(equalize(app, targets.as_deref(), Some(reference.as_deref().ok_or("invalid-id")?)).await),
+            "geometry" => geometry(app).await,
+            "arrange" => arrange(app, moves.as_deref().unwrap_or_default()).await,
             _ => Err("unsupported-operation".into()),
         },
         _ => Err("invalid-window".into()),
@@ -1367,7 +1587,7 @@ async fn cycles(app: &AppHandle, count: u32) -> Result<(), String> {
         g["placement"]["monitorKey"].as_str().unwrap_or_default(),
     )?;
     let work = placement::area(&monitor);
-    let rect = saved_frame(g, work, monitor.scale_factor()).fit(work);
+    let rect = saved_frame(g, work, monitor.scale_factor(), sizing(&data), None).fit(work);
     for i in 1..=count {
         let last = std::fs::read_to_string(&ready).ok();
         let w = create(app, &label, g["name"].as_str().unwrap_or("NexSpace"), rect).await?;

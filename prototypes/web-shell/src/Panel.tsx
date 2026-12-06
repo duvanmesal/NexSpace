@@ -56,6 +56,7 @@ import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { useReorder } from "./ui/useReorder";
 import {
   clampPage,
+  fitHeight,
   pageLabel,
   pageOfIndex,
   pageStart,
@@ -106,7 +107,9 @@ export function Panel() {
   const [total, setTotal] = useState(0);
   const [pageNo, setPageNo] = useState(() => Number(sessionStorage.getItem("nx-page:" + label)) || 0);
   const [direction, setDirection] = useState<"" | "next" | "prev">("");
-  const [area, setArea] = useState({ width: 0, height: 0 });
+  const [area, setArea] = useState({ width: 0, height: 0, chrome: 0 });
+  /** Logical frame height reported by the host while the adaptive mode fits the window (undefined otherwise). */
+  const [frameH, setFrameH] = useState<number>();
   const [menu, setMenu] = useState<PanelMenu>();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -125,7 +128,9 @@ export function Panel() {
   const ui = page?.ui ?? DEFAULT_UI;
   const scope = useMemo(() => (popup ? { kind: "global" as const } : { kind: "container" as const, id: target }), [popup]);
   // Tile geometry follows the effective look (global → this container's override), so capacity always matches the CSS.
-  const spec = useMemo(() => tileSpec(effectiveLook(normalizeLook(ui.look, ui), scope)), [ui, scope]);
+  const doc = useMemo(() => normalizeLook(ui.look, ui), [ui]);
+  const spec = useMemo(() => tileSpec(effectiveLook(doc, scope)), [doc, scope]);
+  const sizing = popup ? "custom" : doc.sizing;
   const listMode = popup || !!page?.list;
   const collapsed = !popup && !!page?.collapsed;
   const searching = searchOpen && query.trim().length > 0;
@@ -136,16 +141,23 @@ export function Panel() {
   useLayoutEffect(() => {
     const el = main.current;
     if (!el) return;
-    const read = () => setArea({ width: el.clientWidth - PAD_X * 2, height: el.clientHeight - PAD_Y * 2 });
+    const read = () => {
+      const height = el.clientHeight - PAD_Y * 2;
+      setArea({ width: el.clientWidth - PAD_X * 2, height, chrome: window.innerHeight - height });
+    };
     read();
     const observer = new ResizeObserver(read);
     observer.observe(el);
     return () => observer.disconnect();
   }, [collapsed]);
 
+  // In the adaptive mode the capacity comes from the frame (the size the user gave the container), never from the
+  // fitted window: otherwise shrinking the window would shrink the capacity and create pages.
+  const fitting = sizing === "adaptive" && !collapsed && !page?.locked;
+  const planArea = fitting && frameH ? { width: area.width, height: frameH - area.chrome } : area;
   const plan = useMemo(
-    () => planPages(total, area, listMode ? "list" : "grid", spec),
-    [total, area.width, area.height, listMode, spec],
+    () => planPages(total, planArea, listMode ? "list" : "grid", spec),
+    [total, planArea.width, planArea.height, listMode, spec],
   );
   const current = clampPage(pageNo, plan.pages);
 
@@ -162,6 +174,35 @@ export function Panel() {
     if (current !== pageNo) setPageNo(current);
     sessionStorage.setItem("nx-page:" + label, String(current));
   }, [current, pageNo]);
+
+  // Adaptive height: ask the host for the height of the rows in use (null → the frame height). The host keeps the
+  // top-left corner, never touches locked containers and answers with the frame height used for the capacity.
+  const sentFit = useRef<number | null>(null);
+  useEffect(() => {
+    if (popup || role !== "group") return;
+    if (!fitting) {
+      if (sentFit.current !== null) {
+        sentFit.current = null;
+        setFrameH(undefined);
+        void invoke("frame", { phase: "fit", resize: false, dx: 0, dy: 0 }).catch(() => {});
+      }
+      return;
+    }
+    if (!page || area.height <= 0) {
+      if (sentFit.current === null) {
+        sentFit.current = -1;
+        void invoke<{ frame: number }>("frame", { phase: "fit", resize: false, dx: 0, dy: -1 }).then((r) => setFrameH(r?.frame)).catch(() => {});
+      }
+      return;
+    }
+    const wanted = searchOpen ? null : fitHeight(total, plan, listMode ? "list" : "grid", spec, area.chrome, frameH ?? window.innerHeight);
+    const value = wanted ?? 0;
+    if (sentFit.current === value) return;
+    sentFit.current = value;
+    void invoke<{ frame: number }>("frame", { phase: "fit", resize: false, dx: 0, dy: value })
+      .then((r) => r?.frame && setFrameH(r.frame))
+      .catch(() => {});
+  }, [fitting, page, total, plan.pages, plan.cols, listMode, spec, area.chrome, area.height > 0, frameH, searchOpen]);
 
   // Load the visible page. Re-runs when the capacity, the page or the library changes.
   useEffect(() => {
@@ -576,7 +617,23 @@ export function Panel() {
           </div>
         )}
         {!searching && plan.showPager && total > 0 && (
-          <nav className="nx-pager" aria-label="Páginas">
+          <nav
+            className={"nx-pager" + (plan.pages > 7 ? " many" : "")}
+            aria-label="Páginas"
+            onKeyDown={(e) => {
+              if (e.target instanceof HTMLSelectElement) return;
+              const to = e.key === "Home" ? 0 : e.key === "End" ? plan.pages - 1 : e.key === "ArrowLeft" ? "prev" : e.key === "ArrowRight" ? "next" : null;
+              if (to === null) return;
+              e.preventDefault();
+              go(to);
+              // At the first or last page the arrow button becomes disabled and would drop the focus: keep it in the pager.
+              const nav = e.currentTarget;
+              requestAnimationFrame(() => {
+                const active = document.activeElement as HTMLButtonElement | null;
+                if (!active || !nav.contains(active) || active.disabled) nav.querySelector<HTMLElement>("select, button:not(:disabled)")?.focus({ preventScroll: true });
+              });
+            }}
+          >
             <button
               type="button"
               className={"nx-tool" + (reorder.overPager === "prev" ? " drop-ready" : "")}
@@ -603,9 +660,23 @@ export function Panel() {
                 ))}
               </span>
             )}
-            <span className="nx-pagelabel" aria-live="polite" aria-label={`Página ${current + 1} de ${plan.pages}`}>
-              {pageLabel(current, plan.pages)}
-            </span>
+            {plan.pages > 7 ? (
+              <label className="nx-pagejump" title="Ir a la página">
+                <span className="nx-sr">Ir a la página</span>
+                <select value={current} onChange={(e) => go(Number(e.target.value))} aria-label={`Página ${current + 1} de ${plan.pages}. Ir a la página`}>
+                  {Array.from({ length: plan.pages }, (_, i) => (
+                    <option key={i} value={i}>
+                      {i + 1}
+                    </option>
+                  ))}
+                </select>
+                <span aria-hidden="true">/ {plan.pages}</span>
+              </label>
+            ) : (
+              <span className="nx-pagelabel" aria-live="polite" aria-label={`Página ${current + 1} de ${plan.pages}`}>
+                {pageLabel(current, plan.pages)}
+              </span>
+            )}
             <button
               type="button"
               className={"nx-tool" + (reorder.overPager === "next" ? " drop-ready" : "")}
@@ -662,7 +733,10 @@ export function Panel() {
   }
 
   return (
-    <main className={"nx-card glass " + (popup ? "nx-popup" + (page?.vertical ? " side" : "") : "nx-panel") + (collapsed ? " collapsed" : "")}>
+    <main
+      className={"nx-card glass " + (popup ? "nx-popup" + (page?.vertical ? " side" : "") : "nx-panel") + (collapsed ? " collapsed" : "")}
+      data-sizing={popup ? undefined : sizing}
+    >
       <header className="nx-head" {...gesture(false)}>
         <span className="nx-mark-box" aria-hidden="true">
           <Mark name={page?.name || ""} />
@@ -692,6 +766,7 @@ export function Panel() {
             {page?.name || "Cargando…"}
           </h1>
         )}
+        <div className="nx-head-actions">
         {!searchOpen && !collapsed && (
           <Button name="Buscar" title={`Buscar en este contenedor (${ui.searchShortcut})`} action={openSearch} disabled={!page || total === 0} className="nx-tool">
             <Search />
@@ -723,6 +798,7 @@ export function Panel() {
             <ChevronDown className={collapsed ? "turned" : ""} />
           </Button>
         )}
+        </div>
       </header>
 
       {body}
@@ -784,8 +860,14 @@ export function Panel() {
               {back("Vista y tamaño")}
               <div className="nx-sep" />
               {item(page?.list ? "Mostrar cuadrícula" : "Mostrar lista", page?.list ? <LayoutGrid /> : <List />, () => sh.run(() => act("listView", { flag: !page?.list })))}
-              {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke("layout", { op: "reset" }).then(() => sh.toast("Tamaño estándar restablecido."))))}
-              {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke("layout", { op: "match-this" }).then(() => sh.toast("Contenedores igualados a este tamaño."))))}
+              {sizing === "uniform" ? (
+                item("Tamaño uniforme (Organizar › Contenedores)", <Ruler />, () => {}, { disabled: true })
+              ) : (
+                <>
+                  {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke("layout", { op: "reset" }).then(() => sh.toast("Tamaño estándar restablecido."))))}
+                  {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke("layout", { op: "match-this" }).then(() => sh.toast("Contenedores igualados a este tamaño."))))}
+                </>
+              )}
               {!popup && item("Apariencia de este contenedor…", <Palette />, () => { openOrganizer("look:" + target); sh.run(() => native("organize")); })}
             </>
           ) : optionsMenu?.view === "manage" ? (
@@ -867,7 +949,7 @@ export function Panel() {
         </div>
       )}
 
-      {!popup && !collapsed && (
+      {!popup && !collapsed && sizing !== "uniform" && (
         <button
           type="button"
           className="nx-grip"

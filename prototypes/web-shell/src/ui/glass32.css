@@ -1,0 +1,295 @@
+/*
+ * NexSpace · Liquid Glass 3.2 · refinamiento visual.
+ * Se carga después de glass3.css. Material con canto luminoso y profundidad, placas de icono, cabecera con
+ * acciones agrupadas, paginador y vista previa de la distribución del escritorio. Todo sale de los tokens que
+ * calcula engine/look.ts: la luz nueva no supera el velo del modelo de contraste (reflejo completo solo en la
+ * cabecera; en el cuerpo, como mucho la mitad) y la profundidad solo añade opacidad.
+ * Movimiento: solo opacidad y transform, con las duraciones de los tokens (0 ms con movimiento reducido).
+ */
+
+/* ───────── Material ───────── */
+.nx-card.glass {
+  background-image: var(--nx-depth, none), var(--nx-sheen, none);
+}
+/* Canto interior luminoso: una línea de 1 px que se enciende en la esquina superior izquierda, se apaga en los
+   laterales y vuelve, más tenue, abajo a la derecha (luz que atraviesa el vidrio). Solo en el borde: no vela
+   ningún texto. */
+[data-preset="liquid"] .nx-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 1;
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--nx-glass-highlight) 75%, transparent) 0%,
+    color-mix(in srgb, var(--nx-glass-highlight) 22%, transparent) 18%,
+    transparent 42%,
+    transparent 68%,
+    color-mix(in srgb, var(--nx-glass-highlight) 30%, transparent) 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* Brillo especular: una elipse alargada sobre la cabecera, hacia la izquierda, más la banda de reflejo. */
+[data-preset="liquid"] .nx-card::after {
+  background:
+    radial-gradient(55% var(--nx-reflection-h, 44px) at 22% 0%, var(--nx-glass-reflection), transparent 72%),
+    linear-gradient(180deg, var(--nx-glass-reflection), rgba(255, 255, 255, 0) var(--nx-reflection-h, 44px));
+}
+[data-preset="liquid"] .nx-card {
+  border-top-color: var(--nx-glass-border);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--nx-glass-highlight) 18%, transparent), var(--nx-glass-shadow);
+}
+[data-theme="light"] [data-preset="liquid"] .nx-card,
+[data-theme="light"][data-preset="liquid"] .nx-card {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55), var(--nx-glass-shadow);
+}
+
+/* ───────── Cabecera: título e icono primero, acciones agrupadas ───────── */
+.nx-panel > .nx-head {
+  gap: 8px;
+  padding: 0 7px 0 10px;
+}
+.nx-panel .nx-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.002em;
+}
+.nx-panel .nx-mark-box {
+  width: 26px;
+  height: 26px;
+  margin-right: 0;
+  border-radius: 8px;
+}
+.nx-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+  transition: opacity var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-head-actions:empty {
+  display: none;
+}
+.nx-app .nx-head .nx-head-actions .nx-tool {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--nx-glyph, var(--nx-ink-2));
+}
+.nx-app .nx-head .nx-head-actions .nx-tool svg {
+  width: 15px;
+  height: 15px;
+}
+.nx-app .nx-head .nx-head-actions .nx-tool:hover:not(:disabled) {
+  background: var(--nx-hover);
+  box-shadow: none;
+}
+.nx-app .nx-head .nx-head-actions .nx-tool[aria-expanded="true"] {
+  background: var(--nx-sel);
+  box-shadow: inset 0 0 0 1px var(--nx-sel-edge);
+}
+.nx-app .nx-head .nx-head-actions .nx-tool:focus-visible {
+  outline: 2px solid var(--nx-focus, var(--accent));
+  outline-offset: -2px;
+}
+.nx-head .nx-tool svg.turned,
+.nx-head .nx-tool svg {
+  transition: transform var(--nx-dur) var(--nx-ease);
+}
+[data-preset="fluent"] .nx-head-actions,
+[data-preset="solid"] .nx-head-actions {
+  border-radius: var(--nx-control-radius);
+}
+[data-preset="fluent"] .nx-app .nx-head .nx-head-actions .nx-tool,
+[data-preset="solid"] .nx-app .nx-head .nx-head-actions .nx-tool,
+[data-preset="fluent"] .nx-head .nx-head-actions .nx-tool,
+[data-preset="solid"] .nx-head .nx-head-actions .nx-tool {
+  border-radius: calc(var(--nx-control-radius) - 2px);
+}
+[data-preset="minimal"] .nx-head-actions {
+  background: none;
+  box-shadow: none;
+}
+/* La búsqueda abierta ocupa el sitio del título; el grupo conserva solo la acción de cerrar/opciones. */
+.nx-head .nx-search {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ───────── Elementos e iconografía ───────── */
+.nx-tile {
+  gap: var(--nx-tile-inner, 4px);
+  padding-bottom: var(--nx-tile-pad-bottom, 4px);
+}
+/* Original: el icono de Windows tal cual, sin sombra añadida ni placa. */
+[data-icons="original"] .nx-art,
+[data-theme="light"] [data-icons="original"] .nx-art,
+[data-theme="light"][data-icons="original"] .nx-art {
+  filter: none;
+}
+/* Glass: placa con forma de «squircle», luz cenital, canto y sombra corta. El icono no se escala ni se recorta:
+   object-fit mantiene su proporción dentro del área de contenido de la placa. */
+[data-icons="glass"] .nx-tile > .nx-art {
+  border-radius: calc((var(--nx-art) + 2 * var(--nx-plate-pad)) * 0.3);
+  background:
+    radial-gradient(130% 70% at 50% 0%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.035));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.16),
+    0 4px 10px -4px rgba(0, 0, 0, 0.45);
+  transition: transform var(--nx-dur-fast) var(--nx-ease), background-color var(--nx-dur-fast) var(--nx-ease);
+}
+[data-theme="light"] [data-icons="glass"] .nx-tile > .nx-art,
+[data-theme="light"][data-icons="glass"] .nx-tile > .nx-art {
+  background:
+    radial-gradient(130% 70% at 50% 0%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.5));
+  box-shadow:
+    inset 0 0 0 1px rgba(20, 32, 51, 0.08),
+    inset 0 -1px 0 rgba(20, 32, 51, 0.06),
+    0 4px 10px -5px rgba(20, 32, 51, 0.35);
+}
+.nx-app [data-icons="glass"] .nx-tile:hover:not(:disabled) > .nx-art,
+.nx-app[data-icons="glass"] .nx-tile:hover:not(:disabled) > .nx-art {
+  background-color: rgba(255, 255, 255, 0.06);
+}
+/* Hover del elemento: placa de selección más suave que en 3.1 (la placa del icono ya marca el elemento). */
+.nx-app .nx-tile:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--nx-hover) 80%, transparent);
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+}
+.nx-tile .nx-name {
+  text-shadow: var(--nx-label-shadow, none);
+}
+
+/* ───────── Paginador ───────── */
+.nx-pager {
+  gap: 8px;
+}
+.nx-dot::before {
+  opacity: 0.42;
+  background: var(--nx-ink);
+}
+.nx-dot:hover::before {
+  opacity: 0.7;
+}
+.nx-dot[aria-current="page"]::before {
+  opacity: 1;
+  background: var(--accent);
+  transform: scaleX(2.6);
+}
+.nx-pagelabel {
+  min-width: 36px;
+  padding: 1px 7px;
+  background: none;
+  color: var(--nx-ink-2);
+  font-size: var(--nx-fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.nx-pagejump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--nx-fs-xs);
+  color: var(--nx-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.nx-pagejump select {
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--nx-ink);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+  font: inherit;
+  font-weight: 600;
+}
+.nx-pagejump select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ───────── Distribución del escritorio (Organizar › Contenedores) ───────── */
+.nx-arrange-map {
+  width: 100%;
+  max-height: 220px;
+  border-radius: 10px;
+  background: var(--nx-input-bg);
+}
+.nx-arrange-map .screen {
+  fill: color-mix(in srgb, var(--nx-ink) 4%, transparent);
+  stroke: var(--nx-rule);
+}
+.nx-arrange-map .dock {
+  fill: color-mix(in srgb, var(--nx-ink) 18%, transparent);
+}
+.nx-arrange-map .before {
+  fill: none;
+  stroke: var(--nx-ink-3);
+}
+.nx-arrange-map .after rect {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  stroke: var(--accent);
+}
+.nx-arrange-map .locked rect {
+  fill: color-mix(in srgb, var(--nx-ink) 12%, transparent);
+  stroke: var(--nx-ink-2);
+}
+.nx-arrange-map text {
+  fill: var(--nx-ink);
+  font-weight: 600;
+}
+
+.nx-note.nx-warn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--nx-ink);
+  background: color-mix(in srgb, #f5b041 18%, transparent);
+  box-shadow: inset 3px 0 0 #f5b041;
+}
+
+/* ───────── Microinteracciones ───────── */
+.nx-app aside.choices {
+  animation: nx-pop var(--nx-dur-fast) var(--nx-ease);
+}
+@keyframes nx-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.98);
+  }
+}
+.nx-tile.located > .nx-art {
+  animation: nx-locate var(--nx-dur-slow) var(--nx-ease) 2;
+}
+@keyframes nx-locate {
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+@media (forced-colors: active) {
+  .nx-card.glass {
+    background-image: none;
+  }
+  [data-preset="liquid"] .nx-card::before {
+    display: none;
+  }
+  .nx-head-actions {
+    background: none;
+    box-shadow: none;
+  }
+}

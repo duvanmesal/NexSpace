@@ -99,7 +99,8 @@ export async function glass2(t) {
   await open(`floating=${G(1)}&n=40`);
   const head = await read(`(() => {
     const h = document.querySelector(".nx-head").getBoundingClientRect();
-    const tools = [...document.querySelectorAll(".nx-head .nx-tool")].map(b => { const r = b.getBoundingClientRect(), cs = getComputedStyle(b); return { w: r.width, h: r.height, bg: cs.backgroundColor, border: cs.boxShadow, opacity: Number(cs.opacity) }; });
+    // 3.2: the actions share one visible pill (.nx-head-actions); the affordance is the button's or the pill's.
+    const tools = [...document.querySelectorAll(".nx-head .nx-tool")].map(b => { const r = b.getBoundingClientRect(), own = getComputedStyle(b), group = b.closest(".nx-head-actions"), cs = own.backgroundColor === "rgba(0, 0, 0, 0)" && own.boxShadow === "none" && group ? getComputedStyle(group) : own; return { w: r.width, h: r.height, bg: cs.backgroundColor, border: cs.boxShadow, opacity: Number(own.opacity) }; });
     const mark = document.querySelector(".nx-head .nx-mark-box")?.getBoundingClientRect();
     const title = getComputedStyle(document.querySelector(".nx-title"));
     return { height: h.height, tools, mark: mark ? { w: mark.width, h: mark.height } : null, weight: Number(title.fontWeight) };

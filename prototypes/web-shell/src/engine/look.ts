@@ -22,6 +22,17 @@ export type Motion = "reduced" | "normal" | "enhanced";
 export type IconSize = "auto" | 32 | 40 | 48 | 64;
 export type Header = "full" | "compact";
 export type Density = "compact" | "comfortable" | "large";
+/** Liquid Glass 3.2 · window sizing: one size class for all, height fitted to the rows in use, or free. */
+export type Sizing = "uniform" | "adaptive" | "custom";
+export type FrameClass = "compact" | "standard" | "large";
+export const SIZINGS: Sizing[] = ["uniform", "adaptive", "custom"];
+export const FRAME_CLASSES: FrameClass[] = ["compact", "standard", "large"];
+/** Logical size of each class (CSS px). Chosen so that two rows plus the pager fit exactly (see layout.test). */
+export const FRAME_SIZES: Record<FrameClass, { width: number; height: number }> = {
+  compact: { width: 336, height: 272 },
+  standard: { width: 400, height: 288 },
+  large: { width: 488, height: 376 },
+};
 
 /** Visual values that a container or the dock may override. `null` = take it from the preset. */
 export interface Surface {
@@ -51,10 +62,13 @@ export interface Look extends Surface, Layout {
   containers: Record<string, ContainerLook>;
   profiles: AppearanceProfile[];
   profile: string | null;
+  /** Window sizing of the containers (not part of visual profiles: applying a profile never resizes windows). */
+  sizing: Sizing;
+  frame: FrameClass;
 }
 export type DockLook = Partial<Omit<Surface, "intensity">> & { spacing?: number; indicators?: "dot" | "bar" | "none" };
 export type ContainerLook = Partial<Omit<Surface, "intensity">> & Partial<Layout>;
-export type ProfileBody = Omit<Look, "v" | "containers" | "profiles" | "profile">;
+export type ProfileBody = Omit<Look, "v" | "containers" | "profiles" | "profile" | "sizing" | "frame">;
 export interface AppearanceProfile {
   id: string;
   name: string;
@@ -141,6 +155,8 @@ export const DEFAULT_LOOK: Look = {
   containers: {},
   profiles: [],
   profile: "liquid",
+  sizing: "custom",
+  frame: "standard",
 };
 
 /** Built-in profiles: never stored, never deletable. Applying one replaces the global visual choices. */
@@ -249,7 +265,7 @@ function bodyPart(raw: Record<string, unknown>, base: Look): ProfileBody {
 }
 
 export function profileBody(look: Look): ProfileBody {
-  const { v: _v, containers: _c, profiles: _p, profile: _id, ...body } = look;
+  const { v: _v, containers: _c, profiles: _p, profile: _id, sizing: _s, frame: _f, ...body } = look as Look;
   return JSON.parse(JSON.stringify(body)) as ProfileBody;
 }
 
@@ -286,6 +302,8 @@ export function normalizeLook(input: unknown, legacy?: LegacyUi): Look {
     look.profiles.push({ id, name, body: bodyPart(obj(p.body), base) });
   }
   look.profile = typeof raw.profile === "string" && seen.has(raw.profile) ? raw.profile : null;
+  look.sizing = oneOf(raw.sizing, SIZINGS) ?? base.sizing;
+  look.frame = oneOf(raw.frame, FRAME_CLASSES) ?? base.frame;
   return look;
 }
 
@@ -497,6 +515,9 @@ export function lookTokens(e: Effective, env: Env, globalAccent: string): TokenR
   vars["--nx-sheen"] = solid || reflection === 0
     ? "none"
     : `radial-gradient(120% 70% at 0% 0%, ${rgba([255, 255, 255], reflection / 2)}, rgba(255, 255, 255, 0) 60%)`;
+  // Liquid Glass 3.2 · depth: the lower part of the surface gains up to 12 % more of its own tint. It only adds
+  // opacity (more contrast for every text below the header), so it stays inside the reading model above.
+  vars["--nx-depth"] = solid || native ? "none" : `linear-gradient(180deg, ${rgba(tint, 0)} 40%, ${rgba(tint, 0.12)} 100%)`;
   vars["--nx-rim"] = solid ? `inset 0 0 0 1px ${rgba(line, 0.08)}` : `inset 0 1px 0 ${rgba([255, 255, 255], highlight * 0.5)}, inset 0 -1px 0 rgba(0, 0, 0, ${dark ? 0.28 : 0.06})`;
   if (e.iconGap !== null) vars["--nx-gap"] = e.iconGap + "px";
   vars["--nx-dock-gap"] = e.spacing + "px";
@@ -525,36 +546,47 @@ export interface TileSpec {
   art: number;
   gap: number;
 }
-export const LEGACY_DENSITY: Record<Density, TileSpec> = {
-  compact: { tileMinW: 68, tileH: 64, rowH: 28, art: 26, gap: 4 },
-  comfortable: { tileMinW: 84, tileH: 76, rowH: 34, art: 30, gap: 4 },
-  large: { tileMinW: 104, tileH: 100, rowH: 40, art: 44, gap: 6 },
-};
-
 /**
- * Plate padding of the Glass icon style. With the automatic size the plate fits inside the Liquid Glass 2.0 tile
- * (3 px, taken from the tile's top padding) so existing containers keep their capacity; explicit sizes get a
- * proportional plate and a taller tile.
+ * Liquid Glass 3.2 · automatic tile metrics per density. The tile holds the icon plate (Glass) or a larger bare
+ * icon (Original, Minimal), two label lines of 15 px and its paddings (top, icon-label gap, bottom):
+ * comfortable 5 + (32 + 2·4) + 3 + 30 + 2 = 80 px. Two rows plus the pager fit the 3.1 frame (386 × 272).
  */
-export const platePad = (art: number, auto = false) => (auto ? 3 : Math.round(art * 0.16));
-/** Top padding of a tile; the automatic Glass plate borrows 6 px of it. */
-export const tilePadTop = (l: Pick<Layout, "iconSize" | "iconStyle">) => (l.iconSize === "auto" && l.iconStyle === "glass" ? 2 : 8);
+export const AUTO_DENSITY: Record<Density, TileSpec & { padTop: number; inner: number }> = {
+  compact: { tileMinW: 72, tileH: 70, rowH: 30, art: 28, gap: 4, padTop: 3, inner: 2 },
+  comfortable: { tileMinW: 84, tileH: 80, rowH: 34, art: 32, gap: 6, padTop: 5, inner: 3 },
+  large: { tileMinW: 106, tileH: 100, rowH: 42, art: 44, gap: 8, padTop: 7, inner: 4 },
+};
+/** Kept for callers and tests written against 3.1. */
+export const LEGACY_DENSITY = AUTO_DENSITY;
+
+/** Plate padding of the Glass icon style: ⅛ of the icon with the automatic size, 16 % with an explicit size. */
+export const platePad = (art: number, auto = false) => Math.round(art * (auto ? 0.125 : 0.16));
+/** Top padding of a tile. */
+export const tilePadTop = (l: Pick<Layout, "iconSize" | "iconStyle"> & { density?: Density }) =>
+  l.iconSize === "auto" ? AUTO_DENSITY[l.density ?? "comfortable"].padTop : 8;
 
 /**
- * Tile geometry for the layout choices. "auto" icon size keeps the Liquid Glass 2.0 metrics for the density,
- * so existing containers keep their capacity unless the user picks an explicit size. Labels take two lines
- * (always), one (hover: the name appears in place) or none (hidden: name in the tooltip and accessible name).
+ * Tile geometry for the layout choices. With the automatic size the tile keeps one footprint per density for
+ * every icon style: Glass draws the icon on a plate, Original and Minimal use the plate's room for a larger
+ * icon (so switching styles never changes the page capacity). Labels take two lines (always), one (hover) or
+ * none (hidden: name in the tooltip and the accessible name).
  */
 export function tileSpec(l: Pick<Layout, "iconSize" | "density" | "labels" | "iconStyle" | "iconGap">): TileSpec {
-  const legacy = LEGACY_DENSITY[l.density] ?? LEGACY_DENSITY.comfortable;
-  const gap = l.iconGap ?? legacy.gap;
-  const art = l.iconSize === "auto" ? legacy.art : l.iconSize;
-  const plate = l.iconStyle === "glass" && l.iconSize !== "auto" ? platePad(art) * 2 : 0;
+  const auto = AUTO_DENSITY[l.density] ?? AUTO_DENSITY.comfortable;
+  const gap = l.iconGap ?? auto.gap;
   const lines = l.labels === "always" ? 2 : l.labels === "hover" ? 1 : 0;
-  const pad = { compact: 6, comfortable: 8, large: 12 }[l.density];
-  if (l.iconSize === "auto" && l.labels === "always") return { ...legacy, gap };
   const labelH = lines ? 4 + lines * 15 : 0;
-  const tileH = Math.max(art + plate + 2 * pad + labelH - (l.iconSize === "auto" ? 4 : 0), art + plate + 12);
+  if (l.iconSize === "auto") {
+    const box = auto.art + 2 * platePad(auto.art, true);
+    const art = l.iconStyle === "glass" ? auto.art : box;
+    const { padTop: _p, inner: _i, ...base } = auto;
+    if (l.labels === "always") return { ...base, art, gap };
+    return { ...base, art, gap, tileH: Math.max(auto.padTop + box + labelH + 4, box + 16) };
+  }
+  const art = l.iconSize;
+  const plate = l.iconStyle === "glass" ? platePad(art) * 2 : 0;
+  const pad = { compact: 6, comfortable: 8, large: 12 }[l.density];
+  const tileH = Math.max(art + plate + 2 * pad + labelH, art + plate + 12);
   const tileMinW = Math.max(art + plate + 16, lines ? { compact: 64, comfortable: 80, large: 96 }[l.density] : 0);
-  return { tileMinW, tileH, rowH: Math.max(legacy.rowH, Math.min(48, Math.round(art * 0.6) + 12)), art, gap };
+  return { tileMinW, tileH, rowH: Math.max(auto.rowH, Math.min(48, Math.round(art * 0.6) + 12)), art, gap };
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { contrast, mix, parseHex, type Rgb } from "./color.ts";
 import {
   BUILTIN_PROFILES, DEFAULT_LOOK, LEGACY_DENSITY, PRESETS, PRESET_IDS, diffOverride, effectiveLook, lookTokens,
-  minimumAlpha, normalizeLook, serializeLook, tileSpec, type Look,
+  minimumAlpha, normalizeLook, platePad, profileBody, serializeLook, tileSpec, type Look,
 } from "./look.ts";
 
 const rgba = (text: string): { rgb: Rgb; a: number } => {
@@ -165,11 +165,16 @@ test("the minimum alpha is monotonic with the reflection veil", () => {
   assert.ok(minimumAlpha(PRESETS.liquid.tint.dark, true, 0.12) >= minimumAlpha(PRESETS.liquid.tint.dark, true, 0));
 });
 
-test("tile geometry: auto keeps the 2.0 metrics; explicit sizes and plates grow the tile", () => {
-  assert.deepEqual(tileSpec({ iconSize: "auto", density: "comfortable", labels: "always", iconStyle: "original", iconGap: null }), LEGACY_DENSITY.comfortable);
-  // The automatic Glass plate fits inside the 2.0 tile: existing containers keep their capacity.
-  for (const d of ["compact", "comfortable", "large"] as const)
-    assert.deepEqual(tileSpec({ iconSize: "auto", density: d, labels: "always", iconStyle: "glass", iconGap: null }), LEGACY_DENSITY[d]);
+test("tile geometry: auto keeps one footprint per density for every icon style; explicit sizes grow the tile", () => {
+  for (const d of ["compact", "comfortable", "large"] as const) {
+    const glass = tileSpec({ iconSize: "auto", density: d, labels: "always", iconStyle: "glass", iconGap: null });
+    const original = tileSpec({ iconSize: "auto", density: d, labels: "always", iconStyle: "original", iconGap: null });
+    const { padTop: _p, inner: _i, ...auto } = LEGACY_DENSITY[d];
+    assert.deepEqual(glass, auto);
+    // Original uses the plate's room for a larger icon: same tile, same capacity, nothing deformed.
+    assert.equal(original.tileH, glass.tileH);
+    assert.equal(original.art, glass.art + 2 * platePad(glass.art, true));
+  }
   const sizes = [32, 40, 48, 64] as const;
   const heights = sizes.map((s) => tileSpec({ iconSize: s, density: "comfortable", labels: "always", iconStyle: "original", iconGap: null }).tileH);
   assert.deepEqual([...heights].sort((a, b) => a - b), heights);
@@ -192,4 +197,15 @@ test("built-in profiles cover the five presets and do not carry container overri
 test("the default look document stays small enough for the host limit", () => {
   const look: Look = normalizeLook({ v: 1, containers: Object.fromEntries(Array.from({ length: 200 }, (_, i) => ["c" + i, { accent: "#123456", iconSize: 48, preset: "frosted" }])) });
   assert.ok(serializeLook(look).length < 60_000);
+});
+
+test("3.2 sizing: validated, global only and never carried by a visual profile", () => {
+  assert.equal(normalizeLook({ v: 1, sizing: "adaptive", frame: "large" }).sizing, "adaptive");
+  assert.equal(normalizeLook({ v: 1, sizing: "adaptive", frame: "large" }).frame, "large");
+  const bad = normalizeLook({ v: 1, sizing: "huge", frame: 7 });
+  assert.equal(bad.sizing, DEFAULT_LOOK.sizing);
+  assert.equal(bad.frame, DEFAULT_LOOK.frame);
+  const body = profileBody(normalizeLook({ v: 1, sizing: "uniform" })) as Record<string, unknown>;
+  assert.ok(!("sizing" in body) && !("frame" in body));
+  for (const p of BUILTIN_PROFILES) assert.ok(!("sizing" in p.body));
 });

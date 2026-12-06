@@ -122,7 +122,7 @@ export async function glass3(t) {
   check("L4 los demás contenedores heredan la configuración global", inherited.preset === "liquid" && inherited.art !== "64px", JSON.stringify(inherited));
   // Búsqueda y paginación siguen funcionando con la personalización.
   await open(`floating=${G(1)}&n=60&${ui({}, containerLook)}`);
-  check("L4 con iconos de 64 px el contenedor sigue paginando", (await count(".nx-dot")) > 1 || (await read(`!!document.querySelector(".nx-pagelabel")`)));
+  check("L4 con iconos de 64 px el contenedor sigue paginando", (await count(".nx-dot")) > 1 || (await read(`!!document.querySelector(".nx-pagelabel, .nx-pagejump select")`)));
 
   // ───────── L5 · NexDock independiente ─────────
   await open(`floating=dock&${ui({}, { preset: "liquid", dock: { preset: "solid", indicators: "bar" } })}`, 420, 80, ".nx-dock");

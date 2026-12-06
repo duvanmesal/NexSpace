@@ -69,8 +69,30 @@ Object.assign(window, {
         calls.push("material:" + fields.native);
         return { requested: fields.native, active: !!fields.native && (on || forced), forced: !!fields.native && forced, support: { native: on, reason: on ? null : "transparency-off" } };
       }
-      if (command === "layout") { calls.push("layout:" + fields.op); return; }
-      if (command === "frame") { calls.push("frame:" + fields.phase); return; }
+      if (command === "layout") {
+        calls.push("layout:" + fields.op);
+        // Solo las operaciones que cambian algo; «geometry» la piden también los avisos del organizador.
+        if (fields.op !== "geometry") (window as any).__lg.last = fields;
+        // 3.2 · geometría de un escritorio 1920 × 1040 con NexDock abajo: tres contenedores, uno bloqueado.
+        if (fields.op === "geometry")
+          return {
+            monitors: [{ key: "A", work: [0, 0, 1920, 1040], scale: 1, primary: true }],
+            dock: [760, 958, 400, 70],
+            groups: [
+              { id: "10000000-0000-0000-0000-000000000001", name: "Archivos", rect: [700, 300, 400, 288], monitor: "A", locked: false },
+              { id: "10000000-0000-0000-0000-000000000002", name: "Juegos", rect: [40, 500, 400, 288], monitor: "A", locked: false },
+              { id: "10000000-0000-0000-0000-000000000003", name: "Aplicaciones", rect: [1480, 24, 400, 288], monitor: "A", locked: true },
+            ],
+          };
+        if (fields.op === "arrange") return { moved: fields.moves?.length ?? 0 };
+        return;
+      }
+      if (command === "frame") {
+        calls.push("frame:" + fields.phase + (fields.phase === "fit" ? ":" + fields.dy : ""));
+        // 3.2 · el host responde con la altura del marco (la de la ventana del arnés si no se indica otra).
+        if (fields.phase === "fit") return { frame: Number(params.get("frame")) || window.innerHeight, fitted: fields.dy > 0 };
+        return;
+      }
       if (command === "pick") { calls.push("pick"); return; }
       const r = fields.request;
       const own = r.target ?? ownerId();

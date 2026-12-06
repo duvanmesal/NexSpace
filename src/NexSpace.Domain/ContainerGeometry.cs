@@ -8,8 +8,9 @@ public static class ContainerGeometry
     public const int MinimumExpandedHeight = 220;
     public const int MaximumDimension = 16384;
     /// <summary>Default logical size (DIP) every container of the same kind starts with; the host scales it per monitor.</summary>
-    public const int StandardWidth = 386;
-    public const int StandardHeight = 272;
+    /// <remarks>Liquid Glass 3.2: 400 × 288 holds two rows of 80 px plus the pager with 84 px columns.</remarks>
+    public const int StandardWidth = 400;
+    public const int StandardHeight = 288;
     public static ContainerPlacement Normalize(ContainerPlacement placement) => placement with
     {
         Width = Math.Clamp(placement.Width, MinimumWidth, MaximumDimension),

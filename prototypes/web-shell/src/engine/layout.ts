@@ -17,9 +17,9 @@ export interface DensitySpec {
 }
 
 export const DENSITY: Record<Density, DensitySpec> = {
-  compact: { tileMinW: 68, tileH: 64, rowH: 28, art: 26, gap: 4 },
-  comfortable: { tileMinW: 84, tileH: 76, rowH: 34, art: 30, gap: 4 },
-  large: { tileMinW: 104, tileH: 100, rowH: 40, art: 44, gap: 6 },
+  compact: { tileMinW: 72, tileH: 70, rowH: 30, art: 28, gap: 4 },
+  comfortable: { tileMinW: 84, tileH: 80, rowH: 34, art: 32, gap: 6 },
+  large: { tileMinW: 106, tileH: 100, rowH: 42, art: 44, gap: 8 },
 };
 
 /** Height reserved for the page indicator when more than one page exists. */
@@ -97,4 +97,24 @@ export function wheelStep(deltaX: number, deltaY: number, pages: number, thresho
 export const pageLabel = (page: number, pages: number) => `${page + 1} / ${pages}`;
 
 /** Equal-sized slots for the standard container; the host scales these logical values per monitor. */
-export const STANDARD_SIZE = { width: 386, height: 272 } as const;
+export const STANDARD_SIZE = { width: 400, height: 288 } as const;
+
+/** Smallest height an adaptive container may take (header, one row and its margins stay usable). */
+export const MIN_FIT_HEIGHT = 132;
+
+/**
+ * Liquid Glass 3.2 · adaptive height. Returns the logical window height that shows exactly the rows in use, or
+ * `null` when the container keeps its frame height:
+ * - more than one page: every page but the last is full, so the frame height is kept and paging never jumps;
+ * - empty container: the empty state needs the room.
+ * `chrome` is everything that is not the item area (header, borders, paddings), measured by the panel.
+ */
+export function fitHeight(total: number, plan: PagePlan, mode: ViewMode, spec: DensitySpec, chrome: number, frame: number): number | null {
+  const count = whole(total);
+  if (count === 0 || plan.pages > 1) return null;
+  const rows = mode === "list" ? count : Math.ceil(count / Math.max(1, plan.cols));
+  const cell = mode === "list" ? spec.rowH : spec.tileH;
+  const content = rows * cell + Math.max(0, rows - 1) * spec.gap;
+  const wanted = Math.ceil(chrome + content);
+  return Math.min(whole(frame) || wanted, Math.max(MIN_FIT_HEIGHT, wanted));
+}

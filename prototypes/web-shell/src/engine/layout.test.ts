@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DENSITY, PAGER_HEIGHT, STANDARD_SIZE, clampPage, dropIndex, gridCapacity, pageAfterChange, pageCount,
+  DENSITY, MIN_FIT_HEIGHT, PAGER_HEIGHT, STANDARD_SIZE, fitHeight, clampPage, dropIndex, gridCapacity, pageAfterChange, pageCount,
   pageLabel, pageOfIndex, pageStart, planPages, rebasePage, wheelStep,
 } from "./layout.ts";
 
@@ -165,5 +165,32 @@ test("wheel navigation ignores tiny deltas and single pages", () => {
 test("page label and standard size", () => {
   assert.equal(pageLabel(0, 3), "1 / 3");
   assert.equal(pageLabel(2, 3), "3 / 3");
-  assert.deepEqual(STANDARD_SIZE, { width: 386, height: 272 });
+  assert.deepEqual(STANDARD_SIZE, { width: 400, height: 288 });
+});
+
+// Header 44 + borders 2 + item paddings 16: what the panel measures around the item area (Liquid Glass 3.2).
+const CHROME = 62;
+
+test("3.2 frame classes: two full rows fit with and without the pager; the 3.1 size keeps four columns", () => {
+  for (const [w, h, cols] of [[336, 272, 3], [400, 288, 4], [488, 376, 5]] as const) {
+    const area = { width: w - 2 - 24, height: h - CHROME };
+    const one = planPages(1, area, "grid", "comfortable");
+    const many = planPages(100, area, "grid", "comfortable");
+    assert.equal(one.cols, cols);
+    assert.ok(many.rows >= 2, `${w}×${h} keeps at least two rows with the pager`);
+  }
+  assert.equal(planPages(100, { width: 386 - 26, height: 272 - CHROME }, "grid", "comfortable").cols, 4);
+});
+
+test("adaptive height: rows in use, a stable frame while paging, a minimum and never above the frame", () => {
+  const spec = DENSITY.comfortable;
+  const area = { width: 400 - 26, height: 288 - CHROME };
+  const three = planPages(3, area, "grid", spec);
+  assert.equal(fitHeight(3, three, "grid", spec, CHROME, 288), CHROME + spec.tileH);
+  const five = planPages(5, area, "grid", spec);
+  assert.equal(fitHeight(5, five, "grid", spec, CHROME, 288), CHROME + 2 * spec.tileH + spec.gap);
+  assert.equal(fitHeight(40, planPages(40, area, "grid", spec), "grid", spec, CHROME, 288), null, "several pages keep the frame");
+  assert.equal(fitHeight(0, planPages(0, area, "grid", spec), "grid", spec, CHROME, 288), null, "the empty state keeps the frame");
+  assert.equal(fitHeight(1, planPages(1, area, "list", spec), "list", spec, CHROME, 288), MIN_FIT_HEIGHT);
+  assert.ok((fitHeight(8, planPages(8, area, "grid", spec), "grid", spec, CHROME, 200) ?? 0) <= 200);
 });

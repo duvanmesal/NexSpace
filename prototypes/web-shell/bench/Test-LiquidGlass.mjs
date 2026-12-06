@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { connect, delay, until } from "./devtools.mjs";
 import { glass3 } from "./liquid-glass-3-regressions.mjs";
+import { glass32 } from "./liquid-glass-32-regressions.mjs";
 import { regressions } from "./liquid-glass-regressions.mjs";
 import { glass2 } from "./liquid-glass-2-regressions.mjs";
 
@@ -317,7 +318,9 @@ async function run(edge) {
     check("incluir ocultos añade sus referencias", (await read(`[...document.querySelectorAll(".nx-hit .nx-result-owner")].some(e => e.textContent.includes("Aplicaciones"))`)));
     await click('[role="tab"][id="tab-containers"]');
     await shot("18-contenedores-tamanos", "dark");
-    await click("button.nx-btn.primary");
+    await read(`document.querySelector('button[data-action="equalize"]').scrollIntoView({ block: "center" })`);
+    await delay(100);
+    await click('button[data-action="equalize"]');
     await delay(200);
     check("«Igualar tamaños» invoca la distribución común", (await calls()).some((c) => c === "layout:standard"));
     await click('[role="tab"][id="tab-look"]');
@@ -347,6 +350,7 @@ async function run(edge) {
     await glass2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     // ───────── Liquid Glass 3.1 ─────────
     await glass3({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    await glass32({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
   } finally {
     if (page) { await page.send("Browser.close").catch(() => undefined); page.close(); } else browser.kill();
     await exited;

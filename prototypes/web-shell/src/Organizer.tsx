@@ -15,6 +15,17 @@ import { AppearancePanel, isDirty, type SectionId } from "./ui/AppearancePanel";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { OPEN_TAB_KEY } from "./Dock";
 import { STANDARD_SIZE } from "./engine/layout";
+import { FRAME_SIZES, normalizeLook, serializeLook, type FrameClass, type Sizing } from "./engine/look";
+import { overlaps, planArrangement, undoMoves, type ArrangePlan, type Geometry, type Move } from "./engine/arrange";
+
+const SIZING_TEXT: Record<Sizing, { name: string; text: string }> = {
+  uniform: { name: "Uniforme", text: "Todos los contenedores toman el tamaño de la clase elegida y no se redimensionan a mano." },
+  adaptive: { name: "Adaptativo", text: "El alto se ajusta a las filas ocupadas sin pasar del tamaño que les diste. Con varias páginas se mantiene el alto completo, así que cambiar de página no produce saltos." },
+  custom: { name: "Personalizado", text: "Cada contenedor conserva el tamaño que le des con el tirador." },
+};
+const FRAME_TEXT: Record<FrameClass, string> = { compact: "Compacto", standard: "Estándar", large: "Amplio" };
+/** The previous positions survive closing the organizer (each window has its own sessionStorage; localStorage is shared). */
+const UNDO_KEY = "nx-arrange-undo";
 
 const TABS = [
   { id: "search", name: "Buscar", icon: <Search /> },
@@ -335,7 +346,168 @@ function SearchTab({ data, act, sh }: { data: Manifest; act: Act; sh: Shell }) {
 }
 
 /* ───────── Contenedores y tamaños ───────── */
+/** Miniature of the desktop: work areas, the dock, the current frames (dashed) and the planned ones. */
+function ArrangeMap({ geo, plan }: { geo: Geometry; plan: ArrangePlan }) {
+  const used = geo.monitors.filter((m) => geo.groups.some((g) => g.monitor === m.key) || m.primary);
+  const xs = used.flatMap((m) => [m.work[0], m.work[0] + m.work[2]]);
+  const ys = used.flatMap((m) => [m.work[1], m.work[1] + m.work[3]]);
+  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+  const [w, h] = [Math.max(...xs) - x0, Math.max(...ys) - y0];
+  const stroke = Math.max(w, h) / 320;
+  return (
+    <svg className="nx-arrange-map" viewBox={`${x0} ${y0} ${w} ${h}`} role="img" aria-label="Vista previa de la distribución">
+      {used.map((m) => (
+        <rect key={m.key} x={m.work[0]} y={m.work[1]} width={m.work[2]} height={m.work[3]} className="screen" strokeWidth={stroke} />
+      ))}
+      {geo.dock && <rect x={geo.dock[0]} y={geo.dock[1]} width={geo.dock[2]} height={geo.dock[3]} rx={stroke * 6} className="dock" />}
+      {geo.groups.map((g) => (
+        <rect key={"b" + g.id} x={g.rect[0]} y={g.rect[1]} width={g.rect[2]} height={g.rect[3]} rx={stroke * 4} className="before" strokeWidth={stroke} strokeDasharray={`${stroke * 4} ${stroke * 3}`} />
+      ))}
+      {geo.groups.map((g) => {
+        const f = plan.frames[g.id];
+        return (
+          <g key={"a" + g.id} className={g.locked ? "locked" : "after"}>
+            <rect x={f[0]} y={f[1]} width={f[2]} height={f[3]} rx={stroke * 4} strokeWidth={stroke} />
+            <text x={f[0] + f[2] / 2} y={f[1] + f[3] / 2} fontSize={Math.min(f[3] * 0.24, f[2] / Math.max(6, ((g.locked ? 2 : 0) + (g.name ?? "").length) * 0.62))} textAnchor="middle" dominantBaseline="middle">
+              {(g.locked ? "🔒 " : "") + (g.name ?? "")}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function SizingGroup({ data, act, sh }: { data: Manifest; act: Act; sh: Shell }) {
+  const ui = data.ui ?? DEFAULT_UI;
+  const look = useMemo(() => normalizeLook(ui.look, ui), [ui]);
+  const save = (patch: { sizing?: Sizing; frame?: FrameClass }) =>
+    sh.run(async () => {
+      await act("setUi", { ui: { ...ui, look: serializeLook({ ...look, ...patch }) } });
+      sh.toast("Tamaño de los contenedores: " + SIZING_TEXT[patch.sizing ?? look.sizing].name.toLowerCase() + ".");
+    });
+  return (
+    <div className="nx-group nx-immediate">
+      <h3 id="nx-h-sizing">Tamaño de los contenedores</h3>
+      <div className="nx-seg" role="radiogroup" aria-labelledby="nx-h-sizing">
+        {(["uniform", "adaptive", "custom"] as const).map((m) => (
+          <button key={m} type="button" role="radio" aria-checked={look.sizing === m} onClick={() => look.sizing !== m && save({ sizing: m })}>
+            {SIZING_TEXT[m].name}
+          </button>
+        ))}
+      </div>
+      <p className="nx-note" style={{ margin: 0 }}>{SIZING_TEXT[look.sizing].text} Los contenedores bloqueados conservan su tamaño.</p>
+      {look.sizing === "uniform" && (
+        <div className="nx-seg small" role="radiogroup" aria-label="Clase de tamaño">
+          {(["compact", "standard", "large"] as const).map((f) => (
+            <button key={f} type="button" role="radio" aria-checked={look.frame === f} onClick={() => look.frame !== f && save({ frame: f })}>
+              {FRAME_TEXT[f]} · {FRAME_SIZES[f].width} × {FRAME_SIZES[f].height}
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="nx-now">Se aplica al momento · no depende de Apariencia</p>
+    </div>
+  );
+}
+
+function ArrangeGroup({ sh }: { sh: Shell }) {
+  const [preview, setPreview] = useState<{ geo: Geometry; plan: ArrangePlan }>();
+  const [undo, setUndo] = useState<Move[] | null>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(UNDO_KEY) ?? "null");
+    } catch {
+      return null;
+    }
+  });
+  const remember = (moves: Move[] | null) => {
+    setUndo(moves);
+    if (moves) localStorage.setItem(UNDO_KEY, JSON.stringify(moves));
+    else localStorage.removeItem(UNDO_KEY);
+  };
+  const open = () =>
+    sh.run(async () => {
+      const geo = await invoke<Geometry>("layout", { op: "geometry" });
+      const plan = planArrangement(geo);
+      if (!plan.changed) {
+        sh.toast("Los contenedores ya están distribuidos.");
+        return;
+      }
+      setPreview({ geo, plan });
+    });
+  const apply = () =>
+    sh.run(async () => {
+      if (!preview) return;
+      await invoke("layout", { op: "arrange", moves: preview.plan.moves });
+      remember(undoMoves(preview.geo));
+      setPreview(undefined);
+      sh.toast("Distribución aplicada.", { action: { label: "Deshacer", run: () => restore() } });
+    });
+  const restore = () =>
+    sh.run(async () => {
+      const moves = JSON.parse(localStorage.getItem(UNDO_KEY) ?? "null") as Move[] | null;
+      if (!moves) return;
+      await invoke("layout", { op: "arrange", moves });
+      remember(null);
+      sh.toast("Distribución anterior restaurada.");
+    });
+  const locked = preview?.geo.groups.filter((g) => g.locked).length ?? 0;
+  // NexDock covering a container (for instance after switching it to vertical) is reported, never fixed silently.
+  const [covered, setCovered] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    invoke<Geometry>("layout", { op: "geometry" })
+      .then((geo) => live && setCovered(geo?.dock ? geo.groups.filter((g) => overlaps(g.rect, geo.dock!)).map((g) => g.name ?? "") : []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [preview, undo]);
+  return (
+    <div className="nx-group">
+      <h3>Organizar el escritorio</h3>
+      {covered.length > 0 && !preview && (
+        <p className="nx-note nx-warn" role="status" style={{ margin: 0 }}>
+          NexDock tapa {covered.length === 1 ? `«${covered[0]}»` : `${covered.length} contenedores`}. La distribución reserva su franja.
+        </p>
+      )}
+      <p className="nx-note" style={{ margin: 0 }}>
+        Coloca los contenedores visibles en columnas junto a los bordes, deja libre el centro y la franja de NexDock. No cambia tamaños, no mueve los
+        bloqueados ni el contenido de ningún contenedor.
+      </p>
+      {preview ? (
+        <>
+          <ArrangeMap geo={preview.geo} plan={preview.plan} />
+          <p className="nx-note" style={{ margin: 0 }} aria-live="polite">
+            {preview.plan.changed} {preview.plan.changed === 1 ? "contenedor cambia" : "contenedores cambian"} de posición
+            {locked ? ` · ${locked} bloqueado${locked === 1 ? "" : "s"} no se mueve${locked === 1 ? "" : "n"}` : ""}
+            {preview.plan.overflow ? ` · ${preview.plan.overflow} no caben sin solaparse y se escalonan` : ""}.
+          </p>
+          <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
+            <button type="button" className="nx-btn primary" onClick={apply}>
+              Aplicar distribución
+            </button>
+            <button type="button" className="nx-btn" onClick={() => setPreview(undefined)}>
+              Cancelar
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
+          <button type="button" className="nx-btn primary" onClick={open}>
+            Vista previa de la distribución…
+          </button>
+          <button type="button" className="nx-btn" disabled={!undo} onClick={restore}>
+            Deshacer última distribución
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ContainersTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh: Shell; rename: Rename }) {
+  const uniform = useMemo(() => normalizeLook(data.ui?.look, data.ui).sizing === "uniform", [data.ui]);
   const [selected, setSelected] = useState<string[]>([]);
   const [reference, setReference] = useState("");
   const visible = useMemo(() => data.groups.filter((g) => g.shown), [data.groups]);
@@ -372,8 +544,10 @@ function ContainersTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh
           </button>
         </div>
       </div>
-      <div className="nx-group">
-        <h3>Tamaños uniformes</h3>
+      <SizingGroup data={data} act={act} sh={sh} />
+      <ArrangeGroup sh={sh} />
+      {!uniform && <div className="nx-group">
+        <h3>Mismo tamaño para varios</h3>
         <p className="nx-note" style={{ margin: 0 }}>
           El tamaño estándar es {STANDARD_SIZE.width} × {STANDARD_SIZE.height} y se adapta a la escala de cada pantalla.
           {selected.length ? ` Se aplica a los ${selected.length} seleccionados.` : " Sin selección, se aplica a todos los visibles."}
@@ -392,14 +566,14 @@ function ContainersTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh
           </select>
         </div>
         <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
-          <button type="button" className="nx-btn primary" disabled={!visible.length} onClick={() => equalize(reference ? "match" : "standard")}>
+          <button type="button" className="nx-btn primary" data-action="equalize" disabled={!visible.length} onClick={() => equalize(reference ? "match" : "standard")}>
             Igualar tamaños
           </button>
           <button type="button" className="nx-btn" disabled={!visible.length} onClick={() => equalize("standard")}>
             Restablecer estándar
           </button>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

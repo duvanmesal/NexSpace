@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { contrast, ensureContrast, parseHex, readableInk, toHex } from "../engine/color";
-import { PRESETS, effectiveLook, lookTokens, normalizeLook, platePad, tilePadTop, tileSpec, type Effective, type Look, type TokenResult } from "../engine/look";
+import { AUTO_DENSITY, PRESETS, effectiveLook, lookTokens, normalizeLook, platePad, tilePadTop, tileSpec, type Effective, type Look, type TokenResult } from "../engine/look";
 import type { Ui } from "../bridge";
 import { DEFAULT_UI } from "../bridge";
 
@@ -118,6 +118,9 @@ function paintTiles(target: HTMLElement, effective: Effective) {
   set("--nx-icon-gap", spec.gap + "px");
   set("--nx-plate-pad", (effective.iconStyle === "glass" ? platePad(spec.art, effective.iconSize === "auto") : 0) + "px");
   set("--nx-tile-pad-top", tilePadTop(effective) + "px");
+  const auto = AUTO_DENSITY[effective.density] ?? AUTO_DENSITY.comfortable;
+  set("--nx-tile-inner", (effective.iconSize === "auto" ? auto.inner : 4) + "px");
+  set("--nx-tile-pad-bottom", (effective.iconSize === "auto" ? 2 : 4) + "px");
   target.dataset.density = effective.density;
 }
 
