@@ -339,6 +339,11 @@ export interface Env {
   material: "native" | "glass" | "reinforced" | "solid";
   /** Windows "Animation effects" off (prefers-reduced-motion): always wins over the look. */
   reduceMotion?: boolean;
+  /**
+   * Dense reading surface (organizer, search popups): long secondary text at 66 % ink anywhere, so the opacity
+   * floor is computed for that text under the full reflection. Containers and NexDock are not dense (see lookTokens).
+   */
+  dense?: boolean;
 }
 
 export interface TokenResult {
@@ -359,18 +364,21 @@ const rgba = ([r, g, b]: Rgb, a: number) => `rgba(${Math.round(r)}, ${Math.round
  * backdrop: white behind a dark surface, black behind a light one. The reflection (white veil) is included,
  * because the header text sits under it. Without real blur this worst case is the honest bound.
  */
-export function minimumAlpha(tint: Rgb, dark: boolean, reflection: number): number {
+export function minimumAlpha(tint: Rgb, dark: boolean, reflection: number, weakInk = 0.66, glyphInk = 0.8): number {
   const backdrop: Rgb = dark ? [255, 255, 255] : [0, 0, 0];
   const ink = dark ? INK_DARK : INK_LIGHT;
   for (let a = 0.2; a <= 1.0001; a += 0.01) {
     let surface = mix(backdrop, tint, a);
     surface = mix(surface, [255, 255, 255], reflection);
-    const weak = mix(surface, ink, 0.66);
-    const glyph = mix(surface, ink, 0.8);
+    const weak = mix(surface, ink, weakInk);
+    const glyph = mix(surface, ink, glyphInk);
     if (contrast(weak, surface) >= 4.5 && contrast(glyph, surface) >= 3) return Math.min(1, +a.toFixed(2));
   }
   return 1;
 }
+
+/** Alpha of the reading band under the header of containers (tint over the card's own wash). */
+const HEAD_SCRIM = 0.3;
 
 const SHADOW_CSS: Record<Shadow, { depth: string; elevate: string }> = {
   none: { depth: "none", elevate: "none" },
@@ -402,7 +410,24 @@ export function lookTokens(e: Effective, env: Env, globalAccent: string): TokenR
   // The card paints the reflection (::after) plus a corner glow of half its strength (--nx-sheen): at the top-left
   // corner the white veil is 1 − (1 − r)(1 − r/2).
   const veil = 1 - (1 - reflection) * (1 - reflection / 2);
-  const floor = native ? 0 : Math.max(minimumAlpha(tint, dark, veil), minimumAlpha(tint, dark, 0));
+  // Header band: reflection (twice in Liquid Glass: the specular corner has the same strength), corner glow, and
+  // the header's own tint band (at most 6 % ink, glass2.css/glass3.css).
+  const headerVeil = 1 - (1 - reflection) ** (e.preset === "liquid" ? 2 : 1) * (1 - reflection / 2) * (1 - 0.06);
+  // Reading model (containers, NexDock). The full reflection only covers the header band (glass3.css: the
+  // ::after gradient ends at --nx-reflection-h), where there is only the title at full ink and the tool glyphs at
+  // 78 %. Below it only the corner glow (r/2) remains, and every text there is at least 78 % ink (--nx-ink-3 is
+  // raised to 78 %). Both places still need 4.5:1 for text and 3:1 for glyphs over the worst backdrop.
+  // Dense surfaces keep the strict model: 66 % ink anywhere, under the full reflection.
+  const floor = native
+    ? 0
+    : env.dense
+      ? Math.max(minimumAlpha(tint, dark, veil), minimumAlpha(tint, dark, 0))
+      : Math.max(
+          // The header has its own reading band (--nx-head-scrim, same tint): its alpha composes with the card's.
+          1 - (1 - minimumAlpha(tint, dark, headerVeil, 1, 0.78)) / (1 - HEAD_SCRIM),
+          minimumAlpha(tint, dark, reflection / 2, 0.78, 0.78),
+          minimumAlpha(tint, dark, 0, 0.78, 0.78),
+        );
   const alpha = native ? Math.min(requested, dark ? 0.5 : 0.62) : Math.max(requested, floor);
   const compensated = !native && !solid && requested + 0.004 < floor;
   const tint2 = mix(tint, dark ? [255, 255, 255] : [0, 0, 0], 0.07);
@@ -425,7 +450,7 @@ export function lookTokens(e: Effective, env: Env, globalAccent: string): TokenR
   const vars: Record<string, string> = {
     "--nx-ink": toHex(ink),
     "--nx-ink-2": rgba(ink, 0.78),
-    "--nx-ink-3": rgba(ink, 0.66),
+    "--nx-ink-3": rgba(ink, env.dense || native ? 0.66 : 0.78),
     "--nx-glyph": rgba(ink, 0.82),
     "--nx-label-shadow": dark ? "0 1px 2px rgba(0, 0, 0, 0.6)" : "0 1px 1px rgba(255, 255, 255, 0.55)",
     "--nx-edge": rgba(line, dark ? 0.16 : 0.14),
@@ -467,6 +492,7 @@ export function lookTokens(e: Effective, env: Env, globalAccent: string): TokenR
     vars["--nx-wash"] = rgba(tint, alpha);
     vars["--nx-wash-2"] = rgba(tint2, Math.min(1, alpha + 0.1));
   }
+  vars["--nx-head-scrim"] = env.dense || native || solid ? "transparent" : rgba(tint, HEAD_SCRIM);
   vars["--nx-float"] = e.menus === "solid" || solid ? rgba(tint2, 1) : rgba(tint2, Math.max(0.96, alpha));
   vars["--nx-sheen"] = solid || reflection === 0
     ? "none"

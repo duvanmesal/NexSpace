@@ -89,17 +89,44 @@ test("the five presets are visibly different (surface, opacity, reflections, bor
 });
 
 for (const dark of [true, false])
-  test(`text stays legible on the worst backdrop at any opacity (${dark ? "dark" : "light"})`, () => {
-    for (const id of PRESET_IDS)
-      for (const opacity of [20, 40, 60, 95]) {
-        const t = lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset: id, opacity, intensity: 100 }), { dark, material: "glass" }, "#7fd1c2");
-        const wash = rgba(t.vars["--nx-wash"]);
-        const surface = mix(dark ? [255, 255, 255] : [0, 0, 0], wash.rgb, wash.a);
-        const ink = parseHex(t.vars["--nx-ink"])!;
-        assert.ok(contrast(mix(surface, ink, 0.66), surface) >= 4.5, `${id} ${opacity}% ink-3`);
-        assert.ok(contrast(mix(surface, ink, 0.82), surface) >= 3, `${id} ${opacity}% glyph`);
-      }
-  });
+  for (const dense of [true, false])
+    test(`text stays legible on the worst backdrop at any opacity (${dark ? "dark" : "light"}, ${dense ? "organizer" : "container"})`, () => {
+      for (const id of PRESET_IDS)
+        for (const opacity of [20, 40, 60, 95])
+          for (const intensity of [0, 60, 100]) {
+            const t = lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset: id, opacity, intensity }), { dark, material: "glass", dense }, "#7fd1c2");
+            const wash = rgba(t.vars["--nx-wash"]);
+            const r = rgba(t.vars["--nx-glass-reflection"]).a;
+            const ink = parseHex(t.vars["--nx-ink"])!;
+            const weak = rgba(t.vars["--nx-ink-3"]).a;
+            const backdrop: Rgb = dark ? [255, 255, 255] : [0, 0, 0];
+            const card = mix(backdrop, wash.rgb, wash.a);
+            // Body: secondary text under the corner glow (r/2); dense surfaces: under the full reflection too.
+            for (const veil of dense ? [0, r / 2, 1 - (1 - r) * (1 - r / 2)] : [0, r / 2]) {
+              const s = mix(card, [255, 255, 255], veil);
+              assert.ok(contrast(mix(s, ink, weak), s) >= 4.5, `${id} ${opacity}% ${intensity} ink-3 veil ${veil}`);
+              assert.ok(contrast(mix(s, ink, 0.78), s) >= 3, `${id} ${opacity}% ${intensity} glyph`);
+            }
+            if (!dense && t.vars["--nx-head-scrim"] !== "transparent") {
+              // Header: reading band, then reflection (twice in Liquid), corner glow and the 6 % band.
+              const scrim = rgba(t.vars["--nx-head-scrim"]);
+              const head = mix(card, scrim.rgb, scrim.a);
+              const v = 1 - (1 - r) ** (id === "liquid" ? 2 : 1) * (1 - r / 2) * 0.94;
+              const s = mix(head, [255, 255, 255], v);
+              assert.ok(contrast(ink, s) >= 4.5, `${id} ${opacity}% ${intensity} title`);
+              assert.ok(contrast(mix(s, ink, 0.78), s) >= 3, `${id} ${opacity}% ${intensity} header glyph`);
+            }
+          }
+    });
+
+test("containers are more translucent than the organizer, never below the measured floor", () => {
+  const c = lookTokens(effectiveLook(DEFAULT_LOOK), { dark: true, material: "glass" }, "#7fd1c2");
+  const o = lookTokens(effectiveLook(DEFAULT_LOOK), { dark: true, material: "glass", dense: true }, "#7fd1c2");
+  assert.ok(c.alpha < o.alpha && c.alpha <= 0.75, `${c.alpha} < ${o.alpha}`);
+  assert.equal(rgba(c.vars["--nx-ink-3"]).a, 0.78);
+  assert.equal(rgba(o.vars["--nx-ink-3"]).a, 0.66);
+  assert.equal(o.vars["--nx-head-scrim"], "transparent");
+});
 
 test("a too-low opacity is compensated without changing the stored value", () => {
   const look = { ...DEFAULT_LOOK, opacity: 20 };

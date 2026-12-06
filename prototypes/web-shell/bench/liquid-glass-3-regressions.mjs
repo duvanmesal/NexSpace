@@ -37,7 +37,7 @@ export async function glass3(t) {
       const wash = parse(await v("--nx-wash"));
       const ink = parse(await v("--nx-ink"));
       const surface = mixc(theme === "dark" ? [255, 255, 255] : [0, 0, 0], wash.rgb, wash.a);
-      const weak = ratio(mixc(surface, ink.rgb, 0.66), surface);
+      const weak = ratio(mixc(surface, ink.rgb, parse(await v("--nx-ink-3")).a), surface);
       const label = await read(`(() => { const n = document.querySelector(".nx-name"); return getComputedStyle(n).color; })()`);
       check(`L2 ${theme} · ${preset}: texto secundario ≥ 4,5:1 aun con opacidad 20 % (compensada)`, weak >= 4.5, weak.toFixed(2) + " · " + label);
     }
@@ -80,6 +80,27 @@ export async function glass3(t) {
   for (const s of [32, 40, 48, 64]) sizes[s] = await perPage(s);
   check("L3 tamaños 32/40/48/64 aplican el tamaño de icono", [32, 40, 48, 64].every((s) => sizes[s].art === s + "px"), JSON.stringify(sizes));
   check("L3 a mayor icono, menos elementos por página y ninguno desbordado", sizes[32].n >= sizes[48].n && sizes[48].n >= sizes[64].n && Object.values(sizes).every((x) => x.out === 0 && x.n >= 1), JSON.stringify(sizes));
+  // Etiquetas de dos líneas: la caja debe medir al menos su contenido (si se encoge, recorta p, g, y).
+  const clipped = {};
+  for (const density of ["compact", "comfortable", "large"])
+    for (const iconSize of ["auto", 32, 64]) {
+      await open(`floating=${G(1)}&n=12&${ui({}, { density, iconSize })}`, 386, 272);
+      // Además de la caja, la tinta: posición del trazo descendente de la última línea con las métricas reales de
+      // la fuente (canvas), frente al borde inferior visible de la etiqueta (caja de relleno).
+      clipped[density + "/" + iconSize] = await read(`(() => {
+        const ctx = document.createElement("canvas").getContext("2d");
+        return [...document.querySelectorAll(".nx-tile .nx-name")].filter((n) => {
+          const s = getComputedStyle(n), b = n.getBoundingClientRect();
+          ctx.font = s.fontWeight + " " + s.fontSize + " " + s.fontFamily;
+          const m = ctx.measureText("gjpqy"), lh = parseFloat(s.lineHeight);
+          const lines = Math.round((b.height - parseFloat(s.paddingBottom)) / lh);
+          const baseline = (lines - 1) * lh + (lh - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent;
+          const ink = b.top + baseline + m.actualBoundingBoxDescent;
+          return n.scrollHeight > Math.ceil(b.height) + 0.5 || !(ink <= b.bottom + 0.25) || b.bottom - parseFloat(s.paddingBottom) > n.closest(".nx-tile").getBoundingClientRect().bottom + 0.5;
+        }).map((n) => n.textContent);
+      })()`);
+    }
+  check("L3 ninguna etiqueta recorta trazos descendentes ni sale de su celda (3 densidades × 3 tamaños)", Object.values(clipped).every((x) => x.length === 0), JSON.stringify(clipped));
   await open(`floating=${G(1)}&n=12&${ui({}, { labels: "hidden" })}`);
   const hidden = await read(`(() => { const n = document.querySelector(".nx-tile .nx-name"); const t = n.closest("[data-tile]"); return { w: n.getBoundingClientRect().width, title: t.title, name: n.textContent.trim().length > 0 }; })()`);
   check("L3 etiquetas ocultas: invisibles, pero con nombre accesible y descripción emergente", hidden.w <= 1 && hidden.title.length > 0 && hidden.name, JSON.stringify(hidden));
@@ -134,6 +155,17 @@ export async function glass3(t) {
   await read(`document.querySelector(".nx-look-bar .nx-btn:nth-of-type(2)").click()`); // Cancelar
   await delay(250);
   check("L6 «Cancelar» devuelve el aspecto guardado sin persistir nada", (await v("--nx-wash")) === before.wash && (await calls()).filter((c) => c === "setUi").length === before.calls);
+  // Defecto del piloto: Minimal tras Fluent heredaba «Automático» (sólido sin efectos de transparencia).
+  const sequence = {};
+  for (const name of ["Fluent", "Minimal", "Solid", "Liquid", "Fluent", "Frosted"]) {
+    await read(`[...document.querySelectorAll('.nx-preset')].find(b => b.textContent.includes(${JSON.stringify(name)})).click()`);
+    await delay(120);
+    sequence[name + Object.keys(sequence).length] = await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-material"] [role=radio]')].find(b => b.getAttribute("aria-checked") === "true")?.textContent.trim().match(/^(Automático|Cristal|Sólido|Reforzado|Acrílico de Windows)/)?.[1]`);
+  }
+  const mats = Object.values(sequence);
+  check("L6 cada estilo lleva su material sin heredar el de otro (Minimal/Liquid/Frosted → Cristal, Fluent → Automático, Solid → Sólido)", mats[0] === "Automático" && mats[1] === "Cristal" && mats[2] === "Sólido" && mats[3] === "Cristal" && mats[4] === "Automático" && mats[5] === "Cristal", JSON.stringify(sequence));
+  await read(`document.querySelector(".nx-look-bar .nx-btn:nth-of-type(2)").click()`); // Cancelar
+  await delay(200);
   // Opacidad con compensación visible.
   await read(`document.getElementById("look-surface").click()`); await delay(150);
   await read(`(() => { const r = document.querySelector('input[type=range][aria-label="Opacidad"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(r, "20"); r.dispatchEvent(new Event("input", { bubbles: true })); })()`);
@@ -173,9 +205,18 @@ export async function glass3(t) {
   await delay(200);
   check("L7 «Heredar global» quita la sobrescritura", !/personalizado/.test(await read(`document.querySelector(".nx-look-section select option:checked").textContent`)));
   await read(`document.getElementById("look-dock").click()`); await delay(150);
-  await read(`(() => { const r = document.querySelector('input[type=range][aria-label="Separación de NexDock"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(r, "14"); r.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  // Arrastre simulado 9 → 12 → 14: nada se envía mientras se arrastra; un único envío al soltar.
+  const slide = (v) => read(`(() => { const r = document.querySelector('input[type=range][aria-label="Separación de NexDock"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(r, "${v}"); r.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  for (const v of [9, 12, 14]) await slide(v);
+  await delay(150);
+  const during = (await calls()).filter((c) => c.startsWith("dockSpacing:")).length;
+  await read(`document.querySelector('input[type=range][aria-label="Separación de NexDock"]').dispatchEvent(new PointerEvent("pointerup", { bubbles: true }))`);
   await until(async () => (await calls()).includes("dockSpacing:14"), "No se envió la separación de NexDock.");
-  check("L7 la separación de NexDock se envía al host (se aplica al momento)", true);
+  await delay(150);
+  const sent = (await calls()).filter((c) => c.startsWith("dockSpacing:"));
+  check("L7 la separación de NexDock se guarda una sola vez al soltar, no en cada movimiento", during === 0 && sent.length === 1, JSON.stringify({ during, sent }));
+  const marks = await read(`[...document.querySelectorAll(".nx-immediate .nx-now")].map((n) => n.textContent.trim())`);
+  check("L7 los ajustes inmediatos de NexDock están marcados en la interfaz", marks.length >= 1 && marks.every((m) => /al momento/.test(m)), JSON.stringify(marks));
   await shot("lg31-apariencia-nexdock", "photo");
 
   // ───────── L8 · Perfiles visuales ─────────

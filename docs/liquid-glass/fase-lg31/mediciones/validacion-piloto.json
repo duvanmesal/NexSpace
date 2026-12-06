@@ -1,0 +1,343 @@
+[
+ {
+  "name": "Piloto · dark · Liquid Glass: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Sin cambios pendientes",
+   "before": "liquid",
+   "after": {
+    "preset": "liquid",
+    "theme": "dark",
+    "wash": "rgba(14, 22, 38, 0.73)",
+    "ink3": "rgba(244, 247, 251, 0.78)",
+    "art": "30px",
+    "accent": "#7fd1c2",
+    "icons": "glass"
+   },
+   "dock": "liquid"
+  }
+ },
+ {
+  "name": "Piloto · dark · Frosted Glass: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "liquid",
+   "after": {
+    "preset": "frosted",
+    "theme": "dark",
+    "wash": "rgba(60, 64, 72, 0.86)",
+    "ink3": "rgba(244, 247, 251, 0.78)",
+    "art": "30px",
+    "accent": "#7fd1c2",
+    "icons": "glass"
+   },
+   "dock": "frosted"
+  }
+ },
+ {
+  "name": "Piloto · dark · Fluent: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "frosted",
+   "after": {
+    "preset": "fluent",
+    "theme": "dark",
+    "wash": "rgba(32, 32, 32, 1)",
+    "ink3": "rgba(244, 247, 251, 0.78)",
+    "art": "30px",
+    "accent": "#7fd1c2",
+    "icons": "glass"
+   },
+   "dock": "fluent"
+  }
+ },
+ {
+  "name": "Piloto · dark · Minimal: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "fluent",
+   "after": {
+    "preset": "minimal",
+    "theme": "dark",
+    "wash": "rgba(24, 26, 30, 0.9)",
+    "ink3": "rgba(244, 247, 251, 0.78)",
+    "art": "30px",
+    "accent": "#7fd1c2",
+    "icons": "glass"
+   },
+   "dock": "minimal"
+  }
+ },
+ {
+  "name": "Piloto · dark · Solid: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "minimal",
+   "after": {
+    "preset": "solid",
+    "theme": "dark",
+    "wash": "rgba(26, 32, 44, 1)",
+    "ink3": "rgba(244, 247, 251, 0.78)",
+    "art": "30px",
+    "accent": "#7fd1c2",
+    "icons": "glass"
+   },
+   "dock": "solid"
+  }
+ },
+ {
+  "name": "Piloto · light · Liquid Glass: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "solid",
+   "after": {
+    "preset": "liquid",
+    "theme": "light",
+    "wash": "rgba(244, 248, 255, 0.68)",
+    "ink3": "rgba(20, 32, 51, 0.78)",
+    "art": "30px",
+    "accent": "#46736b",
+    "icons": "glass"
+   },
+   "dock": "liquid"
+  }
+ },
+ {
+  "name": "Piloto · light · Frosted Glass: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "liquid",
+   "after": {
+    "preset": "frosted",
+    "theme": "light",
+    "wash": "rgba(228, 231, 236, 0.8)",
+    "ink3": "rgba(20, 32, 51, 0.78)",
+    "art": "30px",
+    "accent": "#406961",
+    "icons": "glass"
+   },
+   "dock": "frosted"
+  }
+ },
+ {
+  "name": "Piloto · light · Fluent: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "frosted",
+   "after": {
+    "preset": "fluent",
+    "theme": "light",
+    "wash": "rgba(243, 243, 243, 1)",
+    "ink3": "rgba(20, 32, 51, 0.78)",
+    "art": "30px",
+    "accent": "#599288",
+    "icons": "glass"
+   },
+   "dock": "fluent"
+  }
+ },
+ {
+  "name": "Piloto · light · Minimal: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "fluent",
+   "after": {
+    "preset": "minimal",
+    "theme": "light",
+    "wash": "rgba(250, 250, 251, 0.9)",
+    "ink3": "rgba(20, 32, 51, 0.78)",
+    "art": "30px",
+    "accent": "#4c7d74",
+    "icons": "glass"
+   },
+   "dock": "minimal"
+  }
+ },
+ {
+  "name": "Piloto · light · Solid: Aplicar cambia contenedores y NexDock sin reiniciar",
+  "result": "PASS",
+  "detail": {
+   "pending": "Cambios sin aplicar",
+   "before": "minimal",
+   "after": {
+    "preset": "solid",
+    "theme": "light",
+    "wash": "rgba(240, 243, 248, 1)",
+    "ink3": "rgba(20, 32, 51, 0.78)",
+    "art": "30px",
+    "accent": "#53887e",
+    "icons": "glass"
+   },
+   "dock": "solid"
+  }
+ },
+ {
+  "name": "Piloto · búsqueda en «Archivos» filtra por nombre",
+  "result": "PASS",
+  "detail": [
+   "Factura 0412.pptx",
+   "Factura 0413.docx",
+   "Factura 0413 (carpeta)"
+  ]
+ },
+ {
+  "name": "Piloto · paginación: «siguiente» avanza una página",
+  "result": "PASS",
+  "detail": {
+   "p1": "1 / 6",
+   "p2": "2 / 6"
+  }
+ },
+ {
+  "name": "Piloto · el borrador solo cambia el organizador y la vista previa; los contenedores siguen igual",
+  "result": "PASS",
+  "detail": {
+   "draftOrg": "frosted",
+   "live": "liquid",
+   "saved": "liquid"
+  }
+ },
+ {
+  "name": "Piloto · Cancelar vuelve al aspecto guardado",
+  "result": "PASS",
+  "detail": ""
+ },
+ {
+  "name": "Piloto · cerrar con cambios pendientes pide confirmación",
+  "result": "PASS",
+  "detail": "Hay cambios de apariencia sin aplicar. ¿Descartarlos y cerrar?"
+ },
+ {
+  "name": "Piloto · Restablecer carga los predeterminados en el borrador (Liquid Glass) sin guardar",
+  "result": "PASS",
+  "detail": {
+   "preset": "liquid",
+   "status": "Cambios sin aplicar"
+  }
+ },
+ {
+  "name": "Piloto · perfil visual creado y aplicado persiste tras recargar",
+  "result": "PASS",
+  "detail": [
+   "Liquid Glass",
+   "Frosted Glass",
+   "Fluent",
+   "Minimal",
+   "Solid",
+   "Validación piloto"
+  ]
+ },
+ {
+  "name": "Piloto · eliminar un perfil propio (con confirmación); los predeterminados no ofrecen Eliminar",
+  "result": "PASS",
+  "detail": {
+   "after": [
+    "Liquid Glass",
+    "Frosted Glass",
+    "Fluent",
+    "Minimal",
+    "Solid"
+   ],
+   "builtinDelete": false
+  }
+ },
+ {
+  "name": "Piloto · «Apariencia de este contenedor…» abre la sección Contenedores con ese contenedor",
+  "result": "PASS",
+  "detail": {
+   "reached": true,
+   "target": "Juegos"
+  }
+ },
+ {
+  "name": "Piloto · «Juegos» usa su estilo y tamaño; «Archivos» conserva el global",
+  "result": "PASS",
+  "detail": {
+   "games": {
+    "preset": "solid",
+    "theme": "dark",
+    "wash": "rgba(26, 32, 44, 1)",
+    "ink3": "rgba(244, 247, 251, 0.78)",
+    "art": "48px",
+    "accent": "#7fd1c2",
+    "icons": "glass"
+   },
+   "files": {
+    "preset": "liquid",
+    "theme": "dark",
+    "wash": "rgba(14, 22, 38, 0.73)",
+    "ink3": "rgba(244, 247, 251, 0.78)",
+    "art": "30px",
+    "accent": "#7fd1c2",
+    "icons": "glass"
+   }
+  }
+ },
+ {
+  "name": "Piloto · NexDock con estilo propio (Frosted) independiente del global",
+  "result": "PASS",
+  "detail": {
+   "preset": "frosted",
+   "theme": "dark",
+   "wash": "rgba(60, 64, 72, 0.86)",
+   "ink3": "rgba(244, 247, 251, 0.78)",
+   "art": "30px",
+   "accent": "#7fd1c2",
+   "icons": "glass"
+  }
+ },
+ {
+  "name": "Piloto · la disposición de NexDock está marcada «Se aplica al momento»",
+  "result": "PASS",
+  "detail": [
+   "Se aplica al momento · no depende de Aplicar ni Cancelar"
+  ]
+ },
+ {
+  "name": "Piloto · iconos «Original» aplicados sin sustituir el icono real",
+  "result": "PASS",
+  "detail": {
+   "preset": "liquid",
+   "theme": "dark",
+   "wash": "rgba(14, 22, 38, 0.73)",
+   "ink3": "rgba(244, 247, 251, 0.78)",
+   "art": "30px",
+   "accent": "#7fd1c2",
+   "icons": "original"
+  }
+ },
+ {
+  "name": "Piloto · iconos «Glass» aplicados sin sustituir el icono real",
+  "result": "PASS",
+  "detail": {
+   "preset": "liquid",
+   "theme": "dark",
+   "wash": "rgba(14, 22, 38, 0.73)",
+   "ink3": "rgba(244, 247, 251, 0.78)",
+   "art": "30px",
+   "accent": "#7fd1c2",
+   "icons": "glass"
+  }
+ },
+ {
+  "name": "Piloto · iconos «Minimal» aplicados sin sustituir el icono real",
+  "result": "PASS",
+  "detail": {
+   "preset": "liquid",
+   "theme": "dark",
+   "wash": "rgba(14, 22, 38, 0.73)",
+   "ink3": "rgba(244, 247, 251, 0.78)",
+   "art": "30px",
+   "accent": "#7fd1c2",
+   "icons": "minimal"
+  }
+ }
+]

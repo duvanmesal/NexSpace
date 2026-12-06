@@ -33,7 +33,9 @@
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: linear-gradient(180deg, var(--nx-glass-reflection), rgba(255, 255, 255, 0) 38%);
+  /* El reflejo completo solo cubre la banda de la cabecera: engine/look.ts calcula el suelo de opacidad con ese
+     modelo (título y glifos bajo el reflejo; el resto del texto, solo bajo el brillo de esquina a la mitad). */
+  background: linear-gradient(180deg, var(--nx-glass-reflection), rgba(255, 255, 255, 0) var(--nx-reflection-h, 44px));
 }
 .nx-app aside.choices,
 .nx-sheet,
@@ -62,16 +64,15 @@
 /* ───────── Firma de cada estilo ─────────
    La legibilidad fija un suelo de opacidad común (engine/look.ts minimumAlpha), así que los estilos no pueden
    distinguirse solo por transparencia: cada uno tiene además su propia luz, borde, cabecera y controles. */
-/* Liquid Glass: lente con brillo especular en la esquina y borde iluminado arriba y abajo. */
+/* Liquid Glass: lente con brillo especular en la esquina de la cabecera y borde iluminado arriba y abajo. El
+   brillo no baja de la cabecera y entra en el modelo de contraste (velo doble en la cabecera, engine/look.ts). */
 [data-preset="liquid"] .nx-card::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background:
-    radial-gradient(60% 40% at 100% 0%, color-mix(in srgb, var(--nx-glass-highlight) 40%, transparent), transparent 70%),
-    radial-gradient(80% 30% at 50% 100%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+  background: radial-gradient(45% var(--nx-reflection-h, 44px) at 100% 0%, var(--nx-glass-reflection), transparent);
 }
 [data-preset="liquid"] .nx-card {
   box-shadow: var(--nx-rim), inset 0 -1px 0 color-mix(in srgb, var(--nx-glass-highlight) 35%, transparent), var(--nx-glass-shadow);
@@ -159,6 +160,25 @@
 }
 .nx-tile {
   padding-top: var(--nx-tile-pad-top, var(--nx-sp-2));
+}
+/* La etiqueta no se encoge dentro de la celda: encogida a menos de dos líneas completas recortaba los trazos
+   descendentes (p, g, y). Además, Segoe UI mide ≈ 1,33 em de ascendente a descendente, más que el interlineado:
+   la «p» de la última línea sobresale de su caja y overflow:hidden la cortaba. Un relleno inferior de 2 px
+   (compensado con margen negativo, la geometría no cambia) deja ese trazo dentro del área visible. */
+.nx-tile .nx-name {
+  flex-shrink: 0;
+  line-height: 1.25;
+  padding-bottom: 2px;
+  margin-bottom: -2px;
+}
+/* Compacta conserva la celda de 64 px de 2.0: letra de 12 px y separación de 2 px para que dos líneas completas
+   quepan dentro de la celda. */
+[data-density="compact"] .nx-tile {
+  gap: 2px;
+}
+[data-density="compact"] .nx-tile .nx-name {
+  font-size: 12px;
+  line-height: 1.15;
 }
 [data-icons="minimal"] .nx-art {
   filter: none;
@@ -713,4 +733,35 @@
 }
 .nx-preview-scope[data-indicators="none"] .nx-preview-dock .nx-dock-btn.is-open::after {
   display: none;
+}
+
+/* Ajustes que el host guarda al momento (disposición de NexDock, atajos): se agrupan y se marcan para que no se
+   confundan con el borrador que controlan Aplicar y Cancelar. */
+.nx-immediate {
+  padding: 10px 12px 12px;
+  border-radius: var(--nx-control-radius);
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+  border-left: 3px solid color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.nx-now {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--nx-fs-sm, 12px);
+  font-weight: 600;
+  color: var(--nx-ink-2);
+}
+.nx-now > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+[data-header="compact"] {
+  --nx-reflection-h: 36px;
+}
+/* Banda de lectura de la cabecera de los contenedores: el mismo tinte sobre el lavado de la tarjeta. Permite que
+   el cuerpo sea más translúcido sin bajar el contraste del título (engine/look.ts HEAD_SCRIM). */
+.nx-card.nx-panel > .nx-head {
+  background-color: var(--nx-head-scrim, transparent);
 }

@@ -131,7 +131,8 @@ async function once(index) {
     for (const name of ["Sólido", "Cristal", "Sólido", "Cristal"]) {
       const before = await files.read(`document.documentElement.dataset.material`);
       const start = performance.now();
-      const f = await frames(files, () => org.read(`[...document.querySelectorAll('[role="radio"]')].find(b => b.textContent.trim().startsWith(${JSON.stringify(name)}))?.click(); true`), 50);
+      // Liquid Glass 3.1: Apariencia trabaja con borrador; el cambio se aplica al pulsar «Aplicar» (incluido en el tiempo).
+      const f = await frames(files, () => org.read(`(async () => { document.getElementById("look-styles")?.click(); await new Promise(r => setTimeout(r, 0)); [...document.querySelectorAll('[aria-labelledby="nx-h-material"] [role="radio"]')].find(b => b.textContent.trim().startsWith(${JSON.stringify(name)}))?.click(); await new Promise(r => setTimeout(r, 0)); [...document.querySelectorAll(".nx-look-bar button")].find(b => b.textContent.trim() === "Aplicar")?.click(); return true; })()`), 50);
       await until(async () => (await files.read(`document.documentElement.dataset.material`)) !== before, "El material no cambió.", 5000);
       const applied = performance.now() - start;
       await delay(600);

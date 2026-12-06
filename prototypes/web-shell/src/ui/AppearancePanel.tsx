@@ -8,7 +8,7 @@
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FileText, Folder, Gamepad2, Image, LayoutGrid, Music, RotateCcw, Search, Settings2 } from "lucide-react";
+import { FileText, Folder, Gamepad2, Image, LayoutGrid, Music, RotateCcw, Search, Settings2, Zap } from "lucide-react";
 import type { Manifest, Ui } from "../bridge";
 import { DEFAULT_UI } from "../bridge";
 import {
@@ -70,15 +70,27 @@ function Segmented<T extends string | number>({ label, id, value, options, onCha
   );
 }
 
-function Slider({ label, value, fallback, min, max, unit, onChange, onReset, note }: { label: string; value: number | null; fallback: number; min: number; max: number; unit: string; onChange: (v: number) => void; onReset?: () => void; note?: string }) {
-  const shown = value ?? fallback;
+/**
+ * Range control. With `commit` the value is kept locally while dragging and handed over once, when the pointer or
+ * key is released (settings that the host saves at once must not write on every movement).
+ */
+function Slider({ label, value, fallback, min, max, unit, onChange, onReset, note, commit }: { label: string; value: number | null; fallback: number; min: number; max: number; unit: string; onChange: (v: number) => void; onReset?: () => void; note?: string; commit?: boolean }) {
+  const [local, setLocal] = useState<number | null>(null);
+  const shown = local ?? value ?? fallback;
+  const done = () => {
+    if (local === null) return;
+    setLocal(null);
+    if (local !== (value ?? fallback)) onChange(local);
+  };
   return (
     <div className="nx-field-row">
       <label className="nx-field-label">
         {label}
-        <input type="range" min={min} max={max} step={1} value={shown} aria-label={label} aria-valuetext={shown + unit} onChange={(e) => onChange(Number(e.target.value))} />
+        <input type="range" min={min} max={max} step={1} value={shown} aria-label={label} aria-valuetext={shown + unit}
+          onChange={(e) => (commit ? setLocal(Number(e.target.value)) : onChange(Number(e.target.value)))}
+          onPointerUp={commit ? done : undefined} onKeyUp={commit ? done : undefined} onBlur={commit ? done : undefined} />
       </label>
-      <output className="nx-value">{shown}{unit}{value === null ? " · del estilo" : ""}</output>
+      <output className="nx-value">{shown}{unit}{value === null && local === null ? " · del estilo" : ""}</output>
       {onReset && (
         <button type="button" className="nx-icon-btn" aria-label={"Restablecer " + label.toLowerCase()} title="Restablecer" disabled={value === null} onClick={onReset}>
           <RotateCcw />
@@ -239,7 +251,7 @@ export function AppearancePanel(p: AppearanceProps) {
   const sections: Record<SectionId, React.ReactNode> = {
     styles: <StylesSection {...p} ui={ui} look={look} edit={edit} info={info} />,
     colors: <ColorsSection ui={ui} look={look} edit={edit} windowsAccent={probe?.support?.accent ?? null} />,
-    surface: <SurfaceSection look={look} edit={edit} compensated={p.compensated} alpha={p.alpha} />,
+    surface: <SurfaceSection look={look} edit={edit} {...containerFloor(ui, look)} />,
     containers: <ContainersSection {...p} look={look} edit={edit} containerId={containerId} />,
     icons: <IconsSection look={look} edit={edit} />,
     dock: <DockSection {...p} look={look} edit={edit} />,
@@ -273,7 +285,7 @@ export function AppearancePanel(p: AppearanceProps) {
       </div>
       <div className="nx-look-bar" role="toolbar" aria-label="Cambios de apariencia">
         <span className="nx-note" role="status">{dirty ? "Cambios sin aplicar" : applied ? "Apariencia aplicada · sin cambios pendientes" : "Sin cambios pendientes"}</span>
-        <button type="button" className="nx-btn" onClick={reset} title="Carga los valores predeterminados en el borrador; tus perfiles se conservan">
+        <button type="button" className="nx-btn" onClick={reset} title="Carga los valores predeterminados en el borrador (pulsa Aplicar para guardarlos). Se conservan tus perfiles visuales, los ajustes de cada contenedor, la disposición de NexDock y los atajos.">
           Restablecer
         </button>
         <button type="button" className="nx-btn" disabled={!p.draft} onClick={() => p.setDraft(undefined)}>
@@ -285,6 +297,26 @@ export function AppearancePanel(p: AppearanceProps) {
       </div>
     </div>
   );
+}
+
+/**
+ * Window material that goes with a style. Solid is opaque and Fluent asks for Windows acrylic («Automático»). The
+ * glass styles keep an explicit glass choice (Cristal, Reforzado, Acrílico) but never inherit the Solid or
+ * «Automático» that Solid or Fluent left behind: Minimal after Fluent was opaque on a PC without transparency effects.
+ */
+export function presetMaterial(id: PresetId, current: Ui["material"]): Ui["material"] {
+  if (id === "solid") return "solid";
+  if (id === "fluent") return current === "glass" || current === "solid" ? "system" : current;
+  return current === "solid" || current === "system" ? "glass" : current;
+}
+
+/**
+ * Compensation as the containers see it. The organizer itself is a dense reading surface with a stricter floor
+ * (engine/look.ts Env.dense), so its own tokens would overstate the adjustment.
+ */
+function containerFloor(ui: Ui, look: Look) {
+  const { tokens } = previewTokens(ui, look, { kind: "global" });
+  return { compensated: tokens.compensated, alpha: tokens.alpha };
 }
 
 /** The profile whose body equals the look, if any (so «Liquid Glass» stays marked until something changes). */
@@ -318,7 +350,7 @@ function PresetCards({ value, onPick, ui, labelId }: { value: PresetId; onPick: 
 
 function StylesSection({ ui, look, edit, info, fallback }: AppearanceProps & { ui: Ui; look: Look; edit: Edit; info?: NativeReport }) {
   const pickPreset = (id: PresetId) => {
-    const material: Ui["material"] = id === "solid" ? "solid" : id === "fluent" ? (ui.material === "glass" ? "system" : ui.material) : ui.material === "solid" ? "glass" : ui.material;
+    const material = presetMaterial(id, ui.material);
     edit({ preset: id, opacity: null, reflections: null, shadow: null, radius: null }, { material });
   };
   return (
@@ -402,7 +434,7 @@ function SurfaceSection({ look, edit, compensated, alpha }: { look: Look; edit: 
     <>
       <Slider label="Opacidad" value={look.opacity} fallback={Math.round(spec.opacity * 100)} min={LIMITS.opacity[0]} max={LIMITS.opacity[1]} unit=" %"
         onChange={(opacity) => edit({ opacity })} onReset={() => edit({ opacity: null })}
-        note={solid ? "El estilo Solid siempre es opaco." : compensated ? `Ajustada a ${Math.round(alpha * 100)} % en las ventanas para mantener el texto legible; tu valor se conserva.` : undefined} />
+        note={solid ? "El estilo Solid siempre es opaco." : compensated ? `Ajustada a ${Math.round(alpha * 100)} % en los contenedores para mantener el texto legible; tu valor se conserva. El organizador usa un mínimo mayor porque tiene más texto.` : undefined} />
       <Slider label="Intensidad del vidrio" value={look.intensity} fallback={60} min={0} max={100} unit="" onChange={(intensity) => edit({ intensity })}
         onReset={look.intensity !== 60 ? () => edit({ intensity: 60 }) : undefined} note="Controla a la vez reflejo, borde luminoso y profundidad." />
       <Slider label="Reflejos" value={look.reflections} fallback={spec.reflections} min={0} max={100} unit=" %" onChange={(reflections) => edit({ reflections })} onReset={() => edit({ reflections: null })} />
@@ -528,8 +560,9 @@ function DockSection({ data, look, edit, act, sh }: AppearanceProps & { look: Lo
       </div>
       <Segmented label="Indicador de abierto" id="nx-h-d-ind" value={d.indicators ?? "dot"} onChange={(indicators) => set({ indicators })}
         options={[{ value: "dot", name: "Punto" }, { value: "bar", name: "Barra" }, { value: "none", name: "Ninguno" }]} />
-      <div className="nx-group">
-        <h3 id="nx-h-dock-layout">Disposición <small className="nx-note">· se aplica al momento</small></h3>
+      <div className="nx-group nx-immediate" aria-describedby="nx-dock-now">
+        <p className="nx-now" id="nx-dock-now"><Zap aria-hidden="true" /> Se aplica al momento · no depende de Aplicar ni Cancelar</p>
+        <h3 id="nx-h-dock-layout">Disposición</h3>
         <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-dock-layout">
           <button type="button" role="radio" aria-checked={!data.vertical && dockSize !== 36} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); if (dockSize === 36) await act("dockSize", { index: 44 }); })}>
             Horizontal<small>Centrado abajo</small>
@@ -547,7 +580,7 @@ function DockSection({ data, look, edit, act, sh }: AppearanceProps & { look: Lo
             <button key={s.size} type="button" role="radio" aria-checked={dockSize === s.size} onClick={() => sh.run(() => act("dockSize", { index: s.size }))}>{s.name}</button>
           ))}
         </div>
-        <Slider label="Separación de NexDock" value={spacing} fallback={8} min={4} max={20} unit=" px" onChange={(v) => sh.run(() => act("dockSpacing", { index: v }))} />
+        <Slider label="Separación de NexDock" value={spacing} fallback={8} min={4} max={20} unit=" px" commit onChange={(v) => sh.run(() => act("dockSpacing", { index: v }))} />
       </div>
     </>
   );
@@ -559,7 +592,8 @@ function MotionSection({ ui, look, edit, recording, setRecording }: { ui: Ui; lo
       <Segmented label="Animaciones" id="nx-h-motion" value={look.motion} onChange={(motion) => edit({ motion }, { motion: motion === "reduced" ? "reduced" : "system" })}
         options={[{ value: "reduced", name: "Reducidas" }, { value: "normal", name: "Normales" }, { value: "enhanced", name: "Mejoradas" }]} />
       <p className="nx-note">«Efectos de animación» desactivado en Windows siempre tiene prioridad. Solo se animan opacidad y posición; nunca el desenfoque.</p>
-      <div className="nx-group">
+      <div className="nx-group nx-immediate" aria-describedby="nx-keys-now">
+        <p className="nx-now" id="nx-keys-now"><Zap aria-hidden="true" /> Se aplica al momento · no depende de Aplicar ni Cancelar</p>
         <h3>Atajos de búsqueda</h3>
         {([["searchShortcut", "Buscar en el contenedor"], ["globalSearchShortcut", "Buscar en NexSpace"]] as const).map(([field, text]) => (
           <div className="nx-line" key={field}>
@@ -568,7 +602,7 @@ function MotionSection({ ui, look, edit, recording, setRecording }: { ui: Ui; lo
             <button type="button" className="nx-btn" onClick={() => setRecording(recording === field ? null : field)}>{recording === field ? "Cancelar" : "Cambiar"}</button>
           </div>
         ))}
-        <p className="nx-note" style={{ margin: 0 }}>Evita Ctrl+Alt (AltGr) y las combinaciones de Windows. Requiere Ctrl, Mayús o Alt, o una tecla de función. Se guardan al momento.</p>
+        <p className="nx-note" style={{ margin: 0 }}>Evita Ctrl+Alt (AltGr) y las combinaciones de Windows. Requiere Ctrl, Mayús o Alt, o una tecla de función.</p>
       </div>
       <p className="nx-note">Contraste alto de Windows: NexSpace usa los colores del sistema y desactiva reflejos y transparencias.</p>
     </>
@@ -581,7 +615,7 @@ function ProfilesSection({ ui, look, edit, sh }: AppearanceProps & { ui: Ui; loo
   const chosen = all.find((p) => p.id === selected) ?? all[0];
   const newId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const applyBody = (body: ProfileBody, id: string) => {
-    const material: Ui["material"] = body.preset === "solid" ? "solid" : body.preset === "fluent" ? "system" : ui.material === "solid" ? "glass" : ui.material;
+    const material = presetMaterial(body.preset, ui.material);
     edit({ ...body, profile: id }, { material, tileSize: body.density, motion: body.motion === "reduced" ? "reduced" : "system" });
   };
   const save = (profiles: typeof look.profiles, extra: Partial<Look> = {}) => edit({ profiles, ...extra });

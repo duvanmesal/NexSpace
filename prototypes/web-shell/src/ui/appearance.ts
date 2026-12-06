@@ -141,7 +141,7 @@ export function applyAppearance(ui: Ui | undefined = DEFAULT_UI, root: HTMLEleme
   root.dataset.motion = effective.motion === "reduced" ? "reduced" : "system";
   paintTiles(root, effective);
   const dark = effective.theme === "system" ? systemDark() : effective.theme === "dark";
-  const tokens = forcedColors ? undefined : lookTokens(effective, { dark, material: resolved.material, reduceMotion: media("(prefers-reduced-motion: reduce)") }, globalAccent(value));
+  const tokens = forcedColors ? undefined : lookTokens(effective, { dark, material: resolved.material, reduceMotion: media("(prefers-reduced-motion: reduce)"), dense: scope.kind === "global" }, globalAccent(value));
   paint(root, tokens);
   if (forcedColors) {
     const colours = accentColours(value.accent);
