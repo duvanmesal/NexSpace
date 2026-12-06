@@ -32,3 +32,4 @@ Visual principal: `assets/references/concepts/03_C_sistema_hibrido_APROBADO.png`
 - No modificar las decisiones aprobadas sin solicitar aprobación.
 - Al cerrar Fase 1, actualizar propuesta, arquitectura, ADR aplicable y matriz de validación. Separar pruebas automatizadas, smoke tests y evidencia manual reportada/pendiente; dar pasos precisos para validación visual.
 - Al terminar Fase 4, resumir evidencia, artefactos, rendimiento, riesgos y checklist de aceptación humana. No habilitar inicio Windows durante pruebas ni instalar certificados/paquetes sin autorización adicional.
+- Al cerrar cada fase importante (no tras cambios pequeños), generar y verificar el informe PDF de resumen según `docs/reports/README.md`, después de las pruebas y las evidencias, e indicar su ruta completa.
