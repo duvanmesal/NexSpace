@@ -10,7 +10,7 @@ import {
   type Manifest,
   type Ui,
 } from "./bridge";
-import { ACCENTS, applyAppearance } from "./ui/appearance";
+import { ACCENTS, nativeReason, useAppearance, type NativeReport } from "./ui/appearance";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { OPEN_TAB_KEY } from "./Dock";
 import { shortcutFromEvent } from "./engine/text";
@@ -26,10 +26,11 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 const MATERIALS: Array<{ id: Ui["material"]; name: string; text: string }> = [
+  { id: "native", name: "Acrílico de Windows", text: "Desenfoque real del escritorio, si Windows lo permite" },
   { id: "glass", name: "Cristal", text: "Translúcido, el predeterminado" },
   { id: "reinforced", name: "Reforzado", text: "Más opaco, para fotos con detalle" },
   { id: "solid", name: "Sólido", text: "Sin transparencia, el más ligero" },
-  { id: "system", name: "Seguir a Windows", text: "Sólido si desactivas los efectos de transparencia" },
+  { id: "system", name: "Automático", text: "Acrílico si está disponible; sólido si Windows reduce la transparencia" },
 ];
 const DENSITIES: Array<{ id: Ui["tileSize"]; name: string; text: string }> = [
   { id: "compact", name: "Compacto", text: "Más elementos por página" },
@@ -37,7 +38,7 @@ const DENSITIES: Array<{ id: Ui["tileSize"]; name: string; text: string }> = [
   { id: "large", name: "Grande", text: "Iconos amplios" },
 ];
 const DOCK_SIZES = [
-  { size: 36, name: "Pequeño" },
+  { size: 36, name: "Compacto" },
   { size: 44, name: "Mediano" },
   { size: 56, name: "Grande" },
 ];
@@ -68,7 +69,7 @@ export function Organizer() {
   }, [sh.tick, sh.retry]);
 
   const ui = data?.ui ?? DEFAULT_UI;
-  useEffect(() => applyAppearance(data?.ui), [JSON.stringify(data?.ui)]);
+  const look = useAppearance(data?.ui);
 
   // The dock asks for a tab through shared storage; honour it on load and while open.
   useEffect(() => {
@@ -112,7 +113,9 @@ export function Organizer() {
   return (
     <main className="nx-card glass nx-organizer organizer">
       <header className="nx-head">
-        <Settings2 className="nx-mark" aria-hidden="true" />
+        <span className="nx-mark-box" aria-hidden="true">
+          <Settings2 className="nx-mark" aria-hidden="true" />
+        </span>
         <h1 className="nx-title">Espacio de trabajo</h1>
         <Button name="Cerrar" className="nx-tool" action={() => sh.run(() => native("dismiss"))}>
           <X />
@@ -153,7 +156,7 @@ export function Organizer() {
           <CategoriesTab data={data} act={act} sh={sh} rename={rename} remove={remove} link={link} setLink={setLink} />
         )}
         {data && tab === "profiles" && <ProfilesTab data={data} act={act} sh={sh} rename={rename} />}
-        {data && tab === "look" && <LookTab data={data} ui={ui} setUi={setUi} act={act} sh={sh} />}
+        {data && tab === "look" && <LookTab data={data} ui={ui} setUi={setUi} act={act} sh={sh} report={look?.report} fallback={look?.resolved.fallback ?? null} />}
       </section>
       <footer className="nx-foot">
         <button type="button" className="nx-btn" onClick={() => sh.run(() => native("recover"))}>
@@ -493,9 +496,15 @@ function ProfilesTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh: 
 }
 
 /* ───────── Apariencia ───────── */
-function LookTab({ data, ui, setUi, act, sh }: { data: Manifest; ui: Ui; setUi: (p: Partial<Ui>) => void; act: Act; sh: Shell }) {
+function LookTab({ data, ui, setUi, act, sh, report, fallback }: { data: Manifest; ui: Ui; setUi: (p: Partial<Ui>) => void; act: Act; sh: Shell; report?: NativeReport; fallback: string | null }) {
   const [recording, setRecording] = useState<"searchShortcut" | "globalSearchShortcut" | null>(null);
   const dockSize = data.dock?.size ?? 44;
+  // Without a native request this window has no report yet: ask the host only for the availability.
+  const [probe, setProbe] = useState<NativeReport>();
+  useEffect(() => {
+    if (!report) invoke<NativeReport>("material", { native: false }).then(setProbe, () => setProbe(undefined));
+  }, [report]);
+  const info = report ?? probe;
 
   useEffect(() => {
     if (!recording) return;
@@ -516,7 +525,7 @@ function LookTab({ data, ui, setUi, act, sh }: { data: Manifest; ui: Ui; setUi: 
     <>
       <div className="nx-group">
         <h3 id="nx-h-material">Material</h3>
-        <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-material" style={{ gridTemplateColumns: "1fr 1fr" }}>
+        <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-material" aria-describedby="nx-material-status" style={{ gridTemplateColumns: "1fr 1fr" }}>
           {MATERIALS.map((m) => (
             <button key={m.id} type="button" role="radio" aria-checked={ui.material === m.id} onClick={() => setUi({ material: m.id })}>
               {m.name}
@@ -524,6 +533,13 @@ function LookTab({ data, ui, setUi, act, sh }: { data: Manifest; ui: Ui; setUi: 
             </button>
           ))}
         </div>
+        <p id="nx-material-status" className="nx-note" role="status" style={{ margin: 0 }}>
+          {info?.active
+            ? "Acrílico de Windows activo en esta ventana." + (info.forced ? " (Forzado solo para pruebas aisladas.)" : "")
+            : info?.support?.native === false || (ui.material === "native" && fallback)
+              ? "Acrílico de Windows · " + nativeReason(fallback ?? info?.support?.reason)
+              : "El acrílico de Windows se aplica solo cuando el sistema lo permite."}
+        </p>
       </div>
       <div className="nx-group">
         <h3 id="nx-h-accent">Color de acento</h3>
@@ -576,19 +592,25 @@ function LookTab({ data, ui, setUi, act, sh }: { data: Manifest; ui: Ui; setUi: 
         </div>
       </div>
       <div className="nx-group">
-        <h3 id="nx-h-dock">NexDock</h3>
+        <h3 id="nx-h-dock-layout">NexDock</h3>
+        <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-dock-layout">
+          <button type="button" role="radio" aria-checked={!data.vertical && dockSize !== 36} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); if (dockSize === 36) await act("dockSize", { index: 44 }); })}>
+            Horizontal<small>Centrado abajo</small>
+          </button>
+          <button type="button" role="radio" aria-checked={data.vertical} onClick={() => sh.run(() => act("vertical", { flag: true }))}>
+            Vertical<small>En el borde izquierdo</small>
+          </button>
+          <button type="button" role="radio" aria-checked={!data.vertical && dockSize === 36} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); await act("dockSize", { index: 36 }); })}>
+            Compacto<small>Horizontal y más bajo</small>
+          </button>
+        </div>
+        <h3 id="nx-h-dock">Tamaño de NexDock</h3>
         <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-dock">
           {DOCK_SIZES.map((d) => (
             <button key={d.size} type="button" role="radio" aria-checked={dockSize === d.size} onClick={() => sh.run(() => act("dockSize", { index: d.size }))}>
               {d.name}
             </button>
           ))}
-        </div>
-        <div className="nx-line">
-          <span className="grow">Orientación: {data.vertical ? "vertical" : "horizontal"}</span>
-          <button type="button" className="nx-btn" onClick={() => sh.run(() => act("vertical", { flag: !data.vertical }))}>
-            Usar {data.vertical ? "horizontal" : "vertical"}
-          </button>
         </div>
       </div>
       <div className="nx-group">

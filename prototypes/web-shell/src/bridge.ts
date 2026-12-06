@@ -11,7 +11,7 @@ export type Row = {
   category: string;
 };
 export type Ui = {
-  material: "glass" | "reinforced" | "solid" | "system";
+  material: "native" | "glass" | "reinforced" | "solid" | "system";
   motion: "system" | "reduced" | "full";
   accent: string;
   tileSize: "compact" | "comfortable" | "large";

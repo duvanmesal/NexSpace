@@ -1,0 +1,151 @@
+{
+  "summary": {
+    "label": "despues-fase3",
+    "runs": 3,
+    "cores": 12,
+    "date": "2026-12-06T01:00:46.836Z",
+    "startupMs": 4824,
+    "idleCpuPct": 0.133,
+    "idleCpuMaxPct": 1.405,
+    "privateMB4": 365.1,
+    "workingSetMB4": 735.9,
+    "privateMB5": 416.7,
+    "workingSetMB5": 780.3,
+    "openOrganizerMs": 220,
+    "pageChangeMaxGapMs": 4.5,
+    "pageChangeSlowFrames": 0,
+    "dragMaxGapMs": 4.3,
+    "dragSlowFrames": 0,
+    "materialAppliedMs": 56.9,
+    "materialMaxGapMs": 4.3
+  },
+  "runs": [
+    {
+      "run": 1,
+      "startupMs": 5183,
+      "idleCpuPct": [
+        0.012,
+        0.133,
+        0.156
+      ],
+      "windows4": {
+        "privateMB": 310.2,
+        "workingSetMB": 706,
+        "processes": 12,
+        "byProcess": {
+          "conhost:main": 1.1,
+          "msedgewebview2:renderer": 110.7,
+          "msedgewebview2:main": 37.4,
+          "msedgewebview2:crashpad-handler": 3.4,
+          "msedgewebview2:gpu-process": 109.7,
+          "msedgewebview2:utility": 18.9,
+          "NexSpace.CorePilot:main": 19.6,
+          "nexspace-tauri-lab:main": 9.4
+        }
+      },
+      "openOrganizerMs": 220,
+      "windows5": {
+        "privateMB": 391.8,
+        "workingSetMB": 780.3,
+        "processes": 13
+      },
+      "pageChange": {
+        "maxGapMs": 4.5,
+        "slowFrames": 0
+      },
+      "drag": {
+        "maxGapMs": 4.5,
+        "slowFrames": 0
+      },
+      "materialSwitch": {
+        "appliedMs": 55,
+        "maxGapMs": 4.4
+      }
+    },
+    {
+      "run": 2,
+      "startupMs": 4410,
+      "idleCpuPct": [
+        0.024,
+        0.978,
+        1.405
+      ],
+      "windows4": {
+        "privateMB": 365.1,
+        "workingSetMB": 735.9,
+        "processes": 12,
+        "byProcess": {
+          "conhost:main": 1.2,
+          "msedgewebview2:renderer": 133.2,
+          "msedgewebview2:gpu-process": 133.4,
+          "msedgewebview2:utility": 18.9,
+          "msedgewebview2:main": 37.6,
+          "msedgewebview2:crashpad-handler": 3.4,
+          "NexSpace.CorePilot:main": 29.2,
+          "nexspace-tauri-lab:main": 8.1
+        }
+      },
+      "openOrganizerMs": 215,
+      "windows5": {
+        "privateMB": 416.7,
+        "workingSetMB": 727.1,
+        "processes": 11
+      },
+      "pageChange": {
+        "maxGapMs": 4.5,
+        "slowFrames": 0
+      },
+      "drag": {
+        "maxGapMs": 4.3,
+        "slowFrames": 0
+      },
+      "materialSwitch": {
+        "appliedMs": 105.9,
+        "maxGapMs": 4.3
+      }
+    },
+    {
+      "run": 3,
+      "startupMs": 4824,
+      "idleCpuPct": [
+        0.012,
+        0.217,
+        0.06
+      ],
+      "windows4": {
+        "privateMB": 442,
+        "workingSetMB": 861.4,
+        "processes": 14,
+        "byProcess": {
+          "conhost:main": 2.7,
+          "msedgewebview2:renderer": 132.5,
+          "msedgewebview2:utility": 19.3,
+          "msedgewebview2:gpu-process": 120.8,
+          "msedgewebview2:crashpad-handler": 3.4,
+          "msedgewebview2:main": 37.8,
+          "NexSpace.CorePilot:main": 30.5,
+          "nexspace-tauri-lab:main": 10.2,
+          "powershell:main": 84.9
+        }
+      },
+      "openOrganizerMs": 226,
+      "windows5": {
+        "privateMB": 524,
+        "workingSetMB": 934.7,
+        "processes": 15
+      },
+      "pageChange": {
+        "maxGapMs": 4.5,
+        "slowFrames": 0
+      },
+      "drag": {
+        "maxGapMs": 4.3,
+        "slowFrames": 0
+      },
+      "materialSwitch": {
+        "appliedMs": 56.9,
+        "maxGapMs": 4.3
+      }
+    }
+  ]
+}

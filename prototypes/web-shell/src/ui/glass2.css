@@ -1,0 +1,313 @@
+/*
+ * NexSpace · Liquid Glass 2.0 · capa de acabado.
+ * Se carga después de nexglass.css y solo refina: geometría sin margen, material nativo, cabecera, paginador,
+ * búsqueda, NexDock y movimiento. Todo sale de tokens; no hay animaciones permanentes ni desenfoques animados.
+ */
+
+/* ───────── Geometría: la tarjeta es la ventana ───────── */
+.nx-app #root,
+.nx-app.role-dock #root {
+  padding: 0;
+}
+/* La ventana emergente de categoría conserva su margen: la cola apunta al NexDock fuera de la tarjeta. */
+.nx-app.role-category #root {
+  padding: 4px;
+}
+
+/* ───────── Superficie ───────── */
+.nx-card {
+  border: 1px solid var(--nx-edge);
+  border-radius: var(--nx-r-card);
+  background-color: var(--nx-wash);
+  background-image: var(--nx-sheen);
+  box-shadow: var(--nx-rim);
+  animation: nx-enter var(--nx-dur) var(--nx-ease) backwards; /* sin retener la capa al terminar */
+}
+.nx-app .glass {
+  background-color: var(--nx-wash);
+  background-image: var(--nx-sheen);
+}
+/* Transición de material solo mientras dura el cambio (clase puesta por applyAppearance). Una transición
+   permanente de background-color mantenía capas en el proceso GPU de WebView2: +20 MB privados con 4 ventanas,
+   medido con bench/Measure-Visual.mjs (ADR-019). */
+:root.nx-material-switch .nx-card {
+  transition: background-color var(--nx-dur-slow) var(--nx-ease), border-color var(--nx-dur-slow) var(--nx-ease);
+}
+/* Borde luminoso: más claro arriba (luz cenital), solo con el color del borde y la sombra interior. */
+.nx-card {
+  border-top-color: var(--nx-edge-top);
+}
+/* Apertura: solo opacidad. Escalar la ventana entera cambiaría su geometría y sus áreas de clic al abrirse. */
+@keyframes nx-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ───────── Cabecera ───────── */
+.nx-head {
+  position: relative;
+  height: 44px;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  border-bottom: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0));
+}
+.nx-head::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--nx-rule) 12%, var(--nx-rule) 88%, transparent);
+}
+.nx-mark-box {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border-radius: 9px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.nx-mark-box > svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-head > svg.nx-mark {
+  display: none;
+}
+.nx-title {
+  font-size: var(--nx-fs-lg);
+  font-weight: var(--nx-fw-strong);
+  letter-spacing: 0.005em;
+}
+.nx-head .nx-tool {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--nx-ink-2);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+}
+.nx-head .nx-tool svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-app .nx-head .nx-tool:hover:not(:disabled) {
+  color: var(--nx-ink);
+  background: var(--nx-hover);
+  box-shadow: inset 0 0 0 1px var(--nx-edge-strong);
+}
+.nx-app .nx-head .nx-tool[aria-expanded="true"] {
+  color: var(--nx-ink);
+  background: var(--nx-sel);
+  box-shadow: inset 0 0 0 1px var(--nx-sel-edge);
+}
+
+/* ───────── Búsqueda ───────── */
+.nx-head .nx-search {
+  height: 30px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.26);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  transform-origin: right center;
+  animation: nx-grow var(--nx-dur) var(--nx-ease);
+}
+.nx-count-chip {
+  flex: none;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--nx-r-pill);
+  font-size: var(--nx-fs-xs);
+  font-weight: var(--nx-fw-medium);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ink);
+  background: var(--accent);
+  animation: nx-fade var(--nx-dur) var(--nx-ease);
+}
+.nx-count-chip.none {
+  color: var(--nx-ink-2);
+  background: var(--nx-hover);
+}
+
+/* ───────── Elementos ───────── */
+.nx-app .nx-tile:hover:not(:disabled),
+.nx-app .nx-row:hover:not(:disabled) {
+  background: var(--nx-hover);
+  box-shadow: inset 0 0 0 1px var(--nx-rule), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.nx-app .nx-tile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.nx-tile .nx-art {
+  transition: transform var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-app .nx-tile:hover:not(:disabled) .nx-art {
+  transform: translateY(-1px);
+}
+
+/* ───────── Paginador ───────── */
+.nx-pager {
+  height: 36px;
+  gap: 6px;
+  border-top: 0;
+  position: relative;
+}
+.nx-pager::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--nx-rule) 12%, var(--nx-rule) 88%, transparent);
+}
+.nx-pager .nx-tool {
+  width: 26px;
+  height: 26px;
+  border-radius: var(--nx-r-pill);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+}
+.nx-pager .nx-tool svg {
+  width: 15px;
+  height: 15px;
+}
+.nx-pager .nx-tool:disabled {
+  opacity: 0.35;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+}
+.nx-dots {
+  gap: 0;
+}
+.nx-dot {
+  flex: none;
+  width: 24px; /* área de clic mínima (WCAG 2.5.8) */
+  height: 24px;
+}
+/* El punto activo se convierte en una píldora: solo cambia transform (sin saltos de distribución). */
+.nx-dot::before {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--nx-r-pill);
+  transition: transform var(--nx-dur) var(--nx-ease), background var(--nx-dur) var(--nx-ease), opacity var(--nx-dur) var(--nx-ease);
+}
+.nx-dot[aria-current="page"]::before {
+  transform: scaleX(2.4);
+}
+.nx-pagelabel {
+  min-width: 40px;
+  padding: 2px 8px;
+  border-radius: var(--nx-r-pill);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--nx-ink);
+  font-weight: var(--nx-fw-medium);
+}
+
+/* ───────── NexDock 2.0 ───────── */
+.nx-dock {
+  padding: 0 10px;
+  gap: 2px;
+  border-radius: var(--nx-r-dock);
+}
+.nx-dock.vertical {
+  padding: 10px 0;
+}
+.nx-dock-btn {
+  width: calc(var(--dock-item) + 6px);
+  height: calc(var(--dock-item) + 6px);
+  border-radius: calc(var(--dock-item) * 0.28 + 4px);
+  color: var(--nx-ink-2);
+  transition: transform var(--nx-dur-fast) var(--nx-ease), background var(--nx-dur-fast) var(--nx-ease), color var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-app .nx-dock-btn:hover:not(:disabled) {
+  color: var(--nx-ink);
+  background: var(--nx-hover);
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+  transform: translateY(-1px);
+}
+.nx-dock.vertical .nx-dock-btn:hover:not(:disabled) {
+  transform: translateX(1px);
+}
+/* Abierto: un punto discreto. Activo: placa de acento y barra. */
+.nx-dock-btn.is-open::after {
+  bottom: 2px;
+  width: 4px;
+  height: 4px;
+  background: var(--nx-ink-2);
+}
+.nx-app .nx-dock-btn.selected {
+  color: var(--nx-ink);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: inset 0 0 0 1px var(--nx-sel-edge), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.nx-app .nx-dock-btn.selected::after {
+  bottom: 2px;
+  width: 16px;
+  height: 3px;
+  border-radius: var(--nx-r-pill);
+  background: var(--accent);
+}
+.nx-dock.vertical .nx-dock-btn.selected::after,
+.nx-dock.vertical .nx-dock-btn.is-open::after {
+  bottom: auto;
+  right: 1px;
+}
+.nx-dock.vertical .nx-dock-btn.selected::after {
+  width: 3px;
+  height: 16px;
+}
+.nx-dock-sep {
+  height: calc(var(--dock-item) * 0.6);
+  margin: 0 6px;
+  background: linear-gradient(180deg, transparent, var(--nx-rule), transparent);
+}
+.nx-dock.vertical .nx-dock-sep {
+  width: calc(var(--dock-item) * 0.6);
+  height: 1px;
+  margin: 6px 0;
+  background: linear-gradient(90deg, transparent, var(--nx-rule), transparent);
+}
+
+/* ───────── Organizador ───────── */
+.nx-organizer .nx-head {
+  height: 48px;
+}
+
+/* ───────── Movimiento reducido ───────── */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .nx-card,
+  :root:not([data-motion="full"]) .nx-items {
+    animation-duration: 0s;
+  }
+}
+:root[data-motion="reduced"] .nx-card,
+:root[data-motion="reduced"] .nx-items {
+  animation-duration: 0s;
+}
+
+/* ───────── Contraste alto ───────── */
+@media (forced-colors: active) {
+  .nx-head::after,
+  .nx-pager::before {
+    display: none;
+  }
+  .nx-head .nx-tool,
+  .nx-pager .nx-tool,
+  .nx-mark-box {
+    box-shadow: inset 0 0 0 1px CanvasText;
+  }
+  .nx-count-chip {
+    color: HighlightText;
+    background: Highlight;
+  }
+}

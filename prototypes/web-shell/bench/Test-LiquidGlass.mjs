@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { connect, delay, until } from "./devtools.mjs";
 import { regressions } from "./liquid-glass-regressions.mjs";
+import { glass2 } from "./liquid-glass-2-regressions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const shotsDir = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
@@ -231,7 +232,8 @@ async function run(edge) {
     const unnamed = await read(`[...document.querySelectorAll("button, [role=button], input, select")].filter(e => !(e.getAttribute("aria-label") || e.textContent.trim() || e.title || e.labels?.length)).length`);
     check("todos los controles del contenedor tienen nombre accesible", unnamed === 0, `${unnamed} sin nombre`);
     const small = await read(`[...document.querySelectorAll(".nx-head button, .nx-pager button")].filter(b => { const r = b.getBoundingClientRect(); return r.width < 24 || r.height < 24; }).length`);
-    check("los botones de cabecera y paginador miden al menos 24 × 24 px", small === 0, `${small} pequeños`);
+    const smallList = await read(`[...document.querySelectorAll(".nx-head button, .nx-pager button")].map(b => { const r = b.getBoundingClientRect(); return (b.getAttribute("aria-label") || b.className) + ":" + Math.round(r.width) + "x" + Math.round(r.height); }).join(" ")`);
+    check("los botones de cabecera y paginador miden al menos 24 × 24 px", small === 0, `${small} pequeños · ${smallList}`);
     await read(`document.querySelector("[data-tile]").focus()`);
     await key("ArrowRight", "ArrowRight", 39);
     check("el foco avanza al siguiente elemento con ArrowRight", (await read(`document.activeElement === document.querySelectorAll("[data-tile]")[1]`)));
@@ -317,10 +319,12 @@ async function run(edge) {
     check("«Igualar tamaños» invoca la distribución común", (await calls()).some((c) => c === "layout:standard"));
     await click('[role="tab"][id="tab-look"]');
     await shot("19-apariencia", "dark");
+    await read(`document.querySelector('[role="radio"][aria-label="Cobre"]').scrollIntoView({ block: "center" })`);
     await click('[role="radio"][aria-label="Cobre"]');
     await delay(250);
     check("elegir un acento lo guarda como preferencia", (await read(`window.__lg.ui().accent`)) === "#e0a07e");
-    await click('.nx-choice [role="radio"]:nth-child(2)');
+    await read(`document.querySelector('[aria-labelledby="nx-h-material"] [role="radio"]:nth-child(4)').scrollIntoView({ block: "center" })`);
+    await click('[aria-labelledby="nx-h-material"] [role="radio"]:nth-child(4)');
     await delay(250);
     check("elegir un material lo guarda como preferencia", (await read(`window.__lg.ui().material`)) !== "glass");
     const tabsNamed = await read(`[...document.querySelectorAll('[role="tab"]')].every(t => t.getAttribute("aria-selected") !== null && t.title)`);
@@ -329,6 +333,8 @@ async function run(edge) {
     check("todos los controles del organizador tienen nombre accesible", unnamedOrganizer === 0, `${unnamedOrganizer}`);
     // ───────── Regresiones de la iteración P0/P1 ─────────
     await regressions({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    // ───────── Liquid Glass 2.0 (Fase 3) ─────────
+    await glass2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
   } finally {
     if (page) { await page.send("Browser.close").catch(() => undefined); page.close(); } else browser.kill();
     await exited;

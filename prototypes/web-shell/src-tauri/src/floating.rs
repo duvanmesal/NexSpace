@@ -423,6 +423,17 @@ fn authorized(label: &str, r: &Action) -> bool {
             "renameGroup" | "deleteGroup" | "collapse" | "lock" | "listView" | "show"
         )
 }
+/// Applies or removes the native (DWM acrylic) material on the calling window and reports what DWM accepted.
+/// Read-only detection decides; the system "Transparency effects" setting is never changed.
+/// `NEXSPACE_FORCE_NATIVE_MATERIAL=1` is only for isolated pipeline tests: it ignores a disabled transparency
+/// setting (DWM then paints its opaque fallback) and is never set by the product.
+#[tauri::command]
+fn material(window: WebviewWindow, native: bool) -> Result<Value, String> {
+    let hwnd = window.hwnd().map_err(err)?.0 as *mut std::ffi::c_void;
+    let force = std::env::var("NEXSPACE_FORCE_NATIVE_MATERIAL").as_deref() == Ok("1");
+    Ok(crate::material::apply(hwnd, native, crate::material::support(), force))
+}
+
 #[tauri::command]
 async fn library(window: WebviewWindow, request: Action) -> Result<Value, String> {
     if !authorized(window.label(), &request) {
@@ -1069,7 +1080,7 @@ async fn watch_displays(app: AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, layout])
+        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, layout, material])
         .on_window_event(|win, event| {
             if matches!(event, WindowEvent::Destroyed) {
                 if let Ok(mut work) = win.state::<Runtime>().gestures.lock() {

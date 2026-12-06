@@ -296,7 +296,7 @@ public sealed class UiPreferencesTests
 public sealed class UiPreferencesMaterialTests
 {
     [Theory]
-    [InlineData("glass")] [InlineData("reinforced")] [InlineData("solid")] [InlineData("system")]
+    [InlineData("native")] [InlineData("glass")] [InlineData("reinforced")] [InlineData("solid")] [InlineData("system")]
     public void Every_documented_material_is_accepted(string material) =>
         Assert.Equal(material, UiPreferences.Validate(UiPreferences.Default with { Material = material }).Material);
 }

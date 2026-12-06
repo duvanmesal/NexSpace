@@ -34,8 +34,10 @@
   --nx-r-md: 12px;
   --nx-r-lg: 18px;
   --nx-r-pill: 999px;
+  --nx-r-card: 16px; /* tarjeta de cristal; con material nativo manda el radio de DWM (8 px) */
+  --nx-r-dock: 18px;
   --nx-control: 32px; /* alto táctil mínimo de un botón de cabecera */
-  --nx-margin: 6px; /* margen transparente que aloja la sombra de la tarjeta */
+  --nx-margin: 0px; /* la tarjeta ocupa la ventana: ningún anillo transparente recibe clics */
 
   /* Tinta y bordes */
   --nx-ink: #f4f7fb;
@@ -49,6 +51,11 @@
   --nx-hover: rgba(255, 255, 255, 0.09);
   --nx-press: rgba(255, 255, 255, 0.16);
   --nx-danger: #ff9b9b;
+  /* Controles siempre reconocibles sin hover (cabecera y paginador) */
+  --nx-control-bg: rgba(255, 255, 255, 0.06);
+  --nx-control-edge: rgba(255, 255, 255, 0.11);
+  /* Borde luminoso: luz cenital que se apaga hacia abajo */
+  --nx-edge-top: rgba(255, 255, 255, 0.24);
 
   /* Acento (lo sobrescribe appearance.ts desde las preferencias) */
   --accent: #7fd1c2;
@@ -61,9 +68,10 @@
   --nx-wash-2: rgba(34, 40, 48, 0.9);
   /* Superficies que flotan sobre contenido propio (menús, hojas, avisos): casi opacas para leerse siempre. */
   --nx-float: rgba(27, 32, 40, 0.97);
-  --nx-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0) 44%),
-    linear-gradient(0deg, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0) 38%);
-  --nx-rim: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --nx-sheen: radial-gradient(120% 70% at 0% 0%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 30%),
+    linear-gradient(0deg, rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0) 36%);
+  --nx-rim: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
   --nx-blur: 18px;
 
   /* Elevación */
@@ -97,7 +105,7 @@
   --nx-float: rgba(24, 28, 35, 0.99);
 }
 
-/* Sólido: sin transparencia ni desenfoque; la opción más ligera. */
+/* Sólido: sin transparencia ni desenfoque; la opción más ligera, con transiciones más cortas. */
 :root[data-material="solid"] {
   --nx-wash: #1b2027;
   --nx-wash-2: #252b34;
@@ -105,9 +113,25 @@
   --nx-sheen: none;
   --nx-blur: 0px;
   --nx-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --nx-edge-top: rgba(255, 255, 255, 0.16);
+  --nx-dur: 120ms;
+  --nx-dur-slow: 120ms;
 }
 
-/* "Seguir a Windows" se resuelve en appearance.ts leyendo prefers-reduced-transparency y fijando data-material. */
+/*
+ * Nativo: el acrílico de Windows (DWM) desenfoca el escritorio detrás de la ventana; NexSpace solo añade un
+ * velo oscuro ligero. Solo se activa cuando el host confirma que DWM lo aplicó (ver material.rs). La geometría
+ * la recorta DWM con esquinas de 8 px, así que la tarjeta usa el mismo radio.
+ */
+:root[data-material="native"] {
+  --nx-wash: rgba(16, 20, 26, 0.45);
+  --nx-wash-2: rgba(30, 35, 43, 0.6);
+  --nx-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 30%);
+  --nx-r-card: 8px;
+  --nx-r-dock: 8px;
+}
+
+/* "Automático" se resuelve en appearance.ts: nativo si Windows lo permite, cristal si no, sólido con transparencia reducida. */
 
 /* Movimiento reducido: del sistema o elegido en preferencias. */
 @media (prefers-reduced-motion: reduce) {

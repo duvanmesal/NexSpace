@@ -1,0 +1,120 @@
+{
+  "summary": {
+    "label": "despues-fase3",
+    "runs": 3,
+    "cores": 12,
+    "date": "2026-12-06T00:33:38.064Z",
+    "startupMs": 4290,
+    "idleCpuPct": 0.036,
+    "idleCpuMaxPct": 0.133,
+    "privateMB4": 326.9,
+    "workingSetMB4": 694.3,
+    "privateMB5": 407,
+    "workingSetMB5": 768.3,
+    "openOrganizerMs": 220,
+    "pageChangeMaxGapMs": 8.3,
+    "pageChangeSlowFrames": 0,
+    "dragMaxGapMs": 4.4,
+    "dragSlowFrames": 0,
+    "materialAppliedMs": 57.5,
+    "materialMaxGapMs": 4.6
+  },
+  "runs": [
+    {
+      "run": 1,
+      "startupMs": 4438,
+      "idleCpuPct": [
+        0.024,
+        0.097,
+        0.036
+      ],
+      "windows4": {
+        "privateMB": 325.5,
+        "workingSetMB": 692.9,
+        "processes": 12
+      },
+      "openOrganizerMs": 219,
+      "windows5": {
+        "privateMB": 403.6,
+        "workingSetMB": 766.9,
+        "processes": 13
+      },
+      "pageChange": {
+        "maxGapMs": 8.3,
+        "slowFrames": 0
+      },
+      "drag": {
+        "maxGapMs": 4.4,
+        "slowFrames": 0
+      },
+      "materialSwitch": {
+        "appliedMs": 57.5,
+        "maxGapMs": 4.5
+      }
+    },
+    {
+      "run": 2,
+      "startupMs": 4268,
+      "idleCpuPct": [
+        0.048,
+        0.133,
+        0.012
+      ],
+      "windows4": {
+        "privateMB": 330.2,
+        "workingSetMB": 694.3,
+        "processes": 12
+      },
+      "openOrganizerMs": 220,
+      "windows5": {
+        "privateMB": 408.3,
+        "workingSetMB": 768.3,
+        "processes": 13
+      },
+      "pageChange": {
+        "maxGapMs": 9.5,
+        "slowFrames": 0
+      },
+      "drag": {
+        "maxGapMs": 4.4,
+        "slowFrames": 0
+      },
+      "materialSwitch": {
+        "appliedMs": 56.1,
+        "maxGapMs": 4.6
+      }
+    },
+    {
+      "run": 3,
+      "startupMs": 4290,
+      "idleCpuPct": [
+        0.012,
+        0.084,
+        0.024
+      ],
+      "windows4": {
+        "privateMB": 326.9,
+        "workingSetMB": 698.9,
+        "processes": 12
+      },
+      "openOrganizerMs": 228,
+      "windows5": {
+        "privateMB": 407,
+        "workingSetMB": 775.1,
+        "processes": 13
+      },
+      "pageChange": {
+        "maxGapMs": 4.4,
+        "slowFrames": 0
+      },
+      "drag": {
+        "maxGapMs": 4.4,
+        "slowFrames": 0
+      },
+      "materialSwitch": {
+        "appliedMs": 59,
+        "maxGapMs": 10.1
+      }
+    }
+  ]
+}

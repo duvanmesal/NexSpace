@@ -60,6 +60,14 @@ Object.assign(window, {
   __TAURI_INTERNALS__: {
     async invoke(command: string, fields: any) {
       if (command === "surface") { calls.push("surface:" + fields.op); return; }
+      if (command === "material") {
+        // Doble del material nativo: ?native=on simula Windows con transparencia; por defecto, desactivada.
+        // ?native=forced reproduce NEXSPACE_FORCE_NATIVE_MATERIAL=1: activo aunque el sistema no lo permita.
+        const on = params.get("native") === "on";
+        const forced = params.get("native") === "forced";
+        calls.push("material:" + fields.native);
+        return { requested: fields.native, active: !!fields.native && (on || forced), forced: !!fields.native && forced, support: { native: on, reason: on ? null : "transparency-off" } };
+      }
       if (command === "layout") { calls.push("layout:" + fields.op); return; }
       if (command === "frame") { calls.push("frame:" + fields.phase); return; }
       if (command === "pick") { calls.push("pick"); return; }
@@ -71,7 +79,7 @@ Object.assign(window, {
           return { profile: PROFILE, profiles: [{ id: PROFILE, name: "Principal", shown: true }, { id: "p2", name: "Trabajo", shown: false }],
             groups: [{ id: G1, name: "Archivos", shown: true }, { id: G2, name: "Juegos", shown: true }, { id: G3, name: "Aplicaciones", shown: false }],
             categories: [{ id: "c1", name: "Archivos", glyph: "", containerId: G1 }, { id: "c2", name: "Juegos", glyph: "", containerId: G2 }, { id: "c3", name: "Aplicaciones", glyph: "", containerId: G3 }],
-            vertical: false, selected: params.get("selected"), hotkey: true, ui, dock: { size } };
+            vertical: params.get("vertical") === "1", selected: params.get("selected"), hotkey: true, ui, dock: { size } };
         case "page": {
           const offset = Math.min(Math.max(r.offset ?? 0, 0), list0.length), limit = r.limit ?? 24;
           calls.push(`page:${offset}:${limit}`);

@@ -48,7 +48,7 @@ import {
   type SearchResult,
 } from "./bridge";
 import { DEFAULT_UI } from "./bridge";
-import { applyAppearance } from "./ui/appearance";
+import { useAppearance } from "./ui/appearance";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { useReorder } from "./ui/useReorder";
 import {
@@ -126,7 +126,7 @@ export function Panel() {
   const collapsed = !popup && !!page?.collapsed;
   const searching = searchOpen && query.trim().length > 0;
 
-  useEffect(() => applyAppearance(page?.ui), [JSON.stringify(page?.ui)]);
+  const look = useAppearance(page?.ui);
 
   // Measure the area the items may use. Capacity comes from this, never from a constant.
   useLayoutEffect(() => {
@@ -660,7 +660,9 @@ export function Panel() {
   return (
     <main className={"nx-card glass " + (popup ? "nx-popup" + (page?.vertical ? " side" : "") : "nx-panel") + (collapsed ? " collapsed" : "")}>
       <header className="nx-head" {...gesture(false)}>
-        <Mark name={page?.name || ""} />
+        <span className="nx-mark-box" aria-hidden="true">
+          <Mark name={page?.name || ""} />
+        </span>
         {searchOpen ? (
           <div className="nx-search" role="search">
             <Search aria-hidden="true" />
@@ -672,6 +674,11 @@ export function Panel() {
               maxLength={128}
               onChange={(e) => setQuery(e.target.value)}
             />
+            {query.trim() && results && (
+              <span className={"nx-count-chip" + (results.total === 0 ? " none" : "")} aria-hidden="true" title={`${results.total} resultados`}>
+                {results.total}
+              </span>
+            )}
             <button type="button" className="nx-tool" aria-label="Borrar búsqueda" title="Borrar búsqueda (Esc)" onClick={() => clearSearch(true)}>
               <X />
             </button>

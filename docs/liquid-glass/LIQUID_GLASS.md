@@ -2,6 +2,10 @@
 
 Rama `experiment/tauri-nexcore`. Decisión: [ADR-017](../decisions/ADR-017-liquid-glass-paginacion-busqueda.md).
 
+> Evolución: [P0/P1](iteracion-p0-p1/README.md) ([ADR-018](../decisions/ADR-018-liquid-glass-arrastre-menus-p0-p1.md)) y
+> [Liquid Glass 2.0](fase3-liquid-glass-2/README.md) ([ADR-019](../decisions/ADR-019-liquid-glass-2-materiales-nativos.md)):
+> materiales nativo/cristal/reforzado/sólido/automático, `src/ui/glass2.css`, `src-tauri/src/material.rs`.
+
 ## 1. Diagnóstico de la interfaz anterior
 - Tamaños de contenedor distintos entre sí y sin acción para igualarlos.
 - Cuadrícula de capacidad fija (12) sin relación con el área real, el tamaño de icono ni el DPI.
@@ -14,7 +18,8 @@ Rama `experiment/tauri-nexcore`. Decisión: [ADR-017](../decisions/ADR-017-liqui
 |---|---|
 | `src/ui/tokens.css` | Tokens `--nx-*`: color, acento, radios, espaciado, tipografía, elevación, desenfoque, duraciones, materiales, movimiento reducido y colores forzados |
 | `src/ui/nexglass.css` | Componentes: tarjeta, cabecera, búsqueda, cuadrícula/lista, paginador, menús, hoja, avisos, dock, organizador |
-| `src/ui/appearance.ts` | Aplica material, acento y movimiento; resuelve «Seguir a Windows» |
+| `src/ui/appearance.ts` | Aplica material, acento y movimiento; resuelve «Automático» y el respaldo del acrílico nativo (`useAppearance`) |
+| `src/ui/glass2.css` | Capa de acabado Liquid Glass 2.0 (geometría sin margen, cabecera, paginador, búsqueda, NexDock, movimiento) |
 | `src/ui/primitives.tsx` | Botón, resaltado de coincidencias, estado vacío, avisos |
 | `src/ui/useReorder.tsx` | Arrastre por punteros con cambio de página al mantener sobre flechas/puntos |
 

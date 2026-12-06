@@ -10,7 +10,7 @@ public sealed partial record UiPreferences(string Material, string Motion, strin
 {
     public static UiPreferences Default => new("glass", "system", "system", "comfortable", "Ctrl+F", "Ctrl+Shift+F");
 
-    public static readonly IReadOnlySet<string> Materials = new HashSet<string> { "glass", "reinforced", "solid", "system" };
+    public static readonly IReadOnlySet<string> Materials = new HashSet<string> { "native", "glass", "reinforced", "solid", "system" };
     public static readonly IReadOnlySet<string> Motions = new HashSet<string> { "system", "reduced", "full" };
     public static readonly IReadOnlySet<string> TileSizes = new HashSet<string> { "compact", "comfortable", "large" };
 

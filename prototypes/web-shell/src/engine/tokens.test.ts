@@ -85,3 +85,34 @@ test("los puntos del paginador (glifo al 70 %) se distinguen del vidrio sobre cu
     }
   }
 });
+
+// ───────── Liquid Glass 2.0 ─────────
+// The native material is modelled conservatively: a dark acrylic layer (luminosity 0.80 of #2C2C2C, below the
+// 0.96 of the Fluent dark-acrylic recipe) over the worst backdrops, then NexSpace's own wash on top.
+// The real DWM output cannot be measured on a machine with "Transparency effects" off; see ADR-019.
+const ACRYLIC = { rgb: [44, 44, 44] as Rgb, alpha: 0.8 };
+test("native: text stays legible over the modelled system acrylic on every backdrop", () => {
+  const wash = token(':root[data-material="native"]', "--nx-wash");
+  assert.ok(wash.alpha < token(":root", "--nx-wash").alpha, "native must be lighter than the standard glass");
+  for (const backdrop of [...backdrops, [255, 255, 255] as Rgb]) {
+    const surface = over(wash, over(ACRYLIC, backdrop));
+    assert.ok(contrast([244, 247, 251], surface) >= 7, `ink on ${backdrop}`);
+    assert.ok(contrast(ink(0.78, surface), surface) >= 4.5, `ink-2 on ${backdrop}`);
+    assert.ok(contrast(ink(0.64, surface), surface) >= 4.5, `ink-3 on ${backdrop}`);
+  }
+});
+
+test("native uses the DWM corner radius; the other materials keep the larger glass radius", () => {
+  assert.match(css, /data-material="native"\][^}]*--nx-r-card:\s*8px/);
+  assert.match(css, /:root \{[^}]*--nx-r-card:\s*1\dpx/);
+});
+
+test("header and pager controls are recognisable without hover", () => {
+  const bg = token(":root", "--nx-control-bg");
+  const edge = token(":root", "--nx-control-edge");
+  assert.ok(bg.alpha >= 0.05 && edge.alpha >= 0.08, `${bg.alpha} / ${edge.alpha}`);
+});
+
+test("the solid material shortens transitions", () => {
+  assert.match(css, /data-material="solid"\][^}]*--nx-dur-slow:\s*1[0-4]\dms/);
+});

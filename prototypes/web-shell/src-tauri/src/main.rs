@@ -3,6 +3,7 @@
 mod core;
 mod beta;
 mod floating;
+mod material;
 mod pilot_session;
 mod placement;
 mod stress;

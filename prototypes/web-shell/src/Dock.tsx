@@ -1,7 +1,7 @@
 import React, { useEffect } from "react";
 import { Search, Settings2 } from "lucide-react";
 import { DEFAULT_UI, native, request, type Manifest } from "./bridge";
-import { applyAppearance } from "./ui/appearance";
+import { useAppearance } from "./ui/appearance";
 import { Button, useShell } from "./ui/primitives";
 import { matchesShortcut } from "./engine/text";
 import { useState } from "react";
@@ -37,7 +37,7 @@ export function Dock() {
   }, [sh.tick, sh.retry]);
 
   const ui = data?.ui ?? DEFAULT_UI;
-  useEffect(() => applyAppearance(data?.ui), [JSON.stringify(data?.ui)]);
+  const look = useAppearance(data?.ui);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (matchesShortcut(e, ui.globalSearchShortcut)) {
