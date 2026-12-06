@@ -5,6 +5,8 @@ Rama `experiment/tauri-nexcore`. Decisión: [ADR-017](../decisions/ADR-017-liqui
 > Evolución: [P0/P1](iteracion-p0-p1/README.md) ([ADR-018](../decisions/ADR-018-liquid-glass-arrastre-menus-p0-p1.md)) y
 > [Liquid Glass 2.0](fase3-liquid-glass-2/README.md) ([ADR-019](../decisions/ADR-019-liquid-glass-2-materiales-nativos.md)):
 > materiales nativo/cristal/reforzado/sólido/automático, `src/ui/glass2.css`, `src-tauri/src/material.rs`.
+> [Liquid Glass 3.1](fase-lg31/README.md) ([ADR-020](../decisions/ADR-020-liquid-glass-3-1-personalizacion.md)): cinco estilos,
+> panel Apariencia con borrador, herencia por contenedor, NexDock propio y perfiles visuales (`src/engine/look.ts`).
 
 ## 1. Diagnóstico de la interfaz anterior
 - Tamaños de contenedor distintos entre sí y sin acción para igualarlos.
