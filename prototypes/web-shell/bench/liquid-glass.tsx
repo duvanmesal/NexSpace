@@ -36,6 +36,7 @@ if (params.get("labels") === "1") {
 const history: Record<string, string[][]> = {};
 let ui = { ...DEFAULT_UI, ...JSON.parse(params.get("ui") || "{}") };
 let size = 44;
+let spacing = 8;
 let collapsed = params.get("collapsed") === "1";
 let list = params.get("list") === "1";
 const calls: string[] = [];
@@ -79,7 +80,7 @@ Object.assign(window, {
           return { profile: PROFILE, profiles: [{ id: PROFILE, name: "Principal", shown: true }, { id: "p2", name: "Trabajo", shown: false }],
             groups: [{ id: G1, name: "Archivos", shown: true }, { id: G2, name: "Juegos", shown: true }, { id: G3, name: "Aplicaciones", shown: false }],
             categories: [{ id: "c1", name: "Archivos", glyph: "", containerId: G1 }, { id: "c2", name: "Juegos", glyph: "", containerId: G2 }, { id: "c3", name: "Aplicaciones", glyph: "", containerId: G3 }],
-            vertical: params.get("vertical") === "1", selected: params.get("selected"), hotkey: true, ui, dock: { size } };
+            vertical: params.get("vertical") === "1", selected: params.get("selected"), hotkey: true, ui, dock: { size, spacing } };
         case "page": {
           const offset = Math.min(Math.max(r.offset ?? 0, 0), list0.length), limit = r.limit ?? 24;
           calls.push(`page:${offset}:${limit}`);
@@ -109,6 +110,7 @@ Object.assign(window, {
         case "listView": list = !!r.flag; notify(); return true;
         case "setUi": ui = { ...ui, ...r.ui }; calls.push("setUi"); notify(); return true;
         case "dockSize": size = r.index; notify(); return true;
+        case "dockSpacing": spacing = Math.min(20, Math.max(4, r.index)); calls.push("dockSpacing:" + spacing); notify(); return true;
         default: calls.push("op:" + r.op); return true;
       }
     },

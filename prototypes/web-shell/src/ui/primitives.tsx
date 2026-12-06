@@ -135,6 +135,8 @@ export type Form = {
   title: string;
   value?: string;
   confirm: string;
+  /** Longest accepted value (default 260; imports of visual profiles need more). */
+  maxLength?: number;
   apply: (value: string) => Promise<void>;
 };
 
@@ -188,7 +190,7 @@ export function useShell() {
     >
       <strong>{form.title}</strong>
       {form.value !== undefined && (
-        <input autoFocus aria-label={form.title} value={value} maxLength={260} onChange={(e) => setValue(e.target.value)} />
+        <input autoFocus aria-label={form.title} value={value} maxLength={form.maxLength ?? 260} onChange={(e) => setValue(e.target.value)} />
       )}
       <div>
         <button type="button" className="nx-btn" onClick={() => setForm(undefined)}>

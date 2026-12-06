@@ -43,8 +43,8 @@ export interface PagePlan extends Capacity {
 const whole = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0);
 
 /** How many items fit in `area` when no pager is shown. Always at least one slot. */
-export function gridCapacity(area: Area, mode: ViewMode, density: Density): Capacity {
-  const d = DENSITY[density];
+export function gridCapacity(area: Area, mode: ViewMode, density: Density | DensitySpec): Capacity {
+  const d = typeof density === "string" ? DENSITY[density] : density;
   const width = whole(area.width);
   const height = whole(area.height);
   const cols = mode === "list" ? 1 : Math.max(1, Math.floor((width + d.gap) / (d.tileMinW + d.gap)));
@@ -57,7 +57,7 @@ export function gridCapacity(area: Area, mode: ViewMode, density: Density): Capa
  * The page plan for `total` items. If everything fits there is a single page and no pager. Otherwise the
  * pager steals `PAGER_HEIGHT` and the capacity is recomputed, so the visible grid never overflows.
  */
-export function planPages(total: number, area: Area, mode: ViewMode, density: Density): PagePlan {
+export function planPages(total: number, area: Area, mode: ViewMode, density: Density | DensitySpec): PagePlan {
   const count = whole(total);
   const full = gridCapacity(area, mode, density);
   if (count <= full.perPage) return { ...full, pages: 1, showPager: false };

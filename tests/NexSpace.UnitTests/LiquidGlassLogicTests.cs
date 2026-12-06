@@ -293,6 +293,38 @@ public sealed class UiPreferencesTests
     }
 }
 
+public sealed class UiPreferencesLookTests
+{
+    [Fact]
+    public void Look_defaults_to_empty_and_round_trips_through_the_workspace_json()
+    {
+        Assert.Equal("", UiPreferences.Default.Look);
+        var look = "{\"v\":1,\"preset\":\"frosted\",\"containers\":{\"c1\":{\"iconSize\":48}}}";
+        var workspace = NexWorkspace.Empty with { Ui = UiPreferences.Default with { Look = look } };
+        var json = System.Text.Json.JsonSerializer.Serialize(workspace);
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<NexWorkspace>(json)!;
+        Assert.Equal(look, WorkspaceRules.Validate(loaded).Ui.Look);
+    }
+
+    [Theory]
+    [InlineData("[1,2]")] [InlineData("\"text\"")] [InlineData("{broken")] [InlineData("{\"a\":{\"b\":{\"c\":{\"d\":{\"e\":{\"f\":{\"g\":{\"h\":{\"i\":1}}}}}}}}}")]
+    public void Rejects_documents_that_are_not_a_bounded_json_object(string look) =>
+        Assert.Throws<ArgumentException>(() => UiPreferences.Validate(UiPreferences.Default with { Look = look }));
+
+    [Fact]
+    public void Rejects_oversized_documents() =>
+        Assert.Throws<ArgumentException>(() => UiPreferences.Validate(UiPreferences.Default with { Look = "{\"x\":\"" + new string('a', UiPreferences.MaxLookLength) + "\"}" }));
+
+    [Fact]
+    public void Preferences_json_without_look_still_loads()
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(UiPreferences.Default))!.AsObject();
+        node.Remove("Look");
+        var loaded = System.Text.Json.JsonSerializer.Deserialize<UiPreferences>(node.ToJsonString())!;
+        Assert.Equal(UiPreferences.Default, UiPreferences.Validate(loaded));
+    }
+}
+
 public sealed class UiPreferencesMaterialTests
 {
     [Theory]

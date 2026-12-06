@@ -178,7 +178,7 @@
   height: 34px;
   padding: 0 var(--nx-sp-1) 0 var(--nx-sp-2);
   border-radius: var(--nx-r-pill);
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--nx-input-bg, rgba(0, 0, 0, 0.28));
   border: 1px solid var(--nx-edge);
   animation: nx-grow var(--nx-dur) var(--nx-ease);
 }
@@ -826,7 +826,7 @@
   padding: 0 var(--nx-sp-3);
   border-radius: var(--nx-r-sm);
   border: 1px solid var(--nx-edge);
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--nx-input-bg, rgba(0, 0, 0, 0.28));
   color: var(--nx-ink);
   outline: 0;
 }
@@ -997,7 +997,7 @@
 .nx-dock-slots {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(var(--dock-spacing, 8px) - 2px);
   min-width: 0;
 }
 .nx-dock.vertical .nx-dock-slots,
@@ -1007,7 +1007,7 @@
 .nx-dock .categories {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(var(--dock-spacing, 8px) - 2px);
   min-width: 0;
   overflow: auto;
   scrollbar-width: none;
@@ -1219,7 +1219,7 @@
 .nx-app .nx-field {
   max-width: 100%;
   color: var(--nx-ink);
-  background: rgba(0, 0, 0, 0.28);
+  background: var(--nx-input-bg, rgba(0, 0, 0, 0.28));
   border: 1px solid var(--nx-edge);
   border-radius: var(--nx-r-sm);
   height: 30px;

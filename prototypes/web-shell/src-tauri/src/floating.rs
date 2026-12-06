@@ -297,7 +297,9 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     let vertical = data["vertical"] == true;
     // Item size 44 reproduces the original 60 px pitch and 70 px thickness.
     let item = data["dock"]["size"].as_f64().unwrap_or(44.).clamp(32., 64.);
-    let pitch = item + 16.;
+    // Button (item + 10) plus the gap the user chose (spacing − 2; default spacing 8 → the original 6 px gap).
+    let spacing = data["dock"]["spacing"].as_f64().unwrap_or(8.).clamp(4., 20.);
+    let pitch = item + 8. + spacing;
     // Settings, search and one slot per category.
     let length = (40. + (categories.len() as f64 + 2.) * pitch) * scale;
     let thickness = (item + 26.) * scale;
@@ -394,6 +396,7 @@ fn authorized(label: &str, r: &Action) -> bool {
                         | "open"
                         | "setUi"
                         | "dockSize"
+                        | "dockSpacing"
                 );
     }
     let Some((kind, p, id)) = scope(label) else {
@@ -873,7 +876,8 @@ async fn surface(
     let app = window.app_handle();
     let state = app.state::<Runtime>();
     match op.as_str() {
-        "organize" if window.label() == "dock" => {
+        // The dock and any container may bring up the manager (a container opens its own appearance there).
+        "organize" if window.label() == "dock" || matches!(scope(window.label()), Some(("group", _, _))) => {
             if let Some(w) = app.get_webview_window("organize") {
                 w.set_focus().map_err(err)?;
             } else {
@@ -886,7 +890,8 @@ async fn surface(
                     app,
                     "organize",
                     "Organizar NexSpace",
-                    centered(placement::area(&monitor), 520. * scale, 540. * scale),
+                    // Wide enough for Appearance (sections + live preview); `centered` keeps it inside the work area.
+                    centered(placement::area(&monitor), 720. * scale, 600. * scale),
                 )
                 .await?;
             }

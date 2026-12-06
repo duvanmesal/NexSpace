@@ -68,6 +68,7 @@ export async function glass2(t) {
   check("G3 el organizador conserva su icono de cabecera en la placa de marca", !!orgMark && orgMark[0] >= 12 && orgMark[2], JSON.stringify(orgMark));
   check("G2 Apariencia ofrece nativo, cristal, reforzado, sólido y automático", ["Acrílico de Windows", "Cristal", "Reforzado", "Sólido", "Automático"].every((n) => radios.some((r) => r.startsWith(n))), JSON.stringify(radios));
   await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-material"] [role="radio"]')].find(b => b.textContent.trim().startsWith("Acrílico de Windows")).click()`);
+  await read(`document.querySelector(".nx-look-bar .nx-btn.primary").click()`); await delay(150);
   await until(async () => (await calls()).includes("setUi"), "No se guardó el material.");
   await delay(400);
   const note = await read(`document.querySelector("#nx-material-status")?.textContent ?? ""`);
@@ -135,6 +136,7 @@ export async function glass2(t) {
   }
   await open(`floating=organize`, 520, 540, ".nx-organizer");
   await click('[role="tab"][id="tab-look"]');
+  await read(`document.getElementById("look-dock").click()`); await delay(150);
   const dockChoices = await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-dock-layout"] [role="radio"]')].map(b => b.textContent.trim())`);
   check("G4 Apariencia ofrece NexDock horizontal, vertical y compacto", ["Horizontal", "Vertical", "Compacto"].every((n) => dockChoices.some((c) => c.startsWith(n))), JSON.stringify(dockChoices));
 

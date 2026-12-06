@@ -259,6 +259,9 @@ internal sealed class FloatingLibrary
             case "dockSize":
                 var size = r.Index ?? throw new Fault("invalid-index");
                 Value(workspace.Change(w => w with { Dock = w.Dock with { ItemSize = Math.Clamp(size, 32, 64) } })); break;
+            case "dockSpacing":
+                var spacing = r.Index ?? throw new Fault("invalid-index");
+                Value(workspace.Change(w => w with { Dock = w.Dock with { Spacing = Math.Clamp(spacing, 4, 20) } })); break;
             case "searchAll":
                 {
                     var visible = workspace.Load().Session.OpenContainers;

@@ -37,7 +37,7 @@ export function Dock() {
   }, [sh.tick, sh.retry]);
 
   const ui = data?.ui ?? DEFAULT_UI;
-  const look = useAppearance(data?.ui);
+  const look = useAppearance(data?.ui, { kind: "dock" });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (matchesShortcut(e, ui.globalSearchShortcut)) {
@@ -57,7 +57,7 @@ export function Dock() {
     <nav
       className={"nx-card glass nx-dock floating-dock" + (data?.vertical ? " vertical" : "")}
       aria-label="NexDock"
-      style={{ ["--dock-item" as string]: size + "px" }}
+      style={{ ["--dock-item" as string]: size + "px", ["--dock-spacing" as string]: (data?.dock?.spacing ?? 8) + "px" }}
     >
       <div className="nx-dock-slots">
         <Button name="Organizar espacio y perfiles" className="nx-dock-btn" action={() => sh.run(() => native("organize"))}>

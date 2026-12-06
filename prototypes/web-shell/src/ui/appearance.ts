@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { DENSITY, type Density } from "../engine/layout";
 import { contrast, ensureContrast, parseHex, readableInk, toHex } from "../engine/color";
+import { PRESETS, effectiveLook, lookTokens, normalizeLook, platePad, tilePadTop, tileSpec, type Effective, type Look, type TokenResult } from "../engine/look";
 import type { Ui } from "../bridge";
 import { DEFAULT_UI } from "../bridge";
 
@@ -61,13 +61,75 @@ function markSwitch(root: HTMLElement) {
   switchTimers.set(root, window.setTimeout(() => root.classList.remove("nx-material-switch"), 600));
 }
 
+/** Which surface a window paints: the global look, the dock, or one container (per-container overrides). */
+export type Scope = { kind: "global" | "dock" | "container"; id?: string };
+
+/** Every inline variable the look may set; cleared when the system takes over (high contrast). */
+const TOKEN_KEYS = new Set<string>();
+const DATA_KEYS = ["preset", "theme", "icons", "labels", "header", "indicators", "lookMotion"] as const;
+
+const media = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
+export const systemDark = () => !media("(prefers-color-scheme: light)");
+
+/** The material the legacy resolver should be asked for, given the preset (Fluent asks for acrylic, Solid for solid). */
+export function requestedMaterial(ui: Ui, effective: Effective): Ui["material"] {
+  const wanted = PRESETS[effective.preset].material;
+  if (wanted === "solid") return "solid";
+  if (wanted === "system" && ui.material === "glass") return "system";
+  if (ui.material === "solid" && effective.preset !== "solid") return "glass";
+  return ui.material;
+}
+
+export const globalAccent = (ui: Ui) => (ui.accent === "system" || !/^#[0-9a-f]{6}$/i.test(ui.accent) ? ACCENTS[0].hex : ui.accent);
+
+export interface Applied extends Resolved {
+  look: Look;
+  effective: Effective;
+  tokens?: TokenResult;
+}
+
+/** Writes tokens and data attributes onto an element (the document root, or the preview inside Appearance). */
+export function paint(target: HTMLElement, tokens: TokenResult | undefined) {
+  const style = target.style;
+  if (!tokens) {
+    for (const k of TOKEN_KEYS) style.removeProperty(k);
+    for (const k of DATA_KEYS) delete target.dataset[k];
+    return;
+  }
+  for (const [k, v] of Object.entries(tokens.vars)) {
+    TOKEN_KEYS.add(k);
+    style.setProperty(k, v);
+  }
+  for (const k of TOKEN_KEYS) if (!(k in tokens.vars)) style.removeProperty(k);
+  for (const k of DATA_KEYS) target.dataset[k] = tokens.data[k];
+  style.colorScheme = tokens.data.theme;
+}
+
+/** Tile geometry variables for the effective layout. */
+function paintTiles(target: HTMLElement, effective: Effective) {
+  const spec = tileSpec(effective);
+  const set = (name: string, text: string) => target.style.setProperty(name, text);
+  set("--nx-tile-min", spec.tileMinW + "px");
+  set("--nx-tile-h", spec.tileH + "px");
+  set("--nx-row-h", spec.rowH + "px");
+  set("--nx-art", spec.art + "px");
+  set("--nx-icon-size", spec.art + "px");
+  set("--nx-gap", spec.gap + "px");
+  set("--nx-icon-gap", spec.gap + "px");
+  set("--nx-plate-pad", (effective.iconStyle === "glass" ? platePad(spec.art, effective.iconSize === "auto") : 0) + "px");
+  set("--nx-tile-pad-top", tilePadTop(effective) + "px");
+  target.dataset.density = effective.density;
+}
+
 /** Applies the user's presentation choices to the document. Idempotent and cheap. */
-export function applyAppearance(ui: Ui | undefined = DEFAULT_UI, root: HTMLElement = document.documentElement, report?: NativeReport) {
+export function applyAppearance(ui: Ui | undefined = DEFAULT_UI, root: HTMLElement = document.documentElement, report?: NativeReport, scope: Scope = { kind: "global" }, lookOverride?: Look): Applied {
   const value = { ...DEFAULT_UI, ...ui };
-  const media = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
-  const resolved = resolveMaterial(value.material, {
+  const look = lookOverride ?? normalizeLook(value.look, value);
+  const effective = effectiveLook(look, scope);
+  const forcedColors = media("(forced-colors: active)");
+  const resolved = resolveMaterial(requestedMaterial(value, effective), {
     reduceTransparency: media("(prefers-reduced-transparency: reduce)"),
-    forcedColors: media("(forced-colors: active)"),
+    forcedColors,
     popup: root.classList.contains("role-category"),
   }, report);
   const previous = root.dataset.material;
@@ -75,19 +137,35 @@ export function applyAppearance(ui: Ui | undefined = DEFAULT_UI, root: HTMLEleme
   root.dataset.material = resolved.material;
   if (resolved.fallback) root.dataset.materialFallback = resolved.fallback;
   else delete root.dataset.materialFallback;
-  root.dataset.motion = value.motion;
-  root.dataset.density = value.tileSize;
-  const density = DENSITY[value.tileSize as Density] ?? DENSITY.comfortable;
-  const set = (name: string, text: string) => root.style.setProperty(name, text);
-  set("--nx-tile-min", density.tileMinW + "px");
-  set("--nx-tile-h", density.tileH + "px");
-  set("--nx-row-h", density.rowH + "px");
-  set("--nx-art", density.art + "px");
-  set("--nx-gap", density.gap + "px");
-  const colours = accentColours(value.accent);
-  set("--accent", colours.accent);
-  set("--accent-ink", colours.ink);
-  return resolved;
+  // Motion: the look decides, but Windows "reduce motion" always wins (tokens.css media query).
+  root.dataset.motion = effective.motion === "reduced" ? "reduced" : "system";
+  paintTiles(root, effective);
+  const dark = effective.theme === "system" ? systemDark() : effective.theme === "dark";
+  const tokens = forcedColors ? undefined : lookTokens(effective, { dark, material: resolved.material, reduceMotion: media("(prefers-reduced-motion: reduce)") }, globalAccent(value));
+  paint(root, tokens);
+  if (forcedColors) {
+    const colours = accentColours(value.accent);
+    root.style.setProperty("--accent", colours.accent);
+    root.style.setProperty("--accent-ink", colours.ink);
+  }
+  return { ...resolved, look, effective, tokens };
+}
+
+/** Tokens for a preview element: same maths, never touches the window material. */
+export function previewTokens(ui: Ui, look: Look, scope: Scope = { kind: "global" }) {
+  const effective = effectiveLook(look, scope);
+  const dark = effective.theme === "system" ? systemDark() : effective.theme === "dark";
+  const material = PRESETS[effective.preset].material === "solid" ? "solid" : "glass";
+  return { effective, tokens: lookTokens(effective, { dark, material }, globalAccent(ui)), spec: tileSpec(effective) };
+}
+
+/** Paints a preview element (inline variables + data attributes) for a draft look. */
+export function paintPreview(target: HTMLElement, ui: Ui, look: Look, scope: Scope = { kind: "global" }) {
+  const { effective, tokens } = previewTokens(ui, look, scope);
+  paint(target, tokens);
+  paintTiles(target, effective);
+  target.dataset.material = tokens.data.preset === "solid" ? "solid" : "glass";
+  return tokens;
 }
 
 /** Last report from the host for this window (one webview = one window). */
@@ -106,27 +184,27 @@ async function requestNative(on: boolean): Promise<NativeReport | undefined> {
  * the host confirms DWM applied it; when leaving native the CSS glass comes back first and DWM is cleared after,
  * so the window is never left without a surface. Re-evaluates when Windows changes transparency or contrast.
  */
-export function useAppearance(ui: Ui | undefined) {
-  const [state, setState] = useState<{ resolved: Resolved; report?: NativeReport }>();
-  const key = JSON.stringify(ui ?? null);
+export function useAppearance(ui: Ui | undefined, scope: Scope = { kind: "global" }, draft?: Look) {
+  const [state, setState] = useState<{ resolved: Applied; report?: NativeReport }>();
+  const key = JSON.stringify([ui ?? null, scope, draft ?? null]);
   useEffect(() => {
     let live = true;
     const root = document.documentElement;
     async function sync() {
-      let resolved = applyAppearance(ui, root, lastReport);
+      let resolved = applyAppearance(ui, root, lastReport, scope, draft);
       if (resolved.wantsNative) {
         const report = await requestNative(true);
         if (!live) return;
         lastReport = report ?? { active: false, support: { native: false, reason: "host" } };
-        resolved = applyAppearance(ui, root, lastReport);
+        resolved = applyAppearance(ui, root, lastReport, scope, draft);
       } else if (lastReport?.active) {
-        resolved = applyAppearance(ui, root, undefined);
+        resolved = applyAppearance(ui, root, undefined, scope, draft);
         lastReport = await requestNative(false);
       }
       if (live) setState({ resolved, report: lastReport });
     }
     void sync();
-    const queries = typeof matchMedia === "function" ? ["(prefers-reduced-transparency: reduce)", "(forced-colors: active)"].map((q) => matchMedia(q)) : [];
+    const queries = typeof matchMedia === "function" ? ["(prefers-reduced-transparency: reduce)", "(forced-colors: active)", "(prefers-color-scheme: light)", "(prefers-reduced-motion: reduce)"].map((q) => matchMedia(q)) : [];
     const changed = () => void sync();
     queries.forEach((q) => q.addEventListener("change", changed));
     return () => {

@@ -1,26 +1,31 @@
 /*
- * NexSpace · Liquid Glass 3.0 · capa de luz y volumen (Fase A).
- * Solo añade tokens de luz y los aplica a superficies y controles. No cambia tintes ni opacidades de
- * tokens.css: los contrastes validados por el arnés siguen valiendo.
- * Reglas: nada de halos de color permanentes; el acento solo aparece en estados activos.
+ * NexSpace · Liquid Glass 3.1 · capa de materiales, iconografía y panel Apariencia.
+ * Los valores salen de engine/look.ts (variables en línea sobre :root o sobre la vista previa); aquí solo se
+ * consumen. Sin variables en línea (contraste alto de Windows) rigen los valores de tokens.css y estos respaldos.
+ * Reglas: nada de halos de color permanentes; el acento solo aparece en estados activos; solo se animan
+ * opacidad y transform.
  */
 :root {
-  /* Tokens LG3 (nombres de la directiva de diseño) */
-  --nx-glass-opacity: 1; /* multiplicador sobre --nx-wash; lo fija la preferencia de intensidad */
+  --nx-glass-opacity: 1;
   --nx-glass-blur: var(--nx-blur);
-  --nx-glass-reflection: rgba(255, 255, 255, 0.1); /* brillo especular del tercio superior */
-  --nx-glass-highlight: rgba(255, 255, 255, 0.5); /* borde superior iluminado */
-  --nx-glass-border: rgba(255, 255, 255, 0.09); /* resto del borde */
-  --nx-glass-shadow: 0 14px 30px rgba(0, 0, 0, 0.36), 0 2px 5px rgba(0, 0, 0, 0.3);
-  --nx-glass-shadow-contact: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --nx-glass-reflection: rgba(255, 255, 255, 0.1);
+  --nx-glass-highlight: rgba(255, 255, 255, 0.5);
+  --nx-glass-border: rgba(255, 255, 255, 0.09);
+  --nx-glass-shadow: inset 0 -14px 24px -16px rgba(0, 0, 0, 0.5);
+  --nx-elevate: 0 10px 24px rgba(0, 0, 0, 0.34), 0 2px 5px rgba(0, 0, 0, 0.28);
   --nx-control-lift: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(0, 0, 0, 0.28);
+  --nx-control-radius: 10px;
+  --nx-plate-pad: 5px;
 }
 
-/* Superficie principal: luz cenital + reflejo + sombra ambiental de dos capas. */
+/* ───────── Superficie: base translúcida · luz · profundidad ─────────
+   La tarjeta ocupa toda la ventana, así que una sombra exterior quedaría recortada: la profundidad de la propia
+   superficie es interior (se oscurece hacia abajo) y la elevación (--nx-elevate) la usan menús, hojas y la vista
+   previa, que sí flotan sobre algo. */
 .nx-card {
-  border-top-color: var(--nx-glass-highlight);
   border-color: var(--nx-glass-border);
-  box-shadow: var(--nx-glass-shadow), var(--nx-glass-shadow-contact), var(--nx-rim);
+  border-top-color: var(--nx-glass-highlight);
+  box-shadow: var(--nx-rim), var(--nx-glass-shadow);
 }
 .nx-card::after {
   content: "";
@@ -30,23 +35,682 @@
   pointer-events: none;
   background: linear-gradient(180deg, var(--nx-glass-reflection), rgba(255, 255, 255, 0) 38%);
 }
-
-/* Controles con volumen: placa propia, no solo un fondo plano. */
-.nx-control,
-.nx-card header button,
-.nx-card .nx-pager button {
-  box-shadow: var(--nx-control-lift);
+.nx-app aside.choices,
+.nx-sheet,
+.editor {
+  box-shadow: var(--nx-elevate);
 }
 
-/* Material sólido y reforzado no necesitan reflejo: la luz sobre superficie opaca distrae. */
+/* Controles con volumen según el estilo (placa, borde o nada). */
+.nx-head .nx-tool,
+.nx-pager .nx-tool {
+  border-radius: var(--nx-control-radius);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge), var(--nx-control-lift);
+}
+.nx-btn {
+  border-radius: var(--nx-control-radius);
+}
+
+/* Sólido y reforzado: sin reflejo (la luz sobre una superficie opaca distrae). */
 :root[data-material="solid"] .nx-card::after,
-:root[data-material="reinforced"] .nx-card::after {
+:root[data-material="reinforced"] .nx-card::after,
+[data-preset="solid"] .nx-card::after,
+[data-preset="minimal"] .nx-card::after {
   background: none;
 }
 
-/* Movimiento reducido o contraste alto: sin reflejo decorativo. */
+/* ───────── Firma de cada estilo ─────────
+   La legibilidad fija un suelo de opacidad común (engine/look.ts minimumAlpha), así que los estilos no pueden
+   distinguirse solo por transparencia: cada uno tiene además su propia luz, borde, cabecera y controles. */
+/* Liquid Glass: lente con brillo especular en la esquina y borde iluminado arriba y abajo. */
+[data-preset="liquid"] .nx-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 40% at 100% 0%, color-mix(in srgb, var(--nx-glass-highlight) 40%, transparent), transparent 70%),
+    radial-gradient(80% 30% at 50% 100%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+}
+[data-preset="liquid"] .nx-card {
+  box-shadow: var(--nx-rim), inset 0 -1px 0 color-mix(in srgb, var(--nx-glass-highlight) 35%, transparent), var(--nx-glass-shadow);
+}
+[data-preset="liquid"] .nx-head .nx-tool,
+[data-preset="liquid"] .nx-pager .nx-tool {
+  border-radius: 999px;
+}
+/* Frosted Glass: velo lechoso con grano fino; sin brillo direccional, borde blanco uniforme. */
+[data-preset="frosted"] .nx-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.07;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+[data-preset="frosted"] .nx-card {
+  border-top-color: var(--nx-glass-border);
+}
+[data-preset="frosted"] .nx-head {
+  background: none;
+}
+/* Fluent: barra de título diferenciada, separador recto y controles cuadrados con borde. */
+[data-preset="fluent"] .nx-head {
+  background: color-mix(in srgb, var(--nx-ink) 4%, transparent);
+}
+[data-preset="fluent"] .nx-head::after {
+  left: 0;
+  right: 0;
+  background: var(--nx-rule);
+}
+[data-preset="fluent"] .nx-mark-box {
+  border-radius: 4px;
+}
+/* Minimal: sin cabecera marcada, sin separadores ni placas en los controles. */
+[data-preset="minimal"] .nx-head,
+[data-preset="minimal"] .nx-head::after {
+  background: none;
+}
+[data-preset="minimal"] .nx-card {
+  border-top-color: var(--nx-glass-border);
+  box-shadow: none;
+}
+[data-preset="minimal"] .nx-mark-box {
+  background: none;
+  box-shadow: none;
+}
+/* Solid: superficie opaca con cabecera en bloque y borde nítido. */
+[data-preset="solid"] .nx-head {
+  background: color-mix(in srgb, var(--nx-ink) 6%, transparent);
+}
+[data-preset="solid"] .nx-head::after {
+  left: 0;
+  right: 0;
+  background: var(--nx-edge);
+}
+
+/* ───────── Tema claro: ajustes que no son solo tokens ───────── */
+[data-theme="light"] .nx-art {
+  filter: drop-shadow(0 1px 1px rgba(20, 32, 51, 0.18));
+}
+[data-theme="light"] .nx-app .nx-swatch,
+[data-theme="light"] .nx-swatch {
+  box-shadow: inset 0 0 0 1px rgba(20, 32, 51, 0.25);
+}
+
+/* ───────── Iconografía ─────────
+   Original: el icono de Windows tal cual. Glass: el mismo icono sobre una placa de vidrio (la placa suma
+   --nx-plate-pad a cada lado; la capacidad de la página ya lo cuenta, engine/look.ts tileSpec). Minimal: sin
+   placa ni sombra. Nunca se sustituye el icono real. */
+[data-icons="glass"] .nx-tile > .nx-art {
+  box-sizing: content-box;
+  padding: var(--nx-plate-pad);
+  border-radius: calc(var(--nx-art) * 0.28);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 0 0 1px var(--nx-glass-border), inset 0 1px 0 var(--nx-glass-highlight), 0 2px 6px rgba(0, 0, 0, 0.22);
+  filter: none;
+}
+[data-theme="light"][data-icons="glass"] .nx-tile > .nx-art,
+[data-theme="light"] [data-icons="glass"] .nx-tile > .nx-art {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.55));
+  box-shadow: inset 0 0 0 1px rgba(20, 32, 51, 0.1), 0 2px 6px rgba(20, 32, 51, 0.12);
+}
+.nx-tile {
+  padding-top: var(--nx-tile-pad-top, var(--nx-sp-2));
+}
+[data-icons="minimal"] .nx-art {
+  filter: none;
+}
+.nx-tile > svg.nx-art {
+  color: var(--nx-ink-2);
+}
+
+/* ───────── Etiquetas ───────── */
+[data-labels="hover"] .nx-tile .nx-name {
+  -webkit-line-clamp: 1;
+  opacity: 0;
+  transition: opacity var(--nx-dur-fast) var(--nx-ease);
+}
+[data-labels="hover"] .nx-tile:hover .nx-name,
+[data-labels="hover"] .nx-tile:focus-visible .nx-name,
+[data-labels="hover"] .nx-tile.selected .nx-name {
+  opacity: 1;
+}
+/* Ocultas: solo a la vista; el nombre sigue en el árbol accesible y en la descripción emergente (title). */
+[data-labels="hidden"] .nx-tile .nx-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ───────── Encabezado compacto ───────── */
+[data-header="compact"] .nx-panel > .nx-head {
+  height: 36px;
+}
+[data-header="compact"] .nx-panel > .nx-head .nx-mark-box {
+  display: none;
+}
+
+/* ───────── NexDock: indicadores ───────── */
+[data-indicators="bar"] .nx-dock-btn.is-open::after {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+}
+[data-indicators="none"] .nx-dock-btn.is-open::after {
+  display: none;
+}
+
+/* Movimiento mejorado: una entrada algo más amplia (solo opacidad y transform; respeta «reducir movimiento»). */
+[data-look-motion="enhanced"] .nx-tile:hover:not(:disabled) > .nx-art {
+  transform: translateY(-2px) scale(1.04);
+  transition: transform var(--nx-dur) var(--nx-ease);
+}
+
 @media (forced-colors: active) {
   .nx-card::after {
     display: none;
   }
+  [data-icons="glass"] .nx-tile > .nx-art {
+    background: none;
+    box-shadow: none;
+  }
+}
+
+/* ───────── Panel Apariencia ───────── */
+.nx-organizer.is-look .nx-panelbody {
+  padding: 0;
+  overflow: hidden;
+}
+.nx-look {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "nav main" "bar bar";
+}
+.nx-look-nav {
+  grid-area: nav;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--nx-sp-3) var(--nx-sp-2);
+  border-right: 1px solid var(--nx-rule);
+  overflow-y: auto;
+}
+.nx-app .nx-look-nav button {
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 0 var(--nx-sp-3);
+  border-radius: var(--nx-r-sm);
+  font-size: var(--nx-fs-md);
+  color: var(--nx-ink-2);
+  text-align: left;
+}
+.nx-app .nx-look-nav button[aria-current="page"] {
+  color: var(--nx-ink);
+  background: var(--nx-sel);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.nx-look-main {
+  grid-area: main;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: var(--nx-sp-3) var(--nx-sp-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-3);
+}
+.nx-look-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-3);
+}
+.nx-look-title {
+  margin: 0;
+  font-size: var(--nx-fs-lg);
+  font-weight: var(--nx-fw-strong);
+}
+.nx-look-bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--nx-sp-2);
+  padding: var(--nx-sp-2) var(--nx-sp-4);
+  border-top: 1px solid var(--nx-rule);
+}
+.nx-look-bar > .nx-note {
+  margin-right: auto;
+}
+.nx-pending {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.nx-look-pick {
+  display: none;
+}
+/* Ventana estrecha: las secciones pasan a un selector (todo queda dentro de la ventana, sin tiras desplazables). */
+@container (max-width: 620px) {
+  .nx-look {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "nav" "main" "bar";
+  }
+  .nx-look-nav {
+    display: none;
+  }
+  .nx-look-pick {
+    grid-area: nav;
+    display: flex;
+    padding: var(--nx-sp-2) var(--nx-sp-4);
+    border-bottom: 1px solid var(--nx-rule);
+  }
+  .nx-look-pick select {
+    flex: 1;
+    max-width: none;
+    min-height: 32px;
+  }
+  .nx-preview-stage {
+    height: 200px;
+  }
+  .nx-preview-grid .nx-tile:nth-child(n + 4) {
+    display: none;
+  }
+  .nx-look-bar {
+    flex-wrap: wrap;
+  }
+}
+
+/* Filas de control */
+.nx-field-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nx-sp-2) var(--nx-sp-3);
+}
+.nx-field-label {
+  display: flex;
+  align-items: center;
+  gap: var(--nx-sp-3);
+  font-size: var(--nx-fs-md);
+  color: var(--nx-ink-2);
+}
+.nx-field-row > .nx-field-label {
+  min-width: 150px;
+  flex: 1 1 220px;
+}
+.nx-field-label input[type="range"] {
+  flex: 1;
+  min-width: 100px;
+  accent-color: var(--accent);
+}
+.nx-field-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+.nx-value {
+  min-width: 52px;
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink);
+  font-variant-numeric: tabular-nums;
+}
+.nx-app .nx-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--nx-control-radius);
+  color: var(--nx-ink-2);
+}
+.nx-icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.nx-icon-btn:disabled {
+  opacity: 0.35;
+}
+.nx-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(var(--nx-control-radius) + 2px);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+}
+.nx-app .nx-seg > button {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--nx-control-radius);
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink-2);
+}
+.nx-app .nx-seg > button[aria-checked="true"] {
+  color: var(--nx-ink);
+  background: var(--nx-sel);
+  box-shadow: inset 0 0 0 1px var(--nx-sel-edge), var(--nx-control-lift);
+  font-weight: var(--nx-fw-medium);
+}
+.nx-seg.small > button {
+  min-height: 24px;
+  padding: 0 8px;
+}
+.nx-inline {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.nx-hex {
+  width: 96px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+.nx-hex[aria-invalid="true"] {
+  border-color: var(--nx-danger);
+}
+.nx-error {
+  color: var(--nx-danger);
+  margin: 0;
+}
+.nx-wrap {
+  flex-wrap: wrap;
+}
+.nx-look select {
+  min-height: 30px;
+  max-width: 260px;
+  flex: 1;
+}
+
+/* Tarjetas de estilo: cada muestra se pinta con los tokens reales de su estilo. */
+.nx-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--nx-sp-2);
+}
+.nx-app .nx-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: var(--nx-sp-2);
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-r-md);
+  text-align: left;
+}
+.nx-app .nx-preset[aria-checked="true"] {
+  border-color: var(--nx-sel-edge);
+  background: var(--nx-sel);
+}
+.nx-preset small {
+  font-size: var(--nx-fs-xs);
+  color: var(--nx-ink-3);
+}
+.nx-preset-glass i {
+  display: block;
+  height: 5px;
+  flex: 1;
+  border-radius: 3px;
+  background: var(--nx-ink-2);
+}
+.nx-preset-glass i + i {
+  flex: 0.6;
+  background: var(--nx-ink-3);
+}
+.nx-preset-glass b {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--nx-control-radius);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge), var(--nx-control-lift);
+}
+.nx-preset-swatch {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 52px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: linear-gradient(120deg, #6a4fd6 0%, #e0765a 45%, #1fb09c 100%);
+}
+.nx-preset-glass {
+  position: absolute;
+  inset: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: calc(var(--nx-r-card) * 0.6);
+  background-color: var(--nx-wash);
+  background-image: var(--nx-sheen);
+  border: 1px solid var(--nx-glass-border);
+  border-top-color: var(--nx-glass-highlight);
+  box-shadow: var(--nx-rim), var(--nx-glass-shadow);
+}
+
+/* Vista previa en vivo */
+.nx-preview {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-2);
+}
+.nx-preview figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nx-sp-2);
+  flex-wrap: wrap;
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink-3);
+}
+.nx-preview-stage {
+  position: relative;
+  height: 236px;
+  border-radius: var(--nx-r-md);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 14px;
+  isolation: isolate;
+}
+.nx-preview[data-backdrop="dark"] .nx-preview-stage {
+  background: radial-gradient(60% 80% at 20% 20%, #2c3550, transparent 70%), linear-gradient(135deg, #0f1420, #161d2c);
+}
+.nx-preview[data-backdrop="light"] .nx-preview-stage {
+  background: radial-gradient(60% 80% at 20% 20%, #ffffff, transparent 70%), linear-gradient(135deg, #e9eef6, #f7f3ec);
+}
+.nx-preview[data-backdrop="photo"] .nx-preview-stage {
+  background:
+    radial-gradient(55% 60% at 18% 25%, #7b5cff, transparent 62%),
+    radial-gradient(50% 55% at 85% 20%, #ff7a59, transparent 62%),
+    radial-gradient(60% 60% at 70% 90%, #1fc8b0, transparent 62%),
+    radial-gradient(45% 45% at 25% 95%, #ffb347, transparent 62%),
+    linear-gradient(135deg, #1b1f3a, #0d2a3a);
+}
+.nx-preview[data-backdrop="contrast"] .nx-preview-stage {
+  background: repeating-linear-gradient(45deg, #ffffff 0 14px, #000000 14px 28px);
+}
+.nx-preview-scope {
+  display: contents;
+}
+.nx-preview-card {
+  position: relative;
+  width: min(300px, 62%);
+  height: 100%;
+  animation: none;
+  box-shadow: var(--nx-rim), var(--nx-glass-shadow), var(--nx-elevate);
+}
+.nx-preview-card .nx-head {
+  height: 38px;
+}
+[data-header="compact"] .nx-preview-card .nx-head {
+  height: 32px;
+}
+[data-header="compact"] .nx-preview-card .nx-mark-box {
+  display: none;
+}
+.nx-preview-card .nx-tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+}
+.nx-preview-card .nx-tool svg {
+  width: 14px;
+  height: 14px;
+}
+.nx-preview-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--nx-gap);
+  padding: 4px 8px;
+  overflow: hidden;
+}
+.nx-preview-grid.wide {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.nx-preview-grid .nx-tile {
+  padding: 4px 2px;
+}
+.nx-preview-grid .nx-tile.selected {
+  background: var(--nx-sel);
+  box-shadow: inset 0 0 0 1px var(--nx-sel-edge);
+}
+.nx-preview-grid .nx-art {
+  width: min(var(--nx-art), 40px);
+  height: min(var(--nx-art), 40px);
+}
+.nx-preview-grid .nx-name {
+  font-size: 11px;
+}
+.nx-preview-card .nx-pager {
+  min-height: 26px;
+  height: 26px;
+}
+.nx-preview-dockwrap {
+  display: contents;
+}
+.nx-preview-dock {
+  --dock-item: 30px;
+  flex: none;
+  flex-direction: column;
+  height: auto;
+  padding: 6px;
+  gap: 4px;
+  border-radius: var(--nx-r-dock);
+  animation: none;
+  box-shadow: var(--nx-rim), var(--nx-glass-shadow), var(--nx-elevate);
+}
+.nx-preview-dock .nx-dock-btn {
+  width: 38px;
+  height: 36px;
+}
+.nx-preview-dock .nx-dock-btn.is-open::after,
+.nx-preview-dock .nx-dock-btn.selected::after {
+  bottom: auto;
+  right: 2px;
+  width: 3px;
+  height: 12px;
+}
+[data-indicators="dot"] .nx-preview-dock .nx-dock-btn.is-open::after {
+  width: 4px;
+  height: 4px;
+}
+
+.nx-profiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--nx-sp-2);
+}
+.nx-app .nx-profiles button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 48px;
+  padding: var(--nx-sp-2) var(--nx-sp-3);
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-r-md);
+  text-align: left;
+}
+.nx-app .nx-profiles button[aria-checked="true"] {
+  border-color: var(--nx-sel-edge);
+  background: var(--nx-sel);
+}
+.nx-profiles small {
+  font-size: var(--nx-fs-xs);
+  color: var(--nx-ink-3);
+}
+
+/* La vista previa vive dentro del organizador, que tiene sus propios atributos en :root: estas reglas, más
+   específicas, hacen que gane siempre el ajuste de la vista previa (el ancestro más cercano). */
+.nx-preview-scope:not([data-icons="glass"]) .nx-tile > .nx-art {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.nx-preview-scope[data-icons="original"] .nx-tile > .nx-art {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+}
+.nx-preview-scope[data-icons="minimal"] .nx-tile > .nx-art {
+  filter: none;
+}
+.nx-preview-scope[data-icons="glass"][data-theme="dark"] .nx-tile > .nx-art {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05));
+  box-shadow: inset 0 0 0 1px var(--nx-glass-border), inset 0 1px 0 var(--nx-glass-highlight), 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+.nx-preview-scope[data-icons="glass"][data-theme="light"] .nx-tile > .nx-art {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.55));
+  box-shadow: inset 0 0 0 1px rgba(20, 32, 51, 0.1), 0 2px 6px rgba(20, 32, 51, 0.12);
+}
+.nx-preview-scope[data-labels="always"] .nx-tile .nx-name,
+.nx-preview-scope[data-labels="hover"] .nx-tile .nx-name {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  clip-path: none;
+  white-space: normal;
+}
+.nx-preview-scope[data-labels="always"] .nx-tile .nx-name {
+  opacity: 1;
+  -webkit-line-clamp: 2;
+}
+.nx-preview-scope[data-header="full"] .nx-preview-card .nx-head {
+  height: 38px;
+}
+.nx-preview-scope[data-header="full"] .nx-preview-card .nx-mark-box {
+  display: grid;
+}
+.nx-preview-scope[data-indicators="dot"] .nx-preview-dock .nx-dock-btn.is-open::after {
+  display: block;
+  width: 4px;
+  height: 4px;
+}
+.nx-preview-scope[data-indicators="bar"] .nx-preview-dock .nx-dock-btn.is-open::after {
+  display: block;
+  width: 3px;
+  height: 12px;
+}
+.nx-preview-scope[data-indicators="none"] .nx-preview-dock .nx-dock-btn.is-open::after {
+  display: none;
 }

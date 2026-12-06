@@ -17,6 +17,8 @@ export type Ui = {
   tileSize: "compact" | "comfortable" | "large";
   searchShortcut: string;
   globalSearchShortcut: string;
+  /** Liquid Glass 3.1 appearance document (JSON, see engine/look.ts). Empty = derived from the fields above. */
+  look?: string;
 };
 export const DEFAULT_UI: Ui = {
   material: "glass",
@@ -25,6 +27,7 @@ export const DEFAULT_UI: Ui = {
   tileSize: "comfortable",
   searchShortcut: "Ctrl+F",
   globalSearchShortcut: "Ctrl+Shift+F",
+  look: "",
 };
 export type Page = {
   multipleDisplays?: boolean;
@@ -100,5 +103,8 @@ export const messages: Record<string, string> = {
   "nothing-to-undo": "No hay una reorganización que deshacer.",
   "not-organizable": "Esta lista se ordena desde su contenedor enlazado.",
   "not-found": "El contenedor está oculto o ya no existe.",
+  "invalid-profile-name": "Escribe un nombre para el perfil visual.",
+  "duplicate-profile-name": "Ya existe un perfil visual con ese nombre.",
+  "invalid-profile": "El texto pegado no es un perfil visual exportado por NexSpace.",
 };
 export const describe = (e: unknown) => messages[String(e)] || "No se pudo completar la operación (" + String(e) + ").";

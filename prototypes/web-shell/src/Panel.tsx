@@ -33,6 +33,7 @@ import {
   Trash2,
   Undo2,
   X,
+  Palette,
 } from "lucide-react";
 import {
   label,
@@ -49,6 +50,8 @@ import {
 } from "./bridge";
 import { DEFAULT_UI } from "./bridge";
 import { useAppearance } from "./ui/appearance";
+import { effectiveLook, normalizeLook, tileSpec } from "./engine/look";
+import { openOrganizer } from "./Dock";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { useReorder } from "./ui/useReorder";
 import {
@@ -58,7 +61,6 @@ import {
   pageStart,
   planPages,
   wheelStep,
-  type Density,
 } from "./engine/layout";
 import { matchesShortcut } from "./engine/text";
 import { placeMenu, type Box } from "./engine/placement";
@@ -121,12 +123,14 @@ export function Panel() {
   const wheelLock = useRef(0);
 
   const ui = page?.ui ?? DEFAULT_UI;
-  const density = (ui.tileSize as Density) ?? "comfortable";
+  const scope = useMemo(() => (popup ? { kind: "global" as const } : { kind: "container" as const, id: target }), [popup]);
+  // Tile geometry follows the effective look (global → this container's override), so capacity always matches the CSS.
+  const spec = useMemo(() => tileSpec(effectiveLook(normalizeLook(ui.look, ui), scope)), [ui, scope]);
   const listMode = popup || !!page?.list;
   const collapsed = !popup && !!page?.collapsed;
   const searching = searchOpen && query.trim().length > 0;
 
-  const look = useAppearance(page?.ui);
+  const look = useAppearance(page?.ui, scope);
 
   // Measure the area the items may use. Capacity comes from this, never from a constant.
   useLayoutEffect(() => {
@@ -140,8 +144,8 @@ export function Panel() {
   }, [collapsed]);
 
   const plan = useMemo(
-    () => planPages(total, area, listMode ? "list" : "grid", density),
-    [total, area.width, area.height, listMode, density],
+    () => planPages(total, area, listMode ? "list" : "grid", spec),
+    [total, area.width, area.height, listMode, spec],
   );
   const current = clampPage(pageNo, plan.pages);
 
@@ -782,6 +786,7 @@ export function Panel() {
               {item(page?.list ? "Mostrar cuadrícula" : "Mostrar lista", page?.list ? <LayoutGrid /> : <List />, () => sh.run(() => act("listView", { flag: !page?.list })))}
               {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke("layout", { op: "reset" }).then(() => sh.toast("Tamaño estándar restablecido."))))}
               {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke("layout", { op: "match-this" }).then(() => sh.toast("Contenedores igualados a este tamaño."))))}
+              {!popup && item("Apariencia de este contenedor…", <Palette />, () => { openOrganizer("look:" + target); sh.run(() => native("organize")); })}
             </>
           ) : optionsMenu?.view === "manage" ? (
             <>

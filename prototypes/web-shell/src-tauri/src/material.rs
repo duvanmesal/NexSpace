@@ -24,6 +24,9 @@ pub struct Support {
     pub transparency: Option<bool>,
     pub high_contrast: bool,
     pub composition: bool,
+    /// Windows accent colour (0x00BBGGRR) read from the user's DWM settings; None when unreadable.
+    /// Read-only: NexSpace offers to copy it as its own accent, it never writes it back.
+    pub accent: Option<u32>,
 }
 
 impl Support {
@@ -48,8 +51,14 @@ impl Support {
             "build": self.build,
             "transparency": self.transparency,
             "highContrast": self.high_contrast,
+            "accent": self.accent.map(accent_hex),
         })
     }
+}
+
+/// DWM stores the accent as 0xAABBGGRR; CSS wants #rrggbb.
+pub fn accent_hex(abgr: u32) -> String {
+    format!("#{:02x}{:02x}{:02x}", abgr & 0xff, (abgr >> 8) & 0xff, (abgr >> 16) & 0xff)
 }
 
 #[cfg(windows)]
@@ -124,18 +133,26 @@ pub fn support() -> Support {
                           &mut value as *mut u32 as *mut c_void, &mut size)
     };
     let transparency = (read == 0).then_some(value != 0);
+    let key = wide(r"Software\Microsoft\Windows\DWM");
+    let name = wide("AccentColor");
+    let (mut abgr, mut size) = (0u32, 4u32);
+    let read = unsafe {
+        sys::RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(),
+                          &mut abgr as *mut u32 as *mut c_void, &mut size)
+    };
+    let accent = (read == 0).then_some(abgr);
     let mut contrast = sys::HighContrast { size: std::mem::size_of::<sys::HighContrast>() as u32, flags: 0, scheme: std::ptr::null_mut() };
     let high_contrast = unsafe {
         sys::SystemParametersInfoW(SPI_GETHIGHCONTRAST, contrast.size, &mut contrast as *mut _ as *mut c_void, 0)
     } != 0 && contrast.flags & HCF_HIGHCONTRASTON != 0;
     let mut enabled = 0i32;
     let composition = unsafe { sys::DwmIsCompositionEnabled(&mut enabled) } == 0 && enabled != 0;
-    Support { build, transparency, high_contrast, composition }
+    Support { build, transparency, high_contrast, composition, accent }
 }
 
 #[cfg(not(windows))]
 pub fn support() -> Support {
-    Support { build: 0, transparency: None, high_contrast: false, composition: false }
+    Support { build: 0, transparency: None, high_contrast: false, composition: false, accent: None }
 }
 
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
@@ -200,7 +217,7 @@ mod tests {
     use super::*;
 
     fn s(build: u32, transparency: Option<bool>, high_contrast: bool) -> Support {
-        Support { build, transparency, high_contrast, composition: true }
+        Support { build, transparency, high_contrast, composition: true, accent: None }
     }
 
     #[test]
@@ -219,6 +236,14 @@ mod tests {
         let v = s(26100, Some(false), false).to_json();
         assert_eq!(v["native"], false);
         assert_eq!(v["reason"], "transparency-off");
+    }
+
+    #[test]
+    fn accent_is_converted_from_dwm_byte_order() {
+        assert_eq!(accent_hex(0xff_d7_78_00), "#0078d7");
+        let v = Support { accent: Some(0x00_33_66_99), ..s(26100, Some(true), false) }.to_json();
+        assert_eq!(v["accent"], "#996633");
+        assert!(s(26100, Some(true), false).to_json()["accent"].is_null());
     }
 
     #[test]

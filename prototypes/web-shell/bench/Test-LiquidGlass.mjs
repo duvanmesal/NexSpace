@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { connect, delay, until } from "./devtools.mjs";
+import { glass3 } from "./liquid-glass-3-regressions.mjs";
 import { regressions } from "./liquid-glass-regressions.mjs";
 import { glass2 } from "./liquid-glass-2-regressions.mjs";
 
@@ -77,6 +78,8 @@ async function run(edge) {
         dark: "radial-gradient(circle at 20% 15%, #3b4f6b 0%, #1a2230 45%, #0b0f16 100%)",
         light: "radial-gradient(circle at 70% 20%, #fff7e0 0%, #dfe9f5 45%, #bcd0e8 100%)",
         busy: "repeating-conic-gradient(from 0deg at 50% 50%, #c9d3a3 0 12deg, #5b7f4a 12deg 24deg, #e8d9a8 24deg 36deg, #3d5c7a 36deg 48deg)",
+        photo: "radial-gradient(55% 60% at 18% 25%, #7b5cff, transparent 62%), radial-gradient(50% 55% at 85% 20%, #ff7a59, transparent 62%), radial-gradient(60% 60% at 70% 90%, #1fc8b0, transparent 62%), radial-gradient(45% 45% at 25% 95%, #ffb347, transparent 62%), linear-gradient(135deg, #1b1f3a, #0d2a3a)",
+        contrast: "repeating-linear-gradient(45deg, #ffffff 0 14px, #000000 14px 28px)",
       };
       await read(`document.documentElement.style.background = ${JSON.stringify(backdrops[backdrop])}`);
       const { data } = await page.send("Page.captureScreenshot", { format: "png" });
@@ -319,12 +322,19 @@ async function run(edge) {
     check("«Igualar tamaños» invoca la distribución común", (await calls()).some((c) => c === "layout:standard"));
     await click('[role="tab"][id="tab-look"]');
     await shot("19-apariencia", "dark");
+    // Apariencia 3.1: los cambios van a un borrador y se guardan con «Aplicar».
+    await read(`document.getElementById("look-colors").click()`); await delay(150);
     await read(`document.querySelector('[role="radio"][aria-label="Cobre"]').scrollIntoView({ block: "center" })`);
     await click('[role="radio"][aria-label="Cobre"]');
     await delay(250);
-    check("elegir un acento lo guarda como preferencia", (await read(`window.__lg.ui().accent`)) === "#e0a07e");
+    check("elegir un acento no lo guarda hasta «Aplicar»", (await read(`window.__lg.ui().accent`)) !== "#e0a07e");
+    await read(`document.querySelector(".nx-look-bar .nx-btn.primary").click()`); await delay(150);
+    await delay(250);
+    check("«Aplicar» guarda el acento como preferencia", (await read(`window.__lg.ui().accent`)) === "#e0a07e");
+    await read(`document.getElementById("look-styles").click()`); await delay(150);
     await read(`document.querySelector('[aria-labelledby="nx-h-material"] [role="radio"]:nth-child(4)').scrollIntoView({ block: "center" })`);
     await click('[aria-labelledby="nx-h-material"] [role="radio"]:nth-child(4)');
+    await read(`document.querySelector(".nx-look-bar .nx-btn.primary").click()`); await delay(150);
     await delay(250);
     check("elegir un material lo guarda como preferencia", (await read(`window.__lg.ui().material`)) !== "glass");
     const tabsNamed = await read(`[...document.querySelectorAll('[role="tab"]')].every(t => t.getAttribute("aria-selected") !== null && t.title)`);
@@ -335,6 +345,8 @@ async function run(edge) {
     await regressions({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     // ───────── Liquid Glass 2.0 (Fase 3) ─────────
     await glass2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    // ───────── Liquid Glass 3.1 ─────────
+    await glass3({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
   } finally {
     if (page) { await page.send("Browser.close").catch(() => undefined); page.close(); } else browser.kill();
     await exited;

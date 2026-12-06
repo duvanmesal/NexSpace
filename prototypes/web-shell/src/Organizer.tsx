@@ -10,10 +10,10 @@ import {
   type Manifest,
   type Ui,
 } from "./bridge";
-import { ACCENTS, nativeReason, useAppearance, type NativeReport } from "./ui/appearance";
+import { useAppearance } from "./ui/appearance";
+import { AppearancePanel, isDirty, type SectionId } from "./ui/AppearancePanel";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { OPEN_TAB_KEY } from "./Dock";
-import { shortcutFromEvent } from "./engine/text";
 import { STANDARD_SIZE } from "./engine/layout";
 
 const TABS = [
@@ -24,24 +24,6 @@ const TABS = [
   { id: "look", name: "Apariencia", icon: <Palette /> },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
-
-const MATERIALS: Array<{ id: Ui["material"]; name: string; text: string }> = [
-  { id: "native", name: "Acrílico de Windows", text: "Desenfoque real del escritorio, si Windows lo permite" },
-  { id: "glass", name: "Cristal", text: "Translúcido, el predeterminado" },
-  { id: "reinforced", name: "Reforzado", text: "Más opaco, para fotos con detalle" },
-  { id: "solid", name: "Sólido", text: "Sin transparencia, el más ligero" },
-  { id: "system", name: "Automático", text: "Acrílico si está disponible; sólido si Windows reduce la transparencia" },
-];
-const DENSITIES: Array<{ id: Ui["tileSize"]; name: string; text: string }> = [
-  { id: "compact", name: "Compacto", text: "Más elementos por página" },
-  { id: "comfortable", name: "Cómodo", text: "Equilibrado" },
-  { id: "large", name: "Grande", text: "Iconos amplios" },
-];
-const DOCK_SIZES = [
-  { size: 36, name: "Compacto" },
-  { size: 44, name: "Mediano" },
-  { size: 56, name: "Grande" },
-];
 
 export function Organizer() {
   const sh = useShell();
@@ -69,14 +51,24 @@ export function Organizer() {
   }, [sh.tick, sh.retry]);
 
   const ui = data?.ui ?? DEFAULT_UI;
-  const look = useAppearance(data?.ui);
+  // Appearance draft: this window shows it live; other windows change only on «Aplicar».
+  const [draft, setDraft] = useState<Ui>();
+  const [section, setSection] = useState<SectionId>("styles");
+  const [lookContainer, setLookContainer] = useState<string | null>(null);
+  const dirty = isDirty(ui, draft);
+  const look = useAppearance(draft ?? data?.ui);
 
   // The dock asks for a tab through shared storage; honour it on load and while open.
   useEffect(() => {
     const read = () => {
-      const wanted = localStorage.getItem(OPEN_TAB_KEY)?.split(":")[0];
+      const [wanted, extra] = localStorage.getItem(OPEN_TAB_KEY)?.split(":") ?? [];
       if (wanted && TABS.some((t) => t.id === wanted)) {
         setTab(wanted as TabId);
+        // "look:<containerId>:<time>" comes from a container's «Apariencia de este contenedor…».
+        if (wanted === "look" && extra && /^[0-9a-f-]{8,}$/i.test(extra)) {
+          setSection("containers");
+          setLookContainer(extra);
+        }
         localStorage.removeItem(OPEN_TAB_KEY);
       }
     };
@@ -91,11 +83,24 @@ export function Organizer() {
       if (e.key !== "Escape") return;
       e.preventDefault();
       if (sh.form) sh.setForm(undefined);
-      else sh.run(() => native("dismiss"));
+      else close();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [sh.form]);
+  }, [sh.form, dirty]);
+
+  /** Closing with pending appearance changes asks first; discarding leaves nothing persisted. */
+  function close() {
+    if (!dirty) return sh.run(() => native("dismiss"));
+    sh.ask({
+      title: "Hay cambios de apariencia sin aplicar. ¿Descartarlos y cerrar?",
+      confirm: "Descartar y cerrar",
+      apply: async () => {
+        setDraft(undefined);
+        await native("dismiss");
+      },
+    });
+  }
 
   // Keep the selected tab visible when the strip has to scroll in a compact window.
   useEffect(() => {
@@ -108,16 +113,15 @@ export function Organizer() {
   const rename = (title: string, current: string, op: string, fields: Fields) =>
     sh.ask({ title, value: current, confirm: "Guardar", apply: (name) => act(op, { ...fields, name }) });
   const remove = (title: string, op: string, fields: Fields) => sh.ask({ title, confirm: "Quitar", apply: () => act(op, fields) });
-  const setUi = (patch: Partial<Ui>) => sh.run(() => act("setUi", { ui: { ...ui, ...patch } }));
 
   return (
-    <main className="nx-card glass nx-organizer organizer">
+    <main className={"nx-card glass nx-organizer organizer" + (tab === "look" ? " is-look" : "")}>
       <header className="nx-head">
         <span className="nx-mark-box" aria-hidden="true">
           <Settings2 className="nx-mark" aria-hidden="true" />
         </span>
         <h1 className="nx-title">Espacio de trabajo</h1>
-        <Button name="Cerrar" className="nx-tool" action={() => sh.run(() => native("dismiss"))}>
+        <Button name="Cerrar" className="nx-tool" action={close}>
           <X />
         </Button>
       </header>
@@ -145,6 +149,7 @@ export function Organizer() {
           >
             {t.icon}
             <span className="nx-tab-name">{t.name}</span>
+            {t.id === "look" && dirty && <span className="nx-pending" aria-label="cambios sin aplicar" />}
           </button>
         ))}
       </nav>
@@ -156,7 +161,11 @@ export function Organizer() {
           <CategoriesTab data={data} act={act} sh={sh} rename={rename} remove={remove} link={link} setLink={setLink} />
         )}
         {data && tab === "profiles" && <ProfilesTab data={data} act={act} sh={sh} rename={rename} />}
-        {data && tab === "look" && <LookTab data={data} ui={ui} setUi={setUi} act={act} sh={sh} report={look?.report} fallback={look?.resolved.fallback ?? null} />}
+        {data && tab === "look" && (
+          <AppearancePanel data={data} saved={ui} draft={draft} setDraft={setDraft} act={act} sh={sh} report={look?.report}
+            fallback={look?.resolved.fallback ?? null} compensated={!!look?.resolved.tokens?.compensated} alpha={look?.resolved.tokens?.alpha ?? 1}
+            section={section} setSection={setSection} container={lookContainer} setContainer={setLookContainer} />
+        )}
       </section>
       <footer className="nx-foot">
         <button type="button" className="nx-btn" onClick={() => sh.run(() => native("recover"))}>
@@ -495,149 +504,3 @@ function ProfilesTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh: 
   );
 }
 
-/* ───────── Apariencia ───────── */
-function LookTab({ data, ui, setUi, act, sh, report, fallback }: { data: Manifest; ui: Ui; setUi: (p: Partial<Ui>) => void; act: Act; sh: Shell; report?: NativeReport; fallback: string | null }) {
-  const [recording, setRecording] = useState<"searchShortcut" | "globalSearchShortcut" | null>(null);
-  const dockSize = data.dock?.size ?? 44;
-  // Without a native request this window has no report yet: ask the host only for the availability.
-  const [probe, setProbe] = useState<NativeReport>();
-  useEffect(() => {
-    if (!report) invoke<NativeReport>("material", { native: false }).then(setProbe, () => setProbe(undefined));
-  }, [report]);
-  const info = report ?? probe;
-
-  useEffect(() => {
-    if (!recording) return;
-    const key = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.key === "Escape") return setRecording(null);
-      const chord = shortcutFromEvent(e);
-      if (!chord) return;
-      setRecording(null);
-      setUi({ [recording]: chord });
-    };
-    window.addEventListener("keydown", key, true);
-    return () => window.removeEventListener("keydown", key, true);
-  }, [recording, ui]);
-
-  return (
-    <>
-      <div className="nx-group">
-        <h3 id="nx-h-material">Material</h3>
-        <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-material" aria-describedby="nx-material-status" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          {MATERIALS.map((m) => (
-            <button key={m.id} type="button" role="radio" aria-checked={ui.material === m.id} onClick={() => setUi({ material: m.id })}>
-              {m.name}
-              <small>{m.text}</small>
-            </button>
-          ))}
-        </div>
-        <p id="nx-material-status" className="nx-note" role="status" style={{ margin: 0 }}>
-          {info?.active
-            ? "Acrílico de Windows activo en esta ventana." + (info.forced ? " (Forzado solo para pruebas aisladas.)" : "")
-            : info?.support?.native === false || (ui.material === "native" && fallback)
-              ? "Acrílico de Windows · " + nativeReason(fallback ?? info?.support?.reason)
-              : "El acrílico de Windows se aplica solo cuando el sistema lo permite."}
-        </p>
-      </div>
-      <div className="nx-group">
-        <h3 id="nx-h-accent">Color de acento</h3>
-        <div className="nx-swatches" role="radiogroup" aria-labelledby="nx-h-accent">
-          {ACCENTS.map((a) => (
-            <button
-              key={a.key}
-              type="button"
-              role="radio"
-              className="nx-swatch"
-              title={a.name}
-              aria-label={a.name}
-              aria-checked={ui.accent === a.hex || (ui.accent === "system" && a.key === "sea-glass")}
-              style={{ background: a.hex }}
-              onClick={() => setUi({ accent: a.hex })}
-            />
-          ))}
-          <label className="nx-note" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <input
-              type="color"
-              aria-label="Color personalizado"
-              value={/^#[0-9a-f]{6}$/i.test(ui.accent) ? ui.accent : "#7fd1c2"}
-              onChange={(e) => setUi({ accent: e.target.value })}
-            />
-            Personalizado
-          </label>
-        </div>
-        <p className="nx-note" style={{ margin: 0 }}>El contraste se ajusta solo para que el texto y el foco sigan siendo legibles.</p>
-      </div>
-      <div className="nx-group">
-        <h3 id="nx-h-density">Tamaño de iconos</h3>
-        <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-density">
-          {DENSITIES.map((d) => (
-            <button key={d.id} type="button" role="radio" aria-checked={ui.tileSize === d.id} onClick={() => setUi({ tileSize: d.id })}>
-              {d.name}
-              <small>{d.text}</small>
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="nx-group">
-        <h3 id="nx-h-motion">Movimiento</h3>
-        <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-motion" style={{ gridTemplateColumns: "1fr 1fr" }}>
-          <button type="button" role="radio" aria-checked={ui.motion !== "reduced"} onClick={() => setUi({ motion: "system" })}>
-            Seguir al sistema<small>Respeta «Efectos de animación» de Windows</small>
-          </button>
-          <button type="button" role="radio" aria-checked={ui.motion === "reduced"} onClick={() => setUi({ motion: "reduced" })}>
-            Reducir animaciones<small>Sin transiciones</small>
-          </button>
-        </div>
-      </div>
-      <div className="nx-group">
-        <h3 id="nx-h-dock-layout">NexDock</h3>
-        <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-dock-layout">
-          <button type="button" role="radio" aria-checked={!data.vertical && dockSize !== 36} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); if (dockSize === 36) await act("dockSize", { index: 44 }); })}>
-            Horizontal<small>Centrado abajo</small>
-          </button>
-          <button type="button" role="radio" aria-checked={data.vertical} onClick={() => sh.run(() => act("vertical", { flag: true }))}>
-            Vertical<small>En el borde izquierdo</small>
-          </button>
-          <button type="button" role="radio" aria-checked={!data.vertical && dockSize === 36} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); await act("dockSize", { index: 36 }); })}>
-            Compacto<small>Horizontal y más bajo</small>
-          </button>
-        </div>
-        <h3 id="nx-h-dock">Tamaño de NexDock</h3>
-        <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-dock">
-          {DOCK_SIZES.map((d) => (
-            <button key={d.size} type="button" role="radio" aria-checked={dockSize === d.size} onClick={() => sh.run(() => act("dockSize", { index: d.size }))}>
-              {d.name}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="nx-group">
-        <h3>Atajos de búsqueda</h3>
-        {(
-          [
-            ["searchShortcut", "Buscar en el contenedor"],
-            ["globalSearchShortcut", "Buscar en NexSpace"],
-          ] as const
-        ).map(([field, text]) => (
-          <div className="nx-line" key={field}>
-            <span className="grow">{text}</span>
-            <kbd className="nx-kbd">{recording === field ? "Pulsa la combinación…" : ui[field]}</kbd>
-            <button type="button" className="nx-btn" onClick={() => setRecording(recording === field ? null : field)}>
-              {recording === field ? "Cancelar" : "Cambiar"}
-            </button>
-          </div>
-        ))}
-        <p className="nx-note" style={{ margin: 0 }}>
-          Evita Ctrl+Alt (AltGr) y las combinaciones de Windows. Requiere Ctrl, Mayús o Alt, o una tecla de función.
-        </p>
-      </div>
-      <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
-        <button type="button" className="nx-btn" onClick={() => sh.run(() => act("setUi", { ui: DEFAULT_UI }))}>
-          Restablecer apariencia
-        </button>
-      </div>
-    </>
-  );
-}
