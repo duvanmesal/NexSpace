@@ -1,0 +1,52 @@
+/*
+ * NexSpace · Liquid Glass 3.0 · capa de luz y volumen (Fase A).
+ * Solo añade tokens de luz y los aplica a superficies y controles. No cambia tintes ni opacidades de
+ * tokens.css: los contrastes validados por el arnés siguen valiendo.
+ * Reglas: nada de halos de color permanentes; el acento solo aparece en estados activos.
+ */
+:root {
+  /* Tokens LG3 (nombres de la directiva de diseño) */
+  --nx-glass-opacity: 1; /* multiplicador sobre --nx-wash; lo fija la preferencia de intensidad */
+  --nx-glass-blur: var(--nx-blur);
+  --nx-glass-reflection: rgba(255, 255, 255, 0.1); /* brillo especular del tercio superior */
+  --nx-glass-highlight: rgba(255, 255, 255, 0.5); /* borde superior iluminado */
+  --nx-glass-border: rgba(255, 255, 255, 0.09); /* resto del borde */
+  --nx-glass-shadow: 0 14px 30px rgba(0, 0, 0, 0.36), 0 2px 5px rgba(0, 0, 0, 0.3);
+  --nx-glass-shadow-contact: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --nx-control-lift: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+/* Superficie principal: luz cenital + reflejo + sombra ambiental de dos capas. */
+.nx-card {
+  border-top-color: var(--nx-glass-highlight);
+  border-color: var(--nx-glass-border);
+  box-shadow: var(--nx-glass-shadow), var(--nx-glass-shadow-contact), var(--nx-rim);
+}
+.nx-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--nx-glass-reflection), rgba(255, 255, 255, 0) 38%);
+}
+
+/* Controles con volumen: placa propia, no solo un fondo plano. */
+.nx-control,
+.nx-card header button,
+.nx-card .nx-pager button {
+  box-shadow: var(--nx-control-lift);
+}
+
+/* Material sólido y reforzado no necesitan reflejo: la luz sobre superficie opaca distrae. */
+:root[data-material="solid"] .nx-card::after,
+:root[data-material="reinforced"] .nx-card::after {
+  background: none;
+}
+
+/* Movimiento reducido o contraste alto: sin reflejo decorativo. */
+@media (forced-colors: active) {
+  .nx-card::after {
+    display: none;
+  }
+}
