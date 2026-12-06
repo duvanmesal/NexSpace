@@ -1,0 +1,719 @@
+{
+    "date":  "2026-12-06",
+    "build":  "61f3335 + cambios 3.2 (Build-Pilot verificado)",
+    "results":  [
+                    {
+                        "name":  "Piloto 3.2 · Oscuro · Liquid Glass: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "liquid",
+                                                 "dark",
+                                                 "rgba(14, 22, 38, 0.73)"
+                                             ],
+                                       "dock":  "liquid"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Oscuro · Frosted Glass: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "frosted",
+                                                 "dark",
+                                                 "rgba(60, 64, 72, 0.86)"
+                                             ],
+                                       "dock":  "frosted"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Oscuro · Fluent: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "fluent",
+                                                 "dark",
+                                                 "rgba(32, 32, 32, 1)"
+                                             ],
+                                       "dock":  "fluent"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Oscuro · Minimal: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "minimal",
+                                                 "dark",
+                                                 "rgba(24, 26, 30, 0.9)"
+                                             ],
+                                       "dock":  "minimal"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Oscuro · Solid: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "solid",
+                                                 "dark",
+                                                 "rgba(26, 32, 44, 1)"
+                                             ],
+                                       "dock":  "solid"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Claro · Liquid Glass: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "liquid",
+                                                 "light",
+                                                 "rgba(244, 248, 255, 0.68)"
+                                             ],
+                                       "dock":  "liquid"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Claro · Frosted Glass: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "frosted",
+                                                 "light",
+                                                 "rgba(228, 231, 236, 0.8)"
+                                             ],
+                                       "dock":  "frosted"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Claro · Fluent: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "fluent",
+                                                 "light",
+                                                 "rgba(243, 243, 243, 1)"
+                                             ],
+                                       "dock":  "fluent"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Claro · Minimal: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "minimal",
+                                                 "light",
+                                                 "rgba(250, 250, 251, 0.9)"
+                                             ],
+                                       "dock":  "minimal"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · Claro · Solid: contenedores y NexDock aplicados",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "s":  [
+                                                 "solid",
+                                                 "light",
+                                                 "rgba(240, 243, 248, 1)"
+                                             ],
+                                       "dock":  "solid"
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · adaptativo: «Aplicaciones» (3 elementos, 1 página) ajusta su alto a una fila",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "before":  [
+                                                      1200,
+                                                      24,
+                                                      386,
+                                                      272
+                                                  ],
+                                       "after":  [
+                                                     1200,
+                                                     24,
+                                                     386,
+                                                     142
+                                                 ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · adaptativo: los contenedores con varias páginas conservan su alto",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "files":  [
+                                                     24,
+                                                     24,
+                                                     386,
+                                                     272
+                                                 ],
+                                       "games":  [
+                                                     24,
+                                                     316,
+                                                     386,
+                                                     272
+                                                 ],
+                                       "apps":  [
+                                                    1200,
+                                                    24,
+                                                    386,
+                                                    142
+                                                ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · adaptativo: la esquina superior izquierda no se mueve",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "files":  [
+                                                     24,
+                                                     24,
+                                                     386,
+                                                     272
+                                                 ],
+                                       "games":  [
+                                                     24,
+                                                     316,
+                                                     386,
+                                                     272
+                                                 ],
+                                       "apps":  [
+                                                    1200,
+                                                    24,
+                                                    386,
+                                                    142
+                                                ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · adaptativo: cambiar de página no cambia el alto",
+                        "result":  "PASS",
+                        "detail":  [
+                                       272,
+                                       272,
+                                       272
+                                   ],
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · búsqueda en un contenedor adaptativo: resultados con el alto completo y vuelta al alto ajustado",
+                        "result":  "FAIL",
+                        "detail":  {
+                                       "hits":  1,
+                                       "searching":  272,
+                                       "closed":  272
+                                   },
+                        "note":  "FAIL del guion (dos Escape sintéticos en el mismo instante); repetido con pausas: PASS"
+                    },
+                    {
+                        "name":  "Piloto 3.2 · un contenedor bloqueado no se ajusta automáticamente",
+                        "result":  "PASS",
+                        "detail":  [
+                                       1200,
+                                       24,
+                                       386,
+                                       272
+                                   ],
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · al desbloquearlo vuelve a ajustarse",
+                        "result":  "FAIL",
+                        "detail":  [
+                                       1200,
+                                       24,
+                                       386,
+                                       272
+                                   ],
+                        "note":  "FAIL del guion (la búsqueda quedó abierta); repetido: PASS"
+                    },
+                    {
+                        "name":  "Piloto 3.2 · el modo se guarda (se relee «Adaptativo» desde NexCore)",
+                        "result":  "PASS",
+                        "detail":  "Adaptativo",
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · uniforme: los tres contenedores miden 400 × 288 (estándar)",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "files":  [
+                                                     24,
+                                                     24,
+                                                     400,
+                                                     288
+                                                 ],
+                                       "games":  [
+                                                     24,
+                                                     316,
+                                                     400,
+                                                     288
+                                                 ],
+                                       "apps":  [
+                                                    1200,
+                                                    24,
+                                                    400,
+                                                    288
+                                                ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · uniforme: sin tirador de redimensionado",
+                        "result":  "PASS",
+                        "detail":  0,
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · uniforme compacto: 336 × 272 para todos",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "files":  [
+                                                     24,
+                                                     24,
+                                                     336,
+                                                     272
+                                                 ],
+                                       "games":  [
+                                                     24,
+                                                     316,
+                                                     336,
+                                                     272
+                                                 ],
+                                       "apps":  [
+                                                    1200,
+                                                    24,
+                                                    336,
+                                                    272
+                                                ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · personalizado: cada contenedor recupera el tamaño guardado",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "files":  [
+                                                     24,
+                                                     24,
+                                                     386,
+                                                     272
+                                                 ],
+                                       "games":  [
+                                                     24,
+                                                     316,
+                                                     386,
+                                                     272
+                                                 ],
+                                       "apps":  [
+                                                    1200,
+                                                    24,
+                                                    386,
+                                                    272
+                                                ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · búsqueda en un contenedor adaptativo: resultados con el alto completo y vuelta al alto ajustado (repetición)",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "hits":  1,
+                                       "searching":  272,
+                                       "closed":  142,
+                                       "fitted":  142
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · bloquear devuelve el alto guardado y desbloquear vuelve a ajustarlo (repetición)",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "locked":  272,
+                                       "unlocked":  142
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · la vista previa muestra la distribución sin mover nada",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "after":  3,
+                                       "before":  3,
+                                       "note":  "El alto se ajusta a las filas ocupadas sin pasar del tamaño que les diste. Con varias páginas se mantiene el alto completo, así que cambiar de página no produce saltos. Los contenedores bloqueados conservan su tamaño."
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · organizar: sin solapes, dentro del área de trabajo y fuera de NexDock",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "after":  {
+                                                     "files":  [
+                                                                   20,
+                                                                   20,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "games":  [
+                                                                   20,
+                                                                   308,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "apps":  [
+                                                                  1514,
+                                                                  20,
+                                                                  386,
+                                                                  142
+                                                              ]
+                                                 },
+                                       "dock":  [
+                                                    790,
+                                                    945,
+                                                    340,
+                                                    70
+                                                ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · organizar: no cambia tamaños",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "before":  {
+                                                      "files":  [
+                                                                    24,
+                                                                    24,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "games":  [
+                                                                    24,
+                                                                    316,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "apps":  [
+                                                                   1200,
+                                                                   24,
+                                                                   386,
+                                                                   142
+                                                               ]
+                                                  },
+                                       "after":  {
+                                                     "files":  [
+                                                                   20,
+                                                                   20,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "games":  [
+                                                                   20,
+                                                                   308,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "apps":  [
+                                                                  1514,
+                                                                  20,
+                                                                  386,
+                                                                  142
+                                                              ]
+                                                 }
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · organizar: el contenido de los contenedores no cambia",
+                        "result":  "PASS",
+                        "detail":  8,
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · deshacer devuelve cada contenedor a su posición",
+                        "result":  "FAIL",
+                        "detail":  {
+                                       "before":  {
+                                                      "files":  [
+                                                                    24,
+                                                                    24,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "games":  [
+                                                                    24,
+                                                                    316,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "apps":  [
+                                                                   1200,
+                                                                   24,
+                                                                   386,
+                                                                   142
+                                                               ]
+                                                  },
+                                       "undone":  {
+                                                      "files":  [
+                                                                    20,
+                                                                    20,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "games":  [
+                                                                    20,
+                                                                    308,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "apps":  [
+                                                                   1514,
+                                                                   20,
+                                                                   386,
+                                                                   142
+                                                               ]
+                                                  }
+                                   },
+                        "note":  "Defecto real (sessionStorage por ventana); corregido con localStorage y repetido: PASS"
+                    },
+                    {
+                        "name":  "Piloto 3.2 · la vista previa muestra la distribución sin mover nada",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "after":  3,
+                                       "before":  3,
+                                       "note":  "El alto se ajusta a las filas ocupadas sin pasar del tamaño que les diste. Con varias páginas se mantiene el alto completo, así que cambiar de página no produce saltos. Los contenedores bloqueados conservan su tamaño."
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · organizar: sin solapes, dentro del área de trabajo y fuera de NexDock",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "after":  {
+                                                     "files":  [
+                                                                   20,
+                                                                   20,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "games":  [
+                                                                   20,
+                                                                   308,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "apps":  [
+                                                                  1514,
+                                                                  20,
+                                                                  386,
+                                                                  142
+                                                              ]
+                                                 },
+                                       "dock":  [
+                                                    790,
+                                                    945,
+                                                    340,
+                                                    70
+                                                ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · organizar: no cambia tamaños",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "before":  {
+                                                      "files":  [
+                                                                    24,
+                                                                    24,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "games":  [
+                                                                    24,
+                                                                    316,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "apps":  [
+                                                                   1200,
+                                                                   24,
+                                                                   386,
+                                                                   142
+                                                               ]
+                                                  },
+                                       "after":  {
+                                                     "files":  [
+                                                                   20,
+                                                                   20,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "games":  [
+                                                                   20,
+                                                                   308,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "apps":  [
+                                                                  1514,
+                                                                  20,
+                                                                  386,
+                                                                  142
+                                                              ]
+                                                 }
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · organizar: el contenido de los contenedores no cambia",
+                        "result":  "PASS",
+                        "detail":  8,
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · deshacer devuelve cada contenedor a su posición",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "before":  {
+                                                      "files":  [
+                                                                    24,
+                                                                    24,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "games":  [
+                                                                    24,
+                                                                    316,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "apps":  [
+                                                                   1200,
+                                                                   24,
+                                                                   386,
+                                                                   142
+                                                               ]
+                                                  },
+                                       "undone":  {
+                                                      "files":  [
+                                                                    24,
+                                                                    24,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "games":  [
+                                                                    24,
+                                                                    316,
+                                                                    386,
+                                                                    272
+                                                                ],
+                                                      "apps":  [
+                                                                   1200,
+                                                                   24,
+                                                                   386,
+                                                                   142
+                                                               ]
+                                                  }
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · NexDock vertical",
+                        "result":  "PASS",
+                        "detail":  [
+                                       12,
+                                       346,
+                                       70,
+                                       340
+                                   ],
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · NexDock vuelve a horizontal",
+                        "result":  "PASS",
+                        "detail":  [
+                                       790,
+                                       945,
+                                       340,
+                                       70
+                                   ],
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · iconos «Original» aplicados",
+                        "result":  "PASS",
+                        "detail":  "original",
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · iconos «Glass» aplicados",
+                        "result":  "PASS",
+                        "detail":  "glass",
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · con NexDock vertical el organizador avisa de que tapa «Juegos»",
+                        "result":  "PASS",
+                        "detail":  "NexDock tapa «Juegos». La distribución reserva su franja.",
+                        "note":  null
+                    },
+                    {
+                        "name":  "Piloto 3.2 · tras organizar, ningún contenedor queda bajo NexDock vertical",
+                        "result":  "PASS",
+                        "detail":  {
+                                       "after":  {
+                                                     "files":  [
+                                                                   98,
+                                                                   20,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "games":  [
+                                                                   98,
+                                                                   308,
+                                                                   386,
+                                                                   272
+                                                               ],
+                                                     "apps":  [
+                                                                  1514,
+                                                                  20,
+                                                                  386,
+                                                                  272
+                                                              ]
+                                                 },
+                                       "dock":  [
+                                                    12,
+                                                    346,
+                                                    70,
+                                                    340
+                                                ]
+                                   },
+                        "note":  null
+                    },
+                    {
+                        "name":  "Test-RealWebView.mjs (ratón físico)",
+                        "result":  "PASS",
+                        "detail":  "10/10",
+                        "note":  null
+                    }
+                ]
+}
