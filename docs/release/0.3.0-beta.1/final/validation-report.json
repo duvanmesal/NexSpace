@@ -1,0 +1,114 @@
+{
+  "product": "NexSpace",
+  "version": "0.3.0-beta.1",
+  "identifier": "com.duvanmesal.nexspace",
+  "architecture": "x64",
+  "channel": "beta",
+  "commit": "ab1999a16508df44a76adb34d9931e4432d705e2",
+  "branch": "experiment/tauri-nexcore",
+  "date": "2026-12-07",
+  "build": "ab1999a1-1fc7a421bcd54dddb5f3b32b151962b2",
+  "release": "artifacts/beta/windows/releases/0.3.0-beta.1/ab1999a1-1fc7a421",
+  "installer": {
+    "file": "NexSpace_0.3.0-beta.1_x64-setup.exe",
+    "bytes": 48030957,
+    "sha256": "0350184F6516394A61A5F45C9EDAA076600A759F3C7A87B2046F7DC7EE364F26",
+    "authenticode": "NotSigned"
+  },
+  "signature": {
+    "file": "NexSpace_0.3.0-beta.1_x64-setup.exe.sig",
+    "sha256": "C27425530B8D07FC410A0866340BCD61BEAF524BF16D786550FAEDE4A6AD5986",
+    "trustedComment": "file:NexSpace_0.3.0-beta.1_x64-setup.exe version:0.3.0-beta.1"
+  },
+  "latestJson": {
+    "sha256": "EDA80F775A19F9B172AF05993F5C844337E6B1DEA00C3EBD2662650F9F01EBCC",
+    "url": "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe"
+  },
+  "publicKeySha256": "363C3C542A72FD2C86A8B9C16D7F21301C7A0C5EFA07044ED389A5BDB406FEFB",
+  "checks": [
+    {
+      "name": "Clave pública definitiva confirmada en HEAD (ab1999a) y distinta de las de prueba",
+      "result": "PASS",
+      "evidence": "prod-config.json"
+    },
+    {
+      "name": "El instalador (descomprimido en memoria) contiene el NexSpace.exe construido, y este la clave pública definitiva",
+      "result": "PASS",
+      "evidence": "installer-contents.json"
+    },
+    {
+      "name": "Firma minisign del instalador con la clave definitiva; versión firmada; latest.json; URL; SHA256SUMS; build-manifest",
+      "result": "PASS",
+      "evidence": "verification.json"
+    },
+    {
+      "name": "Producción sin claves ni endpoint de prueba ni identidad Release Test (configuración, overlay, Git, instalador descomprimido)",
+      "result": "PASS",
+      "evidence": "prod-config.json"
+    },
+    {
+      "name": "Advertencia --no-sign: solo el paso de compilación sin empaquetar; la firma del actualizador se generó en el empaquetado",
+      "result": "PASS",
+      "evidence": "PUBLICACION.md"
+    },
+    {
+      "name": "Advertencia .rsrc merge failure: dos manifiestos idénticos (Common-Controls 6.0); icono y versión correctos; presente en todas las betas anteriores",
+      "result": "PASS",
+      "evidence": "PUBLICACION.md"
+    },
+    {
+      "name": "Payload final en entorno aislado (%TEMP%): persistencia, migración, esquema más nuevo rechazado",
+      "result": "PASS",
+      "evidence": "persistence-windows-beta.json"
+    },
+    {
+      "name": "Payload final en ejecución: clave de producción, endpoint GitHub updater-beta, interfaz «Verificada con la clave de NexSpace»",
+      "result": "PASS",
+      "evidence": [
+        "runtime-probe.json",
+        "p02-final-clave-produccion.jpg"
+      ]
+    },
+    {
+      "name": "Flujo de actualización del pipeline firmado en la identidad aislada (1366e22; código de la app idéntico a ab1999a)",
+      "result": "PASS",
+      "evidence": "../firma/rehearsal-results.json"
+    },
+    {
+      "name": "Instalación real sin cambios",
+      "result": "PASS",
+      "evidence": "real-compare.json"
+    }
+  ],
+  "notPerformed": [
+    {
+      "name": "Instalar el instalador final en este equipo",
+      "result": "BLOCKED",
+      "reason": "Lleva la identidad real (com.duvanmesal.nexspace): actualizaría la instalación 0.2.0-beta.1. Sus contenidos se verificaron descomprimiéndolo y ejecutando el payload en %TEMP%."
+    },
+    {
+      "name": "Instalar el instalador final como Release Test",
+      "result": "BLOCKED",
+      "reason": "La identidad se compila en el binario; un build Release Test es otro binario. El flujo se ensayó con el mismo código en 1366e22."
+    },
+    {
+      "name": "Búsqueda real contra GitHub antes de crear updater-beta (404)",
+      "result": "NOT_TESTED",
+      "reason": "Se evita publicando updater-beta junto con v0.3.0-beta.1."
+    },
+    {
+      "name": "Publicación en GitHub",
+      "result": "BLOCKED",
+      "reason": "Pendiente de autorización del propietario."
+    },
+    {
+      "name": "Rendimiento con la metodología de Fase 4",
+      "result": "NOT_TESTED"
+    },
+    {
+      "name": "Firma Authenticode",
+      "result": "NOT_TESTED",
+      "reason": "Fuera de alcance: SmartScreen avisará."
+    }
+  ]
+}

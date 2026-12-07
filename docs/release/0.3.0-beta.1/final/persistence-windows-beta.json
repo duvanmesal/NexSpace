@@ -1,0 +1,146 @@
+{
+  "status": "PASS",
+  "mode": "persistence",
+  "package": "C:\\Users\\<usuario>\\Documents\\NEXSPACE\\artifacts\\beta\\windows\\builds\\ab1999a1-1fc7a421bcd54dddb5f3b32b151962b2",
+  "buildId": "ab1999a1-1fc7a421bcd54dddb5f3b32b151962b2",
+  "gitSha": "ab1999a16508df44a76adb34d9931e4432d705e2",
+  "dirty": true,
+  "nativeEvidence": "C:\\Users\\<usuario>\\AppData\\Local\\Temp\\claude\\s\\587050225456\\scratchpad\\rr\\final3\\persistence\\windows-beta.json\\windows-beta.json",
+  "packageCheck": {
+    "installer": {
+      "signature": "NotSigned",
+      "sha256": "0350184F6516394A61A5F45C9EDAA076600A759F3C7A87B2046F7DC7EE364F26",
+      "file": "NexSpace_0.3.0-beta.1_x64-setup.exe",
+      "bytes": 48030957
+    },
+    "payloadFiles": 288,
+    "mappedResources": 286
+  },
+  "stage": "C:\\Users\\<usuario>\\AppData\\Local\\Temp\\NexSpace-Phase4-beta-ra0sjemn",
+  "data": "C:\\Users\\<usuario>\\AppData\\Local\\Temp\\NexSpace-Phase4-beta-yzdbnbcr",
+  "firstRun": {
+    "build": "ab1999a1-1fc7a421bcd54dddb5f3b32b151962b2",
+    "corePid": 19548,
+    "database": "\\\\?\\C:\\Users\\<usuario>\\AppData\\Local\\Temp\\NexSpace-Phase4-beta-yzdbnbcr\\floating.db",
+    "groups": [
+      {
+        "id": "906fea9e-fcd7-490e-a1ee-2fa046021897",
+        "isCollapsed": false,
+        "isPositionLocked": false,
+        "name": "Archivos",
+        "placement": {
+          "height": 288,
+          "monitorKey": "primary",
+          "width": 400,
+          "x": 24,
+          "y": 24
+        },
+        "shown": true
+      },
+      {
+        "id": "401b0228-7c35-4c3f-a138-30a6ab2e994f",
+        "isCollapsed": false,
+        "isPositionLocked": false,
+        "name": "Juegos",
+        "placement": {
+          "height": 288,
+          "monitorKey": "primary",
+          "width": 400,
+          "x": 24,
+          "y": 328
+        },
+        "shown": true
+      },
+      {
+        "id": "70f6c8cf-bc49-43de-9f2a-57e55ad7fa0f",
+        "isCollapsed": false,
+        "isPositionLocked": false,
+        "name": "Aplicaciones",
+        "placement": {
+          "height": 288,
+          "monitorKey": "primary",
+          "width": 400,
+          "x": 1200,
+          "y": 24
+        },
+        "shown": true
+      }
+    ],
+    "hostPid": 9044,
+    "profile": "00000000-0000-0000-0000-000000000001",
+    "windows": [
+      "group_00000000-0000-0000-0000-000000000001_906fea9e-fcd7-490e-a1ee-2fa046021897",
+      "group_00000000-0000-0000-0000-000000000001_70f6c8cf-bc49-43de-9f2a-57e55ad7fa0f",
+      "group_00000000-0000-0000-0000-000000000001_401b0228-7c35-4c3f-a138-30a6ab2e994f",
+      "dock"
+    ],
+    "observedProcesses": 12,
+    "remaining": [],
+    "duplicateChecked": true
+  },
+  "restart": {
+    "build": "ab1999a1-1fc7a421bcd54dddb5f3b32b151962b2",
+    "corePid": 24204,
+    "database": "\\\\?\\C:\\Users\\<usuario>\\AppData\\Local\\Temp\\NexSpace-Phase4-beta-yzdbnbcr\\floating.db",
+    "groups": [
+      {
+        "id": "906fea9e-fcd7-490e-a1ee-2fa046021897",
+        "isCollapsed": true,
+        "isPositionLocked": false,
+        "name": "Archivos",
+        "placement": {
+          "height": 288,
+          "monitorKey": "primary",
+          "width": 400,
+          "x": 24,
+          "y": 24
+        },
+        "shown": true
+      },
+      {
+        "id": "401b0228-7c35-4c3f-a138-30a6ab2e994f",
+        "isCollapsed": false,
+        "isPositionLocked": false,
+        "name": "Juegos",
+        "placement": {
+          "height": 288,
+          "monitorKey": "primary",
+          "width": 400,
+          "x": 24,
+          "y": 328
+        },
+        "shown": true
+      },
+      {
+        "id": "70f6c8cf-bc49-43de-9f2a-57e55ad7fa0f",
+        "isCollapsed": false,
+        "isPositionLocked": false,
+        "name": "Aplicaciones",
+        "placement": {
+          "height": 288,
+          "monitorKey": "primary",
+          "width": 400,
+          "x": 1200,
+          "y": 24
+        },
+        "shown": true
+      }
+    ],
+    "hostPid": 4272,
+    "profile": "b58cfda3-9106-4eb4-993f-f12d34b7a6e3",
+    "windows": [
+      "group_b58cfda3-9106-4eb4-993f-f12d34b7a6e3_401b0228-7c35-4c3f-a138-30a6ab2e994f",
+      "group_b58cfda3-9106-4eb4-993f-f12d34b7a6e3_70f6c8cf-bc49-43de-9f2a-57e55ad7fa0f",
+      "group_b58cfda3-9106-4eb4-993f-f12d34b7a6e3_906fea9e-fcd7-490e-a1ee-2fa046021897",
+      "dock"
+    ],
+    "observedProcesses": 12,
+    "remaining": [],
+    "duplicateChecked": false
+  },
+  "persistence": {
+    "referenceSha256": "2283063d4f51fe672285d8a4a88f64472195130a1bbec1f7e9c7f17260953c50",
+    "migrationBackup": "C:\\Users\\<usuario>\\AppData\\Local\\Temp\\NexSpace-Phase4-beta-a1666iod\\backups\\floating.db.pre-v3-8de65059144c4c51b3dcd0ca3c04b0fe.bak",
+    "newerSchemaRefused": true
+  }
+}

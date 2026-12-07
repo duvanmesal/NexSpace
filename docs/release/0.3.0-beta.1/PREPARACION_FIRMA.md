@@ -2,7 +2,9 @@
 
 Fecha: 2026-12-07 · rama `experiment/tauri-nexcore` · commit de herramientas `1366e22`.
 
-**Estado: PREPARADO, BLOQUEADO EN LA CLAVE DEL PROPIETARIO.** No se ha creado la clave definitiva, no hay nada publicado y la instalación real (0.2.0-beta.1) no se ha tocado.
+**Estado (histórico): PREPARADO.** Superado por el build firmado `ab1999a`: ver [PUBLICACION.md](PUBLICACION.md).
+
+**Estado original: PREPARADO, BLOQUEADO EN LA CLAVE DEL PROPIETARIO.** No se ha creado la clave definitiva, no hay nada publicado y la instalación real (0.2.0-beta.1) no se ha tocado.
 
 El candidato sin firma `b476e4a` (`NexSpace_0.3.0-beta.1_x64-setup.exe`, SHA-256 `8DBC4639…752A`) **no debe distribuirse**: se instalaría con el actualizador desactivado y esa copia nunca podría actualizarse sola. El instalador definitivo de beta.1 se generará con la clave del propietario.
 

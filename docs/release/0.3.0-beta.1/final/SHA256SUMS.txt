@@ -1,0 +1,4 @@
+eda80f775a19f9b172af05993f5c844337e6b1dea00c3ebd2662650f9f01ebcc  latest.json
+0350184f6516394a61a5f45c9edaa076600a759f3c7a87b2046f7dc7ee364f26  NexSpace_0.3.0-beta.1_x64-setup.exe
+c27425530b8d07fc410a0866340bcd61beaf524bf16d786550faede4a6ad5986  NexSpace_0.3.0-beta.1_x64-setup.exe.sig
+575309866ce59206c6bbadee65eddf9c9cf5e4f51d84de3b789fed9ed789a2af  release-notes.md

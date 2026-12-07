@@ -1,0 +1,1 @@
+{"version":"0.3.0-beta.1","unavailable":"smoke","keyKind":"production","endpoint":"https://github.com/duvanmesal/NexSpace/releases/download/updater-beta/latest.json","check":"refused:smoke","note":"Lanzado con --beta-smoke (datos en %TEMP%): el motivo smoke se evalúa después de la clave; sin smoke el actualizador queda activo.","shot":"p02-final-clave-produccion.png"}

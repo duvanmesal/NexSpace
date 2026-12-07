@@ -1,0 +1,147 @@
+{
+  "folder": "ab1999a1-1fc7a421",
+  "publicKeyId": "DEA2856CBDCC8DB9",
+  "version": "0.3.0-beta.1",
+  "installer": "NexSpace_0.3.0-beta.1_x64-setup.exe",
+  "bytes": 48030957,
+  "sha256": "0350184F6516394A61A5F45C9EDAA076600A759F3C7A87B2046F7DC7EE364F26",
+  "trustedComment": "timestamp:1796663911\tfile:NexSpace_0.3.0-beta.1_x64-setup.exe\tversion:0.3.0-beta.1",
+  "checks": [
+    {
+      "name": "un único instalador en la carpeta",
+      "result": "PASS",
+      "detail": "NexSpace_0.3.0-beta.1_x64-setup.exe"
+    },
+    {
+      "name": "latest.json: versión semver",
+      "result": "PASS",
+      "detail": "0.3.0-beta.1"
+    },
+    {
+      "name": "latest.json: versión = build-manifest",
+      "result": "PASS",
+      "detail": "0.3.0-beta.1 / 0.3.0-beta.1"
+    },
+    {
+      "name": "instalador nombrado con la versión",
+      "result": "PASS",
+      "detail": "NexSpace_0.3.0-beta.1_x64-setup.exe"
+    },
+    {
+      "name": "latest.json: notas presentes",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "latest.json: pub_date RFC 3339",
+      "result": "PASS",
+      "detail": "2026-12-07T17:18:33Z"
+    },
+    {
+      "name": "windows-x86_64-nsis: presente",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "windows-x86_64-nsis: url = <base>/NexSpace_0.3.0-beta.1_x64-setup.exe",
+      "result": "PASS",
+      "detail": "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe"
+    },
+    {
+      "name": "windows-x86_64-nsis: url https",
+      "result": "PASS",
+      "detail": "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe"
+    },
+    {
+      "name": "windows-x86_64-nsis: firma = archivo .sig",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "windows-x86_64: presente",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "windows-x86_64: url = <base>/NexSpace_0.3.0-beta.1_x64-setup.exe",
+      "result": "PASS",
+      "detail": "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe"
+    },
+    {
+      "name": "windows-x86_64: url https",
+      "result": "PASS",
+      "detail": "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe"
+    },
+    {
+      "name": "windows-x86_64: firma = archivo .sig",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "firma: algoritmo ED (BLAKE2b-512 + Ed25519)",
+      "result": "PASS",
+      "detail": "ED"
+    },
+    {
+      "name": "firma: id de clave = clave pública",
+      "result": "PASS",
+      "detail": "DEA2856CBDCC8DB9"
+    },
+    {
+      "name": "firma: verifica los bytes del instalador",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "firma: comentario de confianza autenticado",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "firma: file = instalador",
+      "result": "PASS",
+      "detail": "NexSpace_0.3.0-beta.1_x64-setup.exe"
+    },
+    {
+      "name": "firma: version = latest.json (requireSignedVersion)",
+      "result": "PASS",
+      "detail": "0.3.0-beta.1"
+    },
+    {
+      "name": "SHA256SUMS: latest.json",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "SHA256SUMS: NexSpace_0.3.0-beta.1_x64-setup.exe",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "SHA256SUMS: NexSpace_0.3.0-beta.1_x64-setup.exe.sig",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "SHA256SUMS: release-notes.md",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "SHA256SUMS incluye instalador, .sig y latest.json",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "build-manifest: hash del instalador",
+      "result": "PASS",
+      "detail": ""
+    },
+    {
+      "name": "build-manifest: hash de la clave pública",
+      "result": "PASS",
+      "detail": "production"
+    }
+  ],
+  "result": "PASS"
+}

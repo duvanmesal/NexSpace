@@ -1,0 +1,15 @@
+{
+    "version":  "0.3.0-beta.1",
+    "notes":  "NexSpace 0.3.0-beta.1 (beta para Windows 11 x64)\n\nNovedades\n- Liquid Glass 3.x: tamaños de contenedor, paginación, búsqueda y ordenación, distribución del escritorio. Aceptación visual provisional.\n- NexDock Taskbar 1.0: barra complementaria opcional, ajustada al contenido y centrada. La barra de Windows no se modifica. El modo clásico sigue siendo el predeterminado.\n- Actualizaciones en Configuración › Actualizaciones:\n  - búsqueda manual, canal beta o estable y búsqueda automática opcional (desactivada por defecto);\n  - paquetes firmados; nada se descarga ni se instala sin tu confirmación.\n\nDatos\n- Tus perfiles, contenedores, categorías, referencias, posiciones, apariencia, NexDock y preferencias se conservan.\n- Antes de instalar una actualización, y al abrir por primera vez una versión distinta, NexSpace guarda una copia de seguridad coherente de la biblioteca en %LOCALAPPDATA%\\com.duvanmesal.nexspace\\backups.\n\nNotas\n- El instalador no tiene firma Authenticode: Windows puede mostrar «Editor desconocido».\n- Si WebView2 no está instalado, el instalador descarga el bootstrapper de Microsoft, lo que requiere conexión a Internet.",
+    "pub_date":  "2026-12-07T17:18:33Z",
+    "platforms":  {
+                      "windows-x86_64-nsis":  {
+                                                  "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZW9vVnN2Y3lOdVVBTVBoUHVCeWtqYThuL3A1ODI4REFNcFZuWGl2aUdYakpnUm00Z0crZldDeWorZUpndFZYVys5S3FVRHBmK2d6R0FvN09nUEdNbHhqVGZQWklWYUEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjYzOTExCWZpbGU6TmV4U3BhY2VfMC4zLjAtYmV0YS4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjMuMC1iZXRhLjEKZVJZSkZYb3RxY0Ezcm9zNGF0b2drOHF6dUdmSlgweFJqaGlWQW00ZmVjZkxDb0tMdnZrcGhLLzUyaFNNNFRsZWdwejA3SGVmSGdlRU1DUGl6cUhVQkE9PQo=",
+                                                  "url":  "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe"
+                                              },
+                      "windows-x86_64":  {
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUZW9vVnN2Y3lOdVVBTVBoUHVCeWtqYThuL3A1ODI4REFNcFZuWGl2aUdYakpnUm00Z0crZldDeWorZUpndFZYVys5S3FVRHBmK2d6R0FvN09nUEdNbHhqVGZQWklWYUEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjYzOTExCWZpbGU6TmV4U3BhY2VfMC4zLjAtYmV0YS4xX3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjMuMC1iZXRhLjEKZVJZSkZYb3RxY0Ezcm9zNGF0b2drOHF6dUdmSlgweFJqaGlWQW00ZmVjZkxDb0tMdnZrcGhLLzUyaFNNNFRsZWdwejA3SGVmSGdlRU1DUGl6cUhVQkE9PQo=",
+                                             "url":  "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe"
+                                         }
+                  }
+}

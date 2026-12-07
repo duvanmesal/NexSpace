@@ -1,0 +1,42 @@
+{
+ "repoPublicKeyCommittedAtHead": true,
+ "publicKeyIsNotTest": true,
+ "confPubkeyEmptyInRepo": true,
+ "confEndpointsHttpsGithub": true,
+ "confNoInsecureFlags": true,
+ "confRequireSignedVersion": true,
+ "overlay": {
+  "keys": [
+   "bundle",
+   "plugins"
+  ],
+  "pubkeyIsProduction": true,
+  "noEndpointOverride": true,
+  "noInsecure": true,
+  "noIdentityOverride": true
+ },
+ "build": {
+  "identifier": "com.duvanmesal.nexspace",
+  "version": "0.3.0-beta.1",
+  "commit": "ab1999a16508df44a76adb34d9931e4432d705e2",
+  "keyKind": "production",
+  "endpointOverride": [
+   null,
+   null
+  ],
+  "publicKeySha256Matches": true
+ },
+ "repoFilesWithTestPublicKey": [],
+ "repoPrivateKeyFiles": [],
+ "installer": {
+  "decompressedBytes": 188675877,
+  "containsBuiltNexSpaceExe": true,
+  "productionPublicKey": 1,
+  "testPublicKeys": 0,
+  "testEndpoint": 0,
+  "testHttpLocalhost": 0,
+  "githubUpdaterEndpoint": 4,
+  "releaseTestIdentity": 0
+ },
+ "result": "PASS"
+}
