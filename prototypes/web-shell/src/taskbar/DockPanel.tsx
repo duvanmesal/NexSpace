@@ -10,6 +10,16 @@ import { PANEL_KEY, taskbarCall, useTaskbar, type PanelPayload } from "./useTask
 
 const close = () => void native("dismiss").catch(() => {});
 
+// The host fills the reused panel through window.__nxPanel. The panel component may be unmounted at that moment
+// (the same popup window was showing a category), so payloads are delivered through this small mailbox.
+let deliver: ((payload: PanelPayload | null) => void) | null = null;
+let pending: { payload: PanelPayload | null } | null = null;
+export function deliverPanel(payload: PanelPayload | null) {
+  if (deliver) deliver(payload);
+  else pending = { payload };
+}
+if (typeof window !== "undefined") window.__nxPanel = deliverPanel;
+
 declare global {
   interface Window {
     /** 0.3.0-beta.2 · The host fills the reused (pre-created) panel through this hook; null empties it on hide. */
@@ -33,12 +43,17 @@ export function DockPanel() {
   const live = useTaskbar(true);
   useEffect(() => {
     request<Manifest>("manifest", {}).then(setManifest).catch(sh.fail);
-    window.__nxPanel = (p) => {
+    deliver = (p) => {
       sh.setError("");
       setPayload(p);
       // Pinned apps and appearance may have changed while the panel was hidden (cheap: one NexCore read).
       if (p) request<Manifest>("manifest", {}).then(setManifest).catch(() => {});
     };
+    if (pending) {
+      const waiting = pending;
+      pending = null;
+      deliver(waiting.payload);
+    }
     const storage = (e: StorageEvent) => e.key === PANEL_KEY && setPayload(read());
     const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
     // Time the (reused) window became visible again, when WebView2 reports it (latency measurements only).
@@ -47,7 +62,7 @@ export function DockPanel() {
     addEventListener("storage", storage);
     addEventListener("keydown", esc);
     return () => {
-      delete window.__nxPanel;
+      deliver = null;
       document.removeEventListener("visibilitychange", seen);
       removeEventListener("storage", storage);
       removeEventListener("keydown", esc);

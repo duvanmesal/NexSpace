@@ -38,6 +38,9 @@ struct Runtime {
     /// 0.3.0-beta.2 · kind of the dock panel on screen, and the kind/time of the last one that closed.
     panel_kind: Mutex<Option<String>>,
     panel_closed: Mutex<Option<(String, std::time::Instant)>>,
+    /// 0.3.0-beta.2 (L2) · the single reusable category window («catpanel») and the category it shows now:
+    /// (profile, category id, open serial). None while it is hidden. Its scope is decided here, never by the page.
+    category_view: Mutex<Option<(String, String, u64)>>,
 }
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -72,6 +75,18 @@ fn group_label(profile: &str, id: &str) -> String {
 fn scope(label: &str) -> Option<(&str, &str, &str)> {
     let mut bits = label.split('_');
     Some((bits.next()?, bits.next()?, bits.next()?))
+}
+/// 0.3.0-beta.2 (L2) · the open category is drawn in NexDock's single reused popup window (the same one as the
+/// calendar, search and menus: only one of them is ever on screen), so categories cost no extra WebView.
+const CATEGORY_VIEW: &str = "dockpanel";
+/// Scope of a window: from its label, or — for the reused category window — the category it shows right now.
+/// A hidden category window has no scope, so it cannot act on any category.
+fn scope_of(app: &AppHandle, label: &str) -> Option<(String, String, String)> {
+    if label == CATEGORY_VIEW {
+        let view = app.state::<Runtime>().category_view.lock().ok()?.clone()?;
+        return Some(("category".into(), view.0, view.1));
+    }
+    scope(label).map(|(k, p, i)| (k.to_owned(), p.to_owned(), i.to_owned()))
 }
 #[derive(Clone, Copy)]
 struct Gesture {
@@ -368,11 +383,13 @@ fn hide_panel(app: &AppHandle) {
             }
             let _ = panel.eval("window.__nxPanel && window.__nxPanel(null)");
             let _ = panel.hide();
+            memory_target(&panel, true);
         }
     }
 }
 
-/// Creates the shared dock panel hidden, a moment after the Companion bar starts, so even the first open is fast.
+/// Creates the shared dock popup hidden, a moment after start, so even the first open is fast. It serves the
+/// Companion panels (calendar, search, menus) and the categories of NexDock in both modes.
 pub(crate) fn warm_panel(app: &AppHandle) {
     if app.get_webview_window("dockpanel").is_some() {
         return;
@@ -380,13 +397,15 @@ pub(crate) fn warm_panel(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(1500)).await;
-        if handle.get_webview_window("dockpanel").is_some() || !taskbar::companion(&handle) {
+        if handle.get_webview_window("dockpanel").is_some() {
             return;
         }
         if let Ok(monitor) = placement::primary(&handle) {
             let work = placement::area(&monitor);
             let s = monitor.scale_factor();
-            let _ = create_hidden(&handle, "dockpanel", "NexDock", Rect::new(work.x, work.y, 320. * s, 372. * s).fit(work)).await;
+            if let Ok(panel) = create_hidden(&handle, "dockpanel", "NexDock", Rect::new(work.x, work.y, 320. * s, 372. * s).fit(work)).await {
+                memory_target(&panel, true);
+            }
         }
     });
 }
@@ -400,11 +419,54 @@ pub(crate) fn refresh(app: &AppHandle) {
     }
 }
 fn dismiss(app: &AppHandle) -> Result<(), String> {
-    app.state::<Runtime>().active.lock().map_err(err)?.take();
+    let state = app.state::<Runtime>();
+    state.active.lock().map_err(err)?.take();
+    // The popup showing a category is hidden and emptied (its scope goes first, so a late request is refused).
+    // When it shows a Companion panel instead (calendar…), it is left alone.
+    let showing = state.category_view.lock().map_err(err)?.take().is_some();
+    if let Some(view) = app.get_webview_window(CATEGORY_VIEW).filter(|_| showing) {
+        let _ = view.eval("window.__nxCategory && window.__nxCategory(null)");
+        if view.is_visible().unwrap_or(false) {
+            view.hide().map_err(err)?;
+            memory_target(&view, true);
+        }
+    }
     for (k, w) in app.webview_windows() {
         if k.starts_with("category_") {
             w.destroy().map_err(err)?;
         }
+    }
+    Ok(())
+}
+
+/// 0.3.0-beta.2 (L2) · a reused window kept hidden asks WebView2 to use as little memory as it can
+/// (`MemoryUsageTargetLevel::Low`, WebView2 1.0.2210+); it goes back to normal right before it is shown.
+/// Best effort: older runtimes simply ignore it.
+pub(crate) fn memory_target(view: &WebviewWindow, low: bool) {
+    let _ = view.with_webview(move |w| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows_core::Interface;
+        if let Ok(core) = w.controller().CoreWebView2() {
+            if let Ok(v19) = core.cast::<ICoreWebView2_19>() {
+                let level = if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+                let _ = v19.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
+}
+
+/// Shows the category window once its page has drawn the requested category (or after a safety delay).
+fn reveal_category(app: &AppHandle, serial: u64) -> Result<(), String> {
+    let current = app.state::<Runtime>().category_view.lock().map_err(err)?.as_ref().map(|v| v.2);
+    if current != Some(serial) {
+        return Ok(()); // closed or replaced meanwhile
+    }
+    let view = app.get_webview_window(CATEGORY_VIEW).ok_or("not-found")?;
+    if !view.is_visible().unwrap_or(false) {
+        view.show().map_err(err)?;
+        view.set_focus().map_err(err)?;
     }
     Ok(())
 }
@@ -447,6 +509,13 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
             }
         }
     }
+    // The reused category window closes when its category or profile is gone (same rule as the old windows).
+    let shown = state.category_view.lock().map_err(err)?.clone();
+    if let Some((p, id, _)) = shown {
+        if p != profile || !categories.iter().any(|c| c["id"] == id.as_str()) {
+            dismiss(app)?;
+        }
+    }
     let dock_key = data["dockMonitor"].as_str().unwrap_or_default();
     let dock_monitor = placement::named(app, dock_key)?;
     let work = placement::area(&dock_monitor);
@@ -475,7 +544,8 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
         // A missing or failing agent never blocks the dock: its modules show the provider as unavailable.
         trace_displays(app, "taskbar-agent", json!({"error": e}));
     }
-    if !bar.companion {
+    // The shared popup exists while something can use it: Companion panels or NexDock categories.
+    if !bar.companion && categories.is_empty() {
         if let Some(panel) = app.get_webview_window("dockpanel") {
             let _ = panel.destroy();
         }
@@ -583,11 +653,12 @@ async fn place_for_layout(window: &WebviewWindow, rect: Rect, saved_monitor: &st
     }
     place(window, rect)
 }
-fn authorized(label: &str, r: &Action) -> bool {
+fn authorized(label: &str, owner: Option<(String, String, String)>, r: &Action) -> bool {
     // The taskbar panel (calendar, window list, search results) reads the library and opens what it finds.
-    if label == "dockpanel" {
+    if label == "dockpanel" && (matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi") || owner.is_none()) {
         return matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi");
     }
+    // Otherwise the dock popup shows a category (owner = that category) and follows the category rules below.
     if label == "dock" || label == "organize" {
         return matches!(r.op.as_str(), "manifest")
             || label == "dock" && r.op == "setUi"
@@ -611,11 +682,12 @@ fn authorized(label: &str, r: &Action) -> bool {
                         | "dockSpacing"
                 );
     }
-    let Some((kind, p, id)) = scope(label) else {
+    let Some((kind, p, id)) = owner else {
         return false;
     };
-    if r.profile.as_deref() != Some(p)
-        || r.target.as_deref() != Some(id)
+    let kind = kind.as_str();
+    if r.profile.as_deref() != Some(p.as_str())
+        || r.target.as_deref() != Some(id.as_str())
         || r.category != (kind == "category")
     {
         return false;
@@ -652,7 +724,7 @@ fn material(window: WebviewWindow, native: bool) -> Result<Value, String> {
 
 #[tauri::command]
 async fn library(window: WebviewWindow, request: Action) -> Result<Value, String> {
-    if !authorized(window.label(), &request) {
+    if !authorized(window.label(), scope_of(window.app_handle(), window.label()), &request) {
         return Err("invalid-window".into());
     }
     let app = window.app_handle();
@@ -697,7 +769,7 @@ async fn add_paths(
     source: &str,
     batch: Option<u64>,
 ) -> Result<(), String> {
-    let (kind, p, id) = scope(label).ok_or("invalid-window")?;
+    let (kind, p, id) = scope_of(app, label).ok_or("invalid-window")?;
     let mut failures = 0;
     let mut last = String::new();
     for path in paths {
@@ -774,7 +846,7 @@ fn trace_displays(app: &AppHandle, stage: &str, detail: Value) {
 fn native_drop(win: &tauri::Window, event: &DragDropEvent) {
     let app = win.app_handle();
     let label = win.label();
-    let accepted = scope(label).is_some_and(|(kind, _, _)| matches!(kind, "group" | "category"));
+    let accepted = scope_of(app, label).is_some_and(|(kind, _, _)| matches!(kind.as_str(), "group" | "category"));
     let scale = win.scale_factor().unwrap_or(1.0);
     let batch = matches!(event, DragDropEvent::Drop { .. }).then(|| {
         app.state::<Runtime>()
@@ -831,39 +903,80 @@ fn native_drop(win: &tauri::Window, event: &DragDropEvent) {
     }
 }
 
+/// 0.3.0-beta.2 · Windows «Open» dialog that returns the shortcuts the user chose, not their destinations
+/// (`FOS_NODEREFERENCELINKS`): a «.lnk» added or located stays a shortcut, as with drag-and-drop. Local file-system
+/// items only. `None` when cancelled. Runs on its own (blocking) thread with its own COM apartment.
+fn pick_files(owner: isize, title: &str, multiple: bool) -> Result<Option<Vec<PathBuf>>, String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NODEREFERENCELINKS, FOS_PATHMUSTEXIST, SIGDN_FILESYSPATH};
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let result = (|| -> windows::core::Result<Option<Vec<PathBuf>>> {
+            let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            let mut options = dialog.GetOptions()? | FOS_NODEREFERENCELINKS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST;
+            if multiple {
+                options |= FOS_ALLOWMULTISELECT;
+            }
+            dialog.SetOptions(options)?;
+            dialog.SetTitle(&HSTRING::from(title))?;
+            if let Err(e) = dialog.Show(Some(HWND(owner as *mut _))) {
+                // HRESULT_FROM_WIN32(ERROR_CANCELLED): the user closed the dialog.
+                return if e.code().0 as u32 == 0x8007_04C7 { Ok(None) } else { Err(e) };
+            }
+            let items = dialog.GetResults()?;
+            let mut paths = Vec::new();
+            for i in 0..items.GetCount()? {
+                let name = items.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                let text = name.to_string();
+                CoTaskMemFree(Some(name.0 as *const _));
+                paths.push(PathBuf::from(text?));
+            }
+            Ok(Some(paths))
+        })();
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        result.map_err(err)
+    }
+}
+
 #[tauri::command]
 async fn pick(window: WebviewWindow, folder: bool, item: Option<String>) -> Result<(), String> {
-    let (kind, p, id) = scope(window.label()).ok_or("invalid-window")?;
+    let (kind, p, id) = scope_of(window.app_handle(), window.label()).ok_or("invalid-window")?;
     let owner = window.clone();
     // 0.3.0-beta.2 · «Localizar»: pick the new location of ONE broken reference; only its target changes.
     if let Some(item) = item {
         if item.len() != 36 {
             return Err("invalid-id".into());
         }
+        let hwnd = window.hwnd().map_err(err)?.0 as isize;
         let picked = tauri::async_runtime::spawn_blocking(move || {
-            let dlg = rfd::FileDialog::new().set_parent(&owner).set_title("Localizar el nuevo destino");
-            if folder { dlg.pick_folder() } else { dlg.pick_file() }
+            if folder {
+                Ok(rfd::FileDialog::new().set_parent(&owner).set_title("Localizar el nuevo destino").pick_folder())
+            } else {
+                pick_files(hwnd, "Localizar el nuevo destino", false).map(|p| p.and_then(|mut v| v.pop()))
+            }
         })
         .await
-        .map_err(err)?;
+        .map_err(err)??;
         if let Some(path) = picked.filter(|p| p.is_absolute()) {
             ipc(window.app_handle(), json!({"op":"relink","profile":p,"target":id,"category":kind=="category","item":item,"path":path})).await?;
             refresh(window.app_handle());
         }
         return Ok(());
     }
+    let hwnd = window.hwnd().map_err(err)?.0 as isize;
     let paths = tauri::async_runtime::spawn_blocking(move || {
-        let dlg = rfd::FileDialog::new()
-            .set_parent(&owner)
-            .set_title("Añadir referencias");
         if folder {
-            dlg.pick_folder().map(|p| vec![p])
+            Ok(rfd::FileDialog::new().set_parent(&owner).set_title("Añadir referencias").pick_folder().map(|p| vec![p]))
         } else {
-            dlg.pick_files()
+            pick_files(hwnd, "Añadir referencias", true)
         }
     })
     .await
-    .map_err(err)?;
+    .map_err(err)??;
     if let Some(paths) = paths {
         add_paths(window.app_handle(), window.label(), paths, "picker", None).await?;
     }
@@ -1267,19 +1380,49 @@ async fn surface(
                         f64::from(pos.y) - 276. * scale,
                     )
                 };
-                create(
-                    app,
-                    &format!("category_{p}_{id}"),
-                    cat["name"].as_str().unwrap_or("Categoría"),
-                    Rect::new(x, y, 256. * scale, 272. * scale).fit(placement::area(&monitor)),
-                )
-                .await?;
-                *state.active.lock().map_err(err)? = Some(id);
+                let r = Rect::new(x, y, 256. * scale, 272. * scale).fit(placement::area(&monitor));
+                // 0.3.0-beta.2 (L2): one reused window for every category. It is placed and told which category to
+                // draw while hidden; it becomes visible when the page reports the content drawn («reveal»).
+                hide_panel(app); // a Companion panel (calendar…) on screen gives way to the category
+                *state.panel_kind.lock().map_err(err)? = None;
+                let view = match app.get_webview_window(CATEGORY_VIEW) {
+                    Some(v) => v,
+                    None => create_hidden(app, CATEGORY_VIEW, "Categoría", r).await?,
+                };
+                place(&view, r)?;
+                memory_target(&view, false);
+                let _ = view.set_title(cat["name"].as_str().unwrap_or("Categoría"));
+                let serial = state.serial.fetch_add(1, Ordering::Relaxed) + 1;
+                *state.category_view.lock().map_err(err)? = Some((p.to_owned(), id.clone(), serial));
+                *state.active.lock().map_err(err)? = Some(id.clone());
+                let hook = json!({"profile": p, "id": id, "serial": serial});
+                view.eval(format!("window.__nxCategory && window.__nxCategory({hook})")).map_err(err)?;
+                // Safety net: a page that never reports (still loading, script error) is shown anyway.
+                let handle = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    let _ = reveal_category(&handle, serial);
+                });
             }
             refresh(app);
         }
-        "dismiss" if window.label().starts_with("category_") => {
-            let category = scope(window.label()).map(|(_, _, id)| id);
+        // The category page drew the category it was asked for: show it now.
+        "reveal" if window.label() == CATEGORY_VIEW => {
+            let serial = payload.as_deref().and_then(|v| v.parse::<u64>().ok()).ok_or("invalid-request")?;
+            reveal_category(app, serial)?;
+        }
+        // The category page asks which category to draw (first load of a window created on demand).
+        "categoryScope" if window.label() == CATEGORY_VIEW => {
+            if let Some((p, id, serial)) = state.category_view.lock().map_err(err)?.clone() {
+                let hook = json!({"profile": p, "id": id, "serial": serial});
+                window.eval(format!("window.__nxCategory && window.__nxCategory({hook})")).map_err(err)?;
+            }
+        }
+        "dismiss"
+            if window.label().starts_with("category_")
+                || window.label() == CATEGORY_VIEW && state.category_view.lock().map_err(err)?.is_some() =>
+        {
+            let category = scope_of(app, window.label()).map(|(_, _, id)| id);
             dismiss(app)?;
             refresh(app);
             if let (Some(dock), Some(id)) = (app.get_webview_window("dock"), category) {
@@ -1330,11 +1473,19 @@ async fn surface(
                     }
                 }
             }
+            // The popup may be showing a category: that category closes (only one popup at a time).
+            let showing_category = state.category_view.lock().map_err(err)?.is_some();
+            if showing_category {
+                dismiss(app)?;
+                refresh(app);
+            }
             let panel = match app.get_webview_window("dockpanel") {
                 Some(p) => p,
                 None => create_hidden(app, "dockpanel", "NexDock", r.fit(work)).await?,
             };
             place(&panel, r.fit(work))?;
+            let _ = panel.set_title("NexDock");
+            memory_target(&panel, false);
             *state.panel_kind.lock().map_err(err)? = Some(kind.to_owned());
             // The page renders the new content (its `__nxPanel` hook) before the window becomes visible.
             panel.eval(format!("window.__nxPanel ? window.__nxPanel({payload}) : (localStorage.setItem('nx-dockpanel', JSON.stringify({payload})), location.reload())")).map_err(err)?;
@@ -1493,7 +1644,9 @@ pub fn run() {
                 let app = win.app_handle().clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(150)).await;
-                    if let Some(panel) = app.get_webview_window("dockpanel") {
+                    // A category in the popup is not light-dismiss (as before); only the Companion panels are.
+                    let category = app.state::<Runtime>().category_view.lock().map(|v| v.is_some()).unwrap_or(false);
+                    if let Some(panel) = app.get_webview_window("dockpanel").filter(|_| !category) {
                         if !panel.is_focused().unwrap_or(false) && panel.is_visible().unwrap_or(false) {
                             hide_panel(&app);
                         }
@@ -1501,7 +1654,7 @@ pub fn run() {
                 });
             }
             if matches!(event, WindowEvent::Focused(false))
-                && matches!(scope(win.label()), Some(("group" | "category", _, _)))
+                && (win.label() == CATEGORY_VIEW || matches!(scope(win.label()), Some(("group" | "category", _, _))))
             {
                 if let Some(view) = win.app_handle().get_webview_window(win.label()) {
                     let _ = view.eval("window.dispatchEvent(new Event('panel-focus-lost'))");
@@ -1520,6 +1673,12 @@ pub fn run() {
                             "dockIsVisible": win.is_visible().ok()
                         }));
                     }
+                } else if label == CATEGORY_VIEW {
+                    api.prevent_close();
+                    let a = win.app_handle().clone();
+                    let _ = dismiss(&a);
+                    hide_panel(&a);
+                    refresh(&a);
                 } else if let Some((kind, profile, id)) = scope(&label) {
                     api.prevent_close();
                     let a = win.app_handle().clone();
@@ -1829,9 +1988,9 @@ async fn lifecycle(app: &AppHandle) -> Result<(), String> {
             None,
         )
         .await?;
-        if app
-            .get_webview_window(&format!("category_{profile}_{category}"))
-            .is_none()
+        let shown = app.state::<Runtime>().category_view.lock().map_err(err)?.clone();
+        if app.get_webview_window(CATEGORY_VIEW).is_none()
+            || shown.map(|(p, c, _)| (p, c)) != Some((profile.to_owned(), category.to_owned()))
         {
             return Err("popover-missing".into());
         }
@@ -1841,7 +2000,9 @@ async fn lifecycle(app: &AppHandle) -> Result<(), String> {
         )
         .await?;
         sync(app, false).await?;
-        if app.webview_windows().keys().any(|key| scope(key).is_some()) {
+        if app.webview_windows().keys().any(|key| scope(key).is_some())
+            || app.state::<Runtime>().category_view.lock().map_err(err)?.is_some()
+        {
             return Err("old-profile-window".into());
         }
         ipc(
@@ -1889,5 +2050,41 @@ mod size_tests {
         let logical = to_logical(579., 408., 1.5);
         assert_eq!(logical, (386., 272.));
         assert_eq!(to_physical(logical, 1.0), (386., 272.));
+    }
+}
+
+#[cfg(test)]
+mod dock_popup_tests {
+    use super::*;
+
+    const P: &str = "00000000-0000-0000-0000-000000000001";
+    const A: &str = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const B: &str = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    fn req(op: &str, target: Option<&str>) -> Action {
+        Action { op: op.into(), profile: Some(P.into()), target: target.map(Into::into), category: true, ..Default::default() }
+    }
+    fn showing(id: &str) -> Option<(String, String, String)> {
+        Some(("category".into(), P.into(), id.into()))
+    }
+
+    #[test]
+    fn the_dock_popup_without_a_category_keeps_its_panel_permissions_only() {
+        assert!(authorized("dockpanel", None, &req("manifest", None)));
+        assert!(authorized("dockpanel", None, &req("searchAll", None)));
+        assert!(!authorized("dockpanel", None, &req("page", Some(A))));
+        assert!(!authorized("dockpanel", None, &req("remove", Some(A))));
+    }
+
+    #[test]
+    fn the_dock_popup_acts_only_on_the_category_the_host_assigned() {
+        assert!(authorized("dockpanel", showing(A), &req("page", Some(A))));
+        assert!(authorized("dockpanel", showing(A), &req("import", Some(A))));
+        // A stale page still drawing the previous category cannot touch it, nor any other.
+        assert!(!authorized("dockpanel", showing(A), &req("page", Some(B))));
+        assert!(!authorized("dockpanel", showing(A), &req("remove", Some(B))));
+        // Container-only operations stay refused for a category.
+        assert!(!authorized("dockpanel", showing(A), &req("renameGroup", Some(A))));
+        // The panel operations keep working while a category is shown.
+        assert!(authorized("dockpanel", showing(A), &req("manifest", None)));
     }
 }

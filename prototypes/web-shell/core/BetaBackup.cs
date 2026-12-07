@@ -51,6 +51,16 @@ static partial class BetaBackup
             throw new InvalidDataException("La copia de seguridad no superó quick_check.");
         string sha;
         using (var stream = File.OpenRead(copy)) sha = Convert.ToHexString(SHA256.HashData(stream));
+        // 0.3.0-beta.2 · copies imported into NexSpace (<data>\imported\) are part of the library: back them up too,
+        // each one verified by SHA-256 against its source.
+        List<ImportedEntry> imported;
+        try { imported = CopyImported(Path.Combine(root, "imported"), Path.Combine(pending, "imported")); }
+        catch
+        {
+            // An incomplete backup is never left behind (only the new, unfinished folder is removed).
+            try { Directory.Delete(pending, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
         var manifest = new
         {
             kind = "nexspace-sqlite-backup",
@@ -65,10 +75,46 @@ static partial class BetaBackup
             sha256 = sha,
             userVersion,
             quickCheck = check,
+            imported = new { files = imported.Count, bytes = imported.Sum(f => f.Bytes), entries = imported },
         };
         File.WriteAllText(Path.Combine(pending, "manifest.json"), JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
         Directory.Move(pending, folder);
-        return JsonSerializer.Serialize(new { folder = Path.GetFileName(folder), manifest.sha256, manifest.bytes, manifest.userVersion, quickCheck = check });
+        return JsonSerializer.Serialize(new { folder = Path.GetFileName(folder), manifest.sha256, manifest.bytes, manifest.userVersion, quickCheck = check, importedFiles = imported.Count });
+    }
+
+    public sealed record ImportedEntry(string Path, long Bytes, string Sha256);
+
+    /// <summary>Copies the managed imports folder (if any) and verifies every copy; the source is only read.</summary>
+    static List<ImportedEntry> CopyImported(string source, string target)
+    {
+        var entries = new List<ImportedEntry>();
+        if (!Directory.Exists(source)) return entries;
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        {
+            var relative = Path.GetRelativePath(source, file);
+            var destination = Path.Combine(target, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            string expected;
+            using (var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                var buffer = new byte[81920];
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    hash.AppendData(buffer, 0, read);
+                    output.Write(buffer, 0, read);
+                }
+                expected = Convert.ToHexString(hash.GetHashAndReset());
+            }
+            string actual;
+            using (var check = File.OpenRead(destination)) actual = Convert.ToHexString(SHA256.HashData(check));
+            if (actual != expected) throw new InvalidDataException("La copia de un elemento importado no coincide.");
+            File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(file));
+            entries.Add(new ImportedEntry(relative.Replace('\\', '/'), new FileInfo(destination).Length, actual));
+        }
+        return entries;
     }
 
     /// <summary>

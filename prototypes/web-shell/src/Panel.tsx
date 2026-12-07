@@ -38,8 +38,8 @@ import {
   Palette,
 } from "lucide-react";
 import {
-  label,
   native,
+  surfaceKey,
   profile,
   request,
   role,
@@ -101,14 +101,28 @@ function Art({ row, art }: { row: Row; art: Record<string, string | null> }) {
   );
 }
 
-export function Panel() {
+/**
+ * `reveal`: in the reused category window (0.3.0-beta.2, L2) the host keeps the window hidden until the page has drawn
+ * the category it asked for; the page then reports that serial so only the current request is shown.
+ */
+export function Panel({ reveal }: { reveal?: number } = {}) {
   const sh = useShell();
+  const revealed = useRef(false);
+  const revealNow = () => {
+    if (reveal === undefined || revealed.current) return;
+    revealed.current = true;
+    requestAnimationFrame(() => {
+      // Benchmarks read when the content was drawn (epoch ms); the host shows the window right after this report.
+      (window as Window & { __nxCategoryDrawn?: { serial: number; at: number } }).__nxCategoryDrawn = { serial: reveal, at: performance.timeOrigin + performance.now() };
+      void native("reveal", { payload: String(reveal) }).catch(() => {});
+    });
+  };
   const popup = role === "category";
   const ownerFields = { profile, target, category: popup };
 
   const [page, setPage] = useState<Page>();
   const [total, setTotal] = useState(0);
-  const [pageNo, setPageNo] = useState(() => Number(sessionStorage.getItem("nx-page:" + label)) || 0);
+  const [pageNo, setPageNo] = useState(() => Number(sessionStorage.getItem("nx-page:" + surfaceKey())) || 0);
   const [direction, setDirection] = useState<"" | "next" | "prev">("");
   const [area, setArea] = useState({ width: 0, height: 0, chrome: 0 });
   /** Logical frame height reported by the host while the adaptive mode fits the window (undefined otherwise). */
@@ -175,7 +189,7 @@ export function Panel() {
 
   useEffect(() => {
     if (current !== pageNo) setPageNo(current);
-    sessionStorage.setItem("nx-page:" + label, String(current));
+    sessionStorage.setItem("nx-page:" + surfaceKey(), String(current));
   }, [current, pageNo]);
 
   // Adaptive height: ask the host for the height of the rows in use (null → the frame height). The host keeps the
@@ -218,12 +232,16 @@ export function Panel() {
         setPage(result);
         setTotal(result.total);
         sh.setError("");
+        revealNow();
         if (!ready.current) {
           ready.current = true;
           await native("ready");
         }
       } catch (e) {
-        if (live) sh.fail(e);
+        if (live) {
+          sh.fail(e);
+          revealNow();
+        }
       }
     })();
     return () => {

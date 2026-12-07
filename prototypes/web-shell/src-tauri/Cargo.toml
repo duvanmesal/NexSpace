@@ -14,6 +14,11 @@ rfd = { version = "0.18", default-features = false }
 global-hotkey = "0.10"
 tauri-plugin-updater = "=2.14.1"
 semver = "1"
+# 0.3.0-beta.2 (L2) · same versions Tauri/wry already use (no new crates): lower the memory target of hidden WebViews.
+webview2-com = "=0.39.1"
+windows-core = "=0.62.2"
+# 0.3.0-beta.2 · Open dialog that returns shortcuts themselves (FOS_NODEREFERENCELINKS); same version already in the tree.
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]

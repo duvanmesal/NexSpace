@@ -91,7 +91,26 @@ export type Fields = {
 };
 
 export const label = new URLSearchParams(location.search).get("floating") || "dock";
-export const [role, profile, target] = label.split("_");
+const bits = label.split("_");
+/**
+ * 0.3.0-beta.2 (L2) · NexDock's single popup window («dockpanel») also draws the open category: the host assigns
+ * it at each open (setCategoryScope) and clears it when the popup goes back to a Companion panel. Live bindings.
+ */
+export let role = bits[0];
+export let profile = bits[1];
+export let target = bits[2];
+export function setCategoryScope(p: string, id: string) {
+  role = "category";
+  profile = p;
+  target = id;
+}
+export function clearCategoryScope() {
+  role = bits[0];
+  profile = bits[1];
+  target = bits[2];
+}
+/** Per-surface key for remembered UI state (page number…); the dock popup keys it by the category it shows. */
+export const surfaceKey = () => (label === "dockpanel" && role === "category" ? `category_${profile}_${target}` : label);
 export const panel = role === "group" || role === "category";
 
 export const native = (op: string, extra: object = {}) => invoke("surface", { op, ...extra });

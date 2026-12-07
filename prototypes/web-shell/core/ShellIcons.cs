@@ -7,6 +7,7 @@ internal sealed class ShellIcons
     private const uint IconFlag = 0x100;
     private const uint UseFileAttributes = 0x10;
     private const uint LinkOverlay = 0x8000;
+    private const uint SysIconIndex = 0x4000;
     private readonly Dictionary<string, string?> cache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -31,8 +32,8 @@ internal sealed class ShellIcons
         png = plan switch
         {
             IconSource.None => null,
-            IconSource.Type => Encode(ReadAssociated(item.Target, 0x80, UseFileAttributes)),
-            _ => Encode(ReadAtSize(item.Target, pixels) ?? ReadAssociated(item.Target, 0, 0)),
+            IconSource.Type => Encode(ReadTypeAtSize(item.Target, pixels) ?? ReadAssociated(item.Target, 0x80, UseFileAttributes)),
+            _ => Encode(ReadOwn(item.Target, pixels) ?? ReadAssociated(item.Target, 0, 0)),
         };
         cache[key] = png;
         return (key, png);
@@ -99,6 +100,57 @@ internal sealed class ShellIcons
         catch (Exception e) when (e is ArgumentException or ExternalException) { return null; }
     }
 
+    /// <summary>
+    /// 0.3.0-beta.2 · Type icon at the requested size. SHGFI_ICON only gives the 32 px «large» icon, which looked
+    /// blurry when drawn at 48 px or more. The system image list is asked for its 48 px (or 256 px) image of the
+    /// extension instead, resolved from the extension only (the file is never opened), then reduced to the size.
+    /// </summary>
+    internal static Bitmap? ReadTypeAtSize(string target, int pixels)
+    {
+        try
+        {
+            if (SHGetFileInfo(target, 0x80, out var info, (uint)Marshal.SizeOf<ShellFileInfo>(), UseFileAttributes | SysIconIndex) == 0)
+                return null;
+            var iid = typeof(IImageList).GUID;
+            if (SHGetImageList(pixels > 48 ? 4 : 2, ref iid, out var list) < 0 || list is null) return null;
+            try
+            {
+                if (list.GetIcon(info.Index, 1, out var handle) < 0 || handle == 0) return null;
+                try
+                {
+                    using var icon = Icon.FromHandle(handle);
+                    using var full = icon.ToBitmap();
+                    if (full.Width == pixels) return (Bitmap)full.Clone();
+                    var scaled = new Bitmap(pixels, pixels, PixelFormat.Format32bppArgb);
+                    using var g = Graphics.FromImage(scaled);
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(full, 0, 0, pixels, pixels);
+                    return scaled;
+                }
+                finally { _ = DestroyIcon(handle); }
+            }
+            finally { _ = Marshal.ReleaseComObject(list); }
+        }
+        catch (Exception e) when (e is ArgumentException or ExternalException or InvalidCastException) { return null; }
+    }
+
+    /// <summary>
+    /// 0.3.0-beta.2 · The Internet Shortcut handler (.url/.website) only honours IconFile on an STA thread; from
+    /// NexCore's MTA threads every link got the blank document icon. Those files are read on a short-lived STA thread.
+    /// </summary>
+    static Bitmap? ReadOwn(string target, int pixels)
+    {
+        var ext = Path.GetExtension(target);
+        if (!(ext.Equals(".url", StringComparison.OrdinalIgnoreCase) || ext.Equals(".website", StringComparison.OrdinalIgnoreCase)) ||
+            Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+            return ReadAtSize(target, pixels);
+        Bitmap? result = null;
+        var worker = new Thread(() => result = ReadAtSize(target, pixels)) { IsBackground = true, Name = "NexSpace icon (STA)" };
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+        return worker.Join(TimeSpan.FromSeconds(5)) ? result : null;
+    }
+
     /// <summary>Shell icon of a parsing name (a path or shell:AppsFolder\AUMID) at the requested size, with alpha.</summary>
     internal static Bitmap? ReadAtSize(string target, int pixels)
     {
@@ -150,6 +202,20 @@ internal sealed class ShellIcons
         [PreserveSig] int GetImage(Size size, uint flags, out nint bitmap);
     }
 
+    /// <summary>IImageList (commctrl). Only GetIcon is called; the earlier slots keep the vtable order.</summary>
+    [ComImport, Guid("46EB5926-582E-4017-9FDF-E8998DAA0950"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IImageList
+    {
+        [PreserveSig] int Add(nint image, nint mask, out int index);
+        [PreserveSig] int ReplaceIcon(int i, nint icon, out int index);
+        [PreserveSig] int SetOverlayImage(int image, int overlay);
+        [PreserveSig] int Replace(int i, nint image, nint mask);
+        [PreserveSig] int AddMasked(nint image, int mask, out int index);
+        [PreserveSig] int Draw(nint parameters);
+        [PreserveSig] int Remove(int i);
+        [PreserveSig] int GetIcon(int i, int flags, out nint icon);
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ShellFileInfo
     {
@@ -175,6 +241,8 @@ internal sealed class ShellIcons
     private static extern nuint SHGetFileInfo(string path, uint attributes, out ShellFileInfo info, uint size, uint flags);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHCreateItemFromParsingName(string path, nint bindContext, ref Guid iid, out IShellItemImageFactory? item);
+    [DllImport("shell32.dll")]
+    private static extern int SHGetImageList(int list, ref Guid iid, out IImageList? images);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(nint icon);
     [DllImport("user32.dll")] private static extern nint GetDC(nint window);
     [DllImport("user32.dll")] private static extern int ReleaseDC(nint window, nint dc);

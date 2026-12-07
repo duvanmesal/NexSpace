@@ -286,13 +286,6 @@ pub fn remember(app: &AppHandle, cfg: &Config) {
     };
 }
 
-/// Companion mode as last applied by the layout pass.
-pub fn companion(app: &AppHandle) -> bool {
-    let state = app.state::<Taskbar>();
-    let companion = state.policy.lock().map(|p| p.0).unwrap_or(false);
-    companion
-}
-
 /// 0.3.0-beta.2 · Applies the visibility policy (see `visibility.rs`) to the dock. Called when the mode changes
 /// (every layout pass) and when the agent reports a full-screen change. A dock the user hid stays hidden: only a
 /// dock hidden by this policy is shown again.
