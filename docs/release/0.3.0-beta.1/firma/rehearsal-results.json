@@ -1,0 +1,43 @@
+[
+ {
+  "name": "Instalación del pipeline firmado: actualizador activo",
+  "result": "PASS",
+  "detail": {
+   "version": "0.3.0-beta.1",
+   "unavailable": null,
+   "keyKind": "test",
+   "endpoint": "http://127.0.0.1:8765/beta/latest.json"
+  }
+ },
+ {
+  "name": "Su propio latest.json (canal recién activado): al día",
+  "result": "PASS",
+  "detail": {
+   "state": "none",
+   "error": null
+  }
+ },
+ {
+  "name": "Ofrece 0.3.0-beta.2",
+  "result": "PASS",
+  "detail": {
+   "state": "available"
+  }
+ },
+ {
+  "name": "Descarga verificada con la clave incluida por el pipeline",
+  "result": "PASS",
+  "detail": {
+   "state": "ready",
+   "error": null
+  }
+ },
+ {
+  "name": "Tras actualizar: 0.3.0-beta.2, actualizador activo",
+  "result": "PASS",
+  "detail": {
+   "version": "0.3.0-beta.2",
+   "backup": null
+  }
+ }
+]

@@ -1,0 +1,15 @@
+{
+    "checkedUtc":  "2026-12-07T16:52:02.3099455Z",
+    "repo":  {
+                 "visibility":  "public",
+                 "defaultBranch":  "main"
+             },
+    "publicReleases":  0,
+    "tags":  0,
+    "endpoints":  {
+                      "https://github.com/duvanmesal/NexSpace/releases/download/updater-beta/latest.json":  404,
+                      "https://github.com/duvanmesal/NexSpace/releases/download/updater-stable/latest.json":  404
+                  },
+    "ghCli":  "no instalado",
+    "workflowOnDefaultBranch":  false
+}

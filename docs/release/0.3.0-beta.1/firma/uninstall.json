@@ -1,0 +1,11 @@
+{
+    "exit":  0,
+    "folderRemoved":  true,
+    "keyRemoved":  true,
+    "dataKept":  true,
+    "dbUnchanged":  true,
+    "backups":  [
+                    "20261207T165109Z-pre-update-0.3.0-beta.1-to-0.3.0-beta.2",
+                    "20261207T165118Z-version-change-0.3.0-beta.1-to-0.3.0-beta.2"
+                ]
+}

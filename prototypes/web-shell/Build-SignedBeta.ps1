@@ -24,7 +24,7 @@ param(
     [switch]$Rehearsal,
     [string]$RehearsalPublicKey,
     [string]$TestVersion,
-    [string]$TestEndpoint = 'http://127.0.0.1:8765'
+    [string]$TestEndpoint
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
@@ -35,7 +35,7 @@ $KeyPath = [IO.Path]::GetFullPath($KeyPath)
 if (!(Test-Path -LiteralPath $KeyPath)) { throw "No se encuentra la clave privada en $KeyPath (ver New-UpdaterKey.ps1)." }
 if ($KeyPath.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) { throw 'La clave privada no puede estar dentro del repositorio.' }
 if ($Rehearsal) {
-    if (!$RehearsalPublicKey -or !$TestVersion) { throw 'El ensayo requiere -RehearsalPublicKey (TEST-ONLY) y -TestVersion.' }
+    if (!$RehearsalPublicKey -or !$TestVersion -or !$TestEndpoint) { throw 'El ensayo requiere -RehearsalPublicKey (TEST-ONLY), -TestVersion y -TestEndpoint http://127.0.0.1:<puerto>.' }
     $pub = (Resolve-Path -LiteralPath $RehearsalPublicKey).Path
     $storage = Join-Path $repo 'artifacts/release-test/windows'
 } else {
@@ -75,8 +75,12 @@ if ($Rehearsal) { $verify += @('--expect-base', "$TestEndpoint/files/") }
 & node @verify
 if ($LASTEXITCODE) { throw "La verificación del paquete de actualización falló: $out" }
 $installer = Get-ChildItem -LiteralPath $out -Filter '*-setup.exe' | Select-Object -First 1
+$manifest = Get-Content -LiteralPath (Join-Path $out 'build-manifest.json') -Raw | ConvertFrom-Json
 [ordered]@{
     release = $out
+    version = $manifest.version
+    commit = $manifest.commit
+    tag = "v$($manifest.version) -> $($manifest.commit) ($($manifest.checks.tag))"
     installer = $installer.Name
     bytes = $installer.Length
     sha256 = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash

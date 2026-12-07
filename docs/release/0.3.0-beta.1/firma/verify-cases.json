@@ -1,0 +1,1 @@
+[{"caso":"positivo","exit":0,"esperado":0,"result":"PASS"},{"caso":"otra clave","exit":1,"esperado":1,"result":"PASS"},{"caso":"instalador alterado","exit":1,"esperado":1,"result":"PASS"},{"caso":"version anunciada distinta","exit":1,"esperado":1,"result":"PASS"},{"caso":"url a otro archivo","exit":1,"esperado":1,"result":"PASS"}]

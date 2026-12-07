@@ -1,0 +1,14 @@
+[
+ {"caso": "New-BetaRelease: ensamblar el candidato b476e4a sin firma del actualizador", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "Build-Pilot: build de publicación con una .pub TEST-ONLY", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "Build-Pilot: build de publicación firmado con clave privada TEST-ONLY", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "Build-Pilot: identidad aislada con la .pub de publicación", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "Build-Pilot: .pub de publicación no confirmada en HEAD", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "New-UpdaterKey -DisposableTest: crea el par sin mostrar la clave privada; carpeta solo del usuario", "esperado": "creado", "result": "PASS"},
+ {"caso": "New-UpdaterKey: segunda ejecución sobre la misma ruta (no sobrescribe; archivo intacto)", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "New-UpdaterKey: nombre no TEST-ONLY en modo prueba", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "New-UpdaterKey: ruta dentro del repositorio", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "New-UpdaterKey: nombre TEST-ONLY en modo publicación", "esperado": "rechazo", "result": "PASS"},
+ {"caso": "CLI 2.12.0 signer generate -w: la salida no contiene la clave privada; sin --force no sobrescribe", "esperado": "comprobado", "result": "PASS"},
+ {"caso": "Registro del ensayo Build-SignedBeta: sin clave privada ni contraseña", "esperado": "comprobado", "result": "PASS"}
+]

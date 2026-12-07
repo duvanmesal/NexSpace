@@ -110,3 +110,12 @@ Sigue sin firma (`NotSigned`). No se declara un editor verificado. Es independie
   - restaurar la copia de `backups\`, con NexSpace cerrado;
   - reinstalar la versión anterior desinstalando primero, porque `allowDowngrades` es `false`.
 - Las copias de seguridad crecen con cada actualización. La limpieza es manual.
+
+## Adenda 2026-12-07 · Firma de publicación
+
+- La clave definitiva la crea el propietario con `New-UpdaterKey.ps1`, fuera del repositorio y sin sobrescribir nunca. Solo la clave pública se confirma en Git.
+- Ruta de publicación preferida: local (`Build-SignedBeta.ps1` + subida manual a GitHub Releases). El workflow solo podrá ejecutarse cuando esté en `main`.
+- Una beta destinada a actualizarse no se distribuye sin firma del actualizador: `New-BetaRelease.ps1` lo impide salvo candidatos internos marcados «NO DISTRIBUIR». Por eso el candidato sin firma `b476e4a` queda como candidato interno.
+- Las claves de prueba y de publicación no se mezclan (guardas en `Build-Pilot.ps1`). `bench/Verify-UpdateRelease.mjs` verifica cada release como lo hará el actualizador instalado.
+- La release `updater-beta` se publica junto con la primera versión firmada, para que *Buscar actualizaciones* no encuentre un 404.
+- Detalle y evidencias: `docs/release/0.3.0-beta.1/PREPARACION_FIRMA.md`.

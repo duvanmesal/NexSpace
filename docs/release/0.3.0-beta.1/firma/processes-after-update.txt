@@ -1,0 +1,2 @@
+18204 NexSpaceReleaseTest.exe "%LOCALAPPDATA%\NexSpace Release Test\NexSpaceReleaseTest.exe" 
+10832 NexSpace.CorePilot.exe "%LOCALAPPDATA%\NexSpace Release Test\core/NexSpace.CorePilot.exe" --floating-beta %LOCALAPPDATA%\com.duvanmesal.nexspace.releasetest 0.3.0-beta.2

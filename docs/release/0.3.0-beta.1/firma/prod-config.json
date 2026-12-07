@@ -1,0 +1,22 @@
+{
+ "configPubkeyEmpty": true,
+ "configEndpointsHttpsGithub": true,
+ "configNoInsecureFlags": true,
+ "configRequireSignedVersion": true,
+ "configNoUpdaterArtifactsWithoutKey": true,
+ "identifier": "com.duvanmesal.nexspace",
+ "repoFilesWithTestPublicKey": [],
+ "productionFilesWithTestKeyOrEndpoint": [],
+ "docsOrToolingMentioningTestEndpoint": [
+  "docs/reports/NexSpace_Release_Ready_0.3.0_Beta_Resumen.html"
+ ],
+ "repoKeyFiles": [],
+ "payloadContainsLocalEndpoint": false,
+ "payloadContainsTestPubkey": false,
+ "installerContainsLocalEndpoint": false,
+ "installerContainsTestPubkey": false,
+ "payloadContainsGithubEndpoint": true,
+ "candidateUpdaterMetadata": null,
+ "candidateHasSig": false,
+ "result": "PASS"
+}
