@@ -135,13 +135,13 @@ export async function glass3(t) {
   await click('[role="tab"][id="tab-look"]');
   await delay(300);
   const sections = await read(`[...document.querySelectorAll(".nx-look-nav button")].map(b => b.id)`);
-  check("L6 Apariencia tiene 8 secciones", sections.length === 8, JSON.stringify(sections));
+  check("L6 Apariencia tiene 9 secciones (incluida NexDock Taskbar)", sections.length === 9, JSON.stringify(sections));
   let rendered = 0;
   for (const id of sections) {
     await click("#" + id);
     if (await read(`!!document.querySelector(".nx-look-section .nx-look-title") && !!document.querySelector(".nx-preview-card")`)) rendered++;
   }
-  check("L6 cada sección se muestra junto a la vista previa en vivo", rendered === 8, `${rendered}/8`);
+  check("L6 cada sección se muestra junto a la vista previa en vivo", rendered === 9, `${rendered}/9`);
   const fitsNav = await read(`(() => { const n = document.querySelector(".nx-look-nav").getBoundingClientRect(); return [...document.querySelectorAll(".nx-look-nav button")].every(b => { const r = b.getBoundingClientRect(); return r.right <= n.right + 1 && r.width >= 40; }); })()`);
   check("L6 la navegación cabe en la ventana", fitsNav);
   await read(`document.getElementById("look-styles").click()`); await delay(150);

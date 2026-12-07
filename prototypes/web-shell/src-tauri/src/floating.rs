@@ -1,4 +1,5 @@
 use crate::{
+    taskbar,
     beta::{self, BetaPaths},
     core::Core,
     err,
@@ -343,6 +344,10 @@ fn dismiss(app: &AppHandle) -> Result<(), String> {
 async fn sync(app: &AppHandle, recover: bool) -> Result<Value, String> {
     reconcile(app, recover, None).await
 }
+/// NexDock Taskbar: the agent's AppBar band changed, so the dock frame must follow.
+pub async fn resync(app: &AppHandle) -> Result<Value, String> {
+    sync(app, false).await
+}
 
 async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange<'_>>) -> Result<Value, String> {
     let state = app.state::<Runtime>();
@@ -380,14 +385,30 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     let work = placement::area(&dock_monitor);
     let scale = dock_monitor.scale_factor();
     let vertical = data["vertical"] == true;
-    let dock = dock_frame(
-        work,
-        scale,
-        vertical,
-        data["dock"]["size"].as_f64().unwrap_or(44.),
-        data["dock"]["spacing"].as_f64().unwrap_or(8.),
-        categories.len() + 2,
-    );
+    // NexDock Taskbar 1.0: in companion mode the dock is a modular bar sized by its own preferences.
+    let bar = taskbar::config(&data);
+    let dock = if bar.companion {
+        taskbar::frame(work, scale, &bar, vertical, taskbar::reserved(app), taskbar::fitted(app))
+    } else {
+        dock_frame(
+            work,
+            scale,
+            vertical,
+            data["dock"]["size"].as_f64().unwrap_or(44.),
+            data["dock"]["spacing"].as_f64().unwrap_or(8.),
+            categories.len() + 2,
+        )
+    };
+    taskbar::remember(app, &bar);
+    if let Err(e) = taskbar::ensure(app, &bar, (bar.height + 28.) * scale).await {
+        // A missing or failing agent never blocks the dock: its modules show the provider as unavailable.
+        trace_displays(app, "taskbar-agent", json!({"error": e}));
+    }
+    if !bar.companion {
+        if let Some(panel) = app.get_webview_window("dockpanel") {
+            let _ = panel.destroy();
+        }
+    }
     if let Some(w) = app.get_webview_window("dock") {
         place_for_layout(&w, dock, dock_key, change).await?;
         if recover {
@@ -488,8 +509,13 @@ async fn place_for_layout(window: &WebviewWindow, rect: Rect, saved_monitor: &st
     place(window, rect)
 }
 fn authorized(label: &str, r: &Action) -> bool {
+    // The taskbar panel (calendar, window list, search results) reads the library and opens what it finds.
+    if label == "dockpanel" {
+        return matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi");
+    }
     if label == "dock" || label == "organize" {
         return matches!(r.op.as_str(), "manifest")
+            || label == "dock" && r.op == "setUi"
             || label == "organize"
                 && matches!(
                     r.op.as_str(),
@@ -1097,7 +1123,7 @@ async fn surface(
     let state = app.state::<Runtime>();
     match op.as_str() {
         // The dock and any container may bring up the manager (a container opens its own appearance there).
-        "organize" if window.label() == "dock" || matches!(scope(window.label()), Some(("group", _, _))) => {
+        "organize" if matches!(window.label(), "dock" | "dockpanel") || matches!(scope(window.label()), Some(("group", _, _))) => {
             if let Some(w) = app.get_webview_window("organize") {
                 w.set_focus().map_err(err)?;
             } else {
@@ -1173,6 +1199,42 @@ async fn surface(
                 ));
             }
         }
+        // NexDock Taskbar: one shared panel above (or beside) the bar for the calendar, the windows of an app,
+        // search results and context menus. The kind travels in `category`; the panel reads its payload from
+        // shared storage. Opening the same kind again closes it.
+        "dockpanel" if window.label() == "dock" => {
+            let kind = category.as_deref().unwrap_or_default();
+            let (w, h) = match kind {
+                "calendar" => (320., 372.),
+                "windows" => (340., 300.),
+                "search" => (460., 460.),
+                "menu" => (280., 260.),
+                "start" => (300., 260.),
+                _ => return Err("unsupported-operation".into()),
+            };
+            if let Some(old) = app.get_webview_window("dockpanel") {
+                let _ = old.destroy();
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+            let pos = window.outer_position().map_err(err)?;
+            let size = window.outer_size().map_err(err)?;
+            let monitor = window.current_monitor().map_err(err)?.unwrap_or(placement::primary(app)?);
+            let scale = monitor.scale_factor();
+            let work = placement::area(&monitor);
+            let (pw, ph) = (w * scale, h * scale);
+            let a = anchor.unwrap_or(0.) * scale;
+            let vertical = size.height > size.width;
+            let r = if vertical {
+                Rect::new(f64::from(pos.x) + f64::from(size.width) + 4. * scale, f64::from(pos.y) + a - ph / 2., pw, ph)
+            } else if f64::from(pos.y) < work.y + work.height / 2. {
+                Rect::new(f64::from(pos.x) + a - pw / 2., f64::from(pos.y) + f64::from(size.height) + 4. * scale, pw, ph)
+            } else {
+                Rect::new(f64::from(pos.x) + a - pw / 2., f64::from(pos.y) - ph - 4. * scale, pw, ph)
+            };
+            let panel = create(app, "dockpanel", "NexDock", r.fit(work)).await?;
+            panel.set_focus().map_err(err)?;
+        }
+        "dismiss" if window.label() == "dockpanel" => window.destroy().map_err(err)?,
         "dismiss" if window.label() == "organize" => window.destroy().map_err(err)?,
         "focus" if window.label() == "organize" => {
             let label = group_label(
@@ -1305,7 +1367,7 @@ async fn watch_displays(app: AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, layout, material])
+        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, layout, material, taskbar::taskbar])
         .on_window_event(|win, event| {
             if matches!(event, WindowEvent::Destroyed) {
                 if let Ok(mut work) = win.state::<Runtime>().gestures.lock() {
@@ -1314,6 +1376,18 @@ pub fn run() {
             }
             if let WindowEvent::DragDrop(drop) = event {
                 native_drop(win, drop);
+            }
+            // The taskbar panel is light-dismiss: it closes when it loses the focus (unless it got it back).
+            if matches!(event, WindowEvent::Focused(false)) && win.label() == "dockpanel" {
+                let app = win.app_handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    if let Some(panel) = app.get_webview_window("dockpanel") {
+                        if !panel.is_focused().unwrap_or(false) {
+                            let _ = panel.destroy();
+                        }
+                    }
+                });
             }
             if matches!(event, WindowEvent::Focused(false))
                 && matches!(scope(win.label()), Some(("group" | "category", _, _)))
@@ -1374,6 +1448,7 @@ pub fn run() {
                 None
             };
             app.manage(Core::floating(beta_data.clone()));
+            app.manage(taskbar::Taskbar::default());
             let managed = if beta::ENABLED { None } else { PilotSession::open()? };
             let root = if let Some(data) = &beta_data {
                 data.join("logs")

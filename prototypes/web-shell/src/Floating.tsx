@@ -3,6 +3,7 @@ import { role } from "./bridge";
 import { Dock } from "./Dock";
 import { Organizer } from "./Organizer";
 import { Panel } from "./Panel";
+import { DockPanel } from "./taskbar/DockPanel";
 import { blockNativeDrag } from "./ui/useReorder";
 
 /**
@@ -21,5 +22,6 @@ export function Floating() {
   }, []);
   if (role === "dock") return <Dock />;
   if (role === "organize") return <Organizer />;
+  if (role === "dockpanel") return <DockPanel />;
   return <Panel />;
 }

@@ -14,6 +14,7 @@ import { glass3 } from "./liquid-glass-3-regressions.mjs";
 import { glass32 } from "./liquid-glass-32-regressions.mjs";
 import { regressions } from "./liquid-glass-regressions.mjs";
 import { glass2 } from "./liquid-glass-2-regressions.mjs";
+import { taskbar } from "./nexdock-taskbar-regressions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const shotsDir = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
@@ -49,7 +50,7 @@ async function run(edge) {
 
     const read = (js) => page.read(js);
     async function viewport(width, height) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false, screenWidth: 1920, screenHeight: 1080 });
     }
     async function open(query, width = 386, height = 272, wait = "[data-tile], .nx-empty") {
       await viewport(width, height);
@@ -351,6 +352,8 @@ async function run(edge) {
     // ───────── Liquid Glass 3.1 ─────────
     await glass3({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     await glass32({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    // ───────── NexDock Taskbar 1.0 ─────────
+    await taskbar({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
   } finally {
     if (page) { await page.send("Browser.close").catch(() => undefined); page.close(); } else browser.kill();
     await exited;

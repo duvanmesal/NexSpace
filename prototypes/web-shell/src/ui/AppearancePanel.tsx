@@ -17,6 +17,7 @@ import {
 } from "../engine/look";
 import { ACCENTS, globalAccent, nativeReason, paintPreview, previewTokens, type NativeReport, type Scope } from "./appearance";
 import { shortcutFromEvent } from "../engine/text";
+import { TaskbarSection } from "./TaskbarSection";
 import type { useShell } from "./primitives";
 
 type Shell = ReturnType<typeof useShell>;
@@ -29,6 +30,7 @@ export const SECTIONS = [
   { id: "containers", name: "Contenedores" },
   { id: "icons", name: "Iconos y distribución" },
   { id: "dock", name: "NexDock" },
+  { id: "taskbar", name: "NexDock Taskbar" },
   { id: "motion", name: "Animaciones y accesibilidad" },
   { id: "profiles", name: "Perfiles visuales" },
 ] as const;
@@ -55,7 +57,7 @@ const BACKDROPS = [
 
 /* ───────── Small controls ───────── */
 
-function Segmented<T extends string | number>({ label, id, value, options, onChange }: { label: string; id: string; value: T; options: Array<{ value: T; name: string; hint?: string }>; onChange: (v: T) => void }) {
+export function Segmented<T extends string | number>({ label, id, value, options, onChange }: { label: string; id: string; value: T; options: Array<{ value: T; name: string; hint?: string }>; onChange: (v: T) => void }) {
   return (
     <div className="nx-field-row">
       <span className="nx-field-label" id={id}>{label}</span>
@@ -74,7 +76,7 @@ function Segmented<T extends string | number>({ label, id, value, options, onCha
  * Range control. With `commit` the value is kept locally while dragging and handed over once, when the pointer or
  * key is released (settings that the host saves at once must not write on every movement).
  */
-function Slider({ label, value, fallback, min, max, unit, onChange, onReset, note, commit }: { label: string; value: number | null; fallback: number; min: number; max: number; unit: string; onChange: (v: number) => void; onReset?: () => void; note?: string; commit?: boolean }) {
+export function Slider({ label, value, fallback, min, max, unit, onChange, onReset, note, commit }: { label: string; value: number | null; fallback: number; min: number; max: number; unit: string; onChange: (v: number) => void; onReset?: () => void; note?: string; commit?: boolean }) {
   const [local, setLocal] = useState<number | null>(null);
   const shown = local ?? value ?? fallback;
   const done = () => {
@@ -194,7 +196,9 @@ export const lookOf = (ui: Ui) => normalizeLook(ui.look, ui);
  *  of Appearance always carries the stored value, so applying or resetting it never undoes a sizing change. */
 const sized = (draft: Ui, saved: Ui): Look => {
   const stored = lookOf(saved);
-  return { ...lookOf(draft), sizing: stored.sizing, frame: stored.frame };
+  const look = lookOf(draft);
+  // Pinned apps are edited from the bar itself and saved at once, like window sizing.
+  return { ...look, sizing: stored.sizing, frame: stored.frame, taskbar: { ...look.taskbar, pinned: stored.taskbar.pinned } };
 };
 export const isDirty = (saved: Ui, draft: Ui | undefined) => !!draft && JSON.stringify({ ...draft, look: serializeLook(sized(draft, saved)) }) !== JSON.stringify({ ...saved, look: serializeLook(lookOf(saved)) });
 
@@ -224,7 +228,7 @@ export function AppearancePanel(p: AppearanceProps) {
   };
 
   const containerId = p.container ?? data.groups[0]?.id ?? null;
-  const scope: Scope = p.section === "containers" && containerId ? { kind: "container", id: containerId } : p.section === "dock" ? { kind: "dock" } : { kind: "global" };
+  const scope: Scope = p.section === "containers" && containerId ? { kind: "container", id: containerId } : p.section === "dock" || p.section === "taskbar" ? { kind: "dock" } : { kind: "global" };
 
   useEffect(() => {
     if (!recording) return;
@@ -251,7 +255,7 @@ export function AppearancePanel(p: AppearanceProps) {
   });
   const reset = () => {
     const stored = lookOf(saved);
-    const fresh: Look = { ...DEFAULT_LOOK, profiles: look.profiles, containers: look.containers, sizing: stored.sizing, frame: stored.frame };
+    const fresh: Look = { ...DEFAULT_LOOK, profiles: look.profiles, containers: look.containers, sizing: stored.sizing, frame: stored.frame, taskbar: look.taskbar };
     p.setDraft({ ...DEFAULT_UI, searchShortcut: ui.searchShortcut, globalSearchShortcut: ui.globalSearchShortcut, look: serializeLook(fresh) });
   };
 
@@ -262,6 +266,7 @@ export function AppearancePanel(p: AppearanceProps) {
     containers: <ContainersSection {...p} look={look} edit={edit} containerId={containerId} />,
     icons: <IconsSection look={look} edit={edit} />,
     dock: <DockSection {...p} look={look} edit={edit} />,
+    taskbar: <TaskbarSection saved={saved} look={look} edit={edit} act={act} sh={sh} />,
     motion: <MotionSection ui={ui} look={look} edit={edit} recording={recording} setRecording={setRecording} />,
     profiles: <ProfilesSection {...p} ui={ui} look={look} edit={edit} />,
   };
@@ -292,7 +297,7 @@ export function AppearancePanel(p: AppearanceProps) {
       </div>
       <div className="nx-look-bar" role="toolbar" aria-label="Cambios de apariencia">
         <span className="nx-note" role="status">{dirty ? "Cambios sin aplicar" : applied ? "Apariencia aplicada · sin cambios pendientes" : "Sin cambios pendientes"}</span>
-        <button type="button" className="nx-btn" onClick={reset} title="Carga los valores predeterminados en el borrador (pulsa Aplicar para guardarlos). Se conservan tus perfiles visuales, los ajustes de cada contenedor, la disposición de NexDock y los atajos.">
+        <button type="button" className="nx-btn" onClick={reset} title="Carga los valores predeterminados en el borrador (pulsa Aplicar para guardarlos). Se conservan tus perfiles visuales, los ajustes de cada contenedor, la disposición de NexDock, la configuración de NexDock Taskbar y los atajos.">
           Restablecer
         </button>
         <button type="button" className="nx-btn" disabled={!p.draft} onClick={() => p.setDraft(undefined)}>
@@ -332,7 +337,7 @@ function matchesProfile(look: Look): string | null {
   return [...BUILTIN_PROFILES, ...look.profiles].find((pr) => JSON.stringify(pr.body) === body)?.id ?? null;
 }
 
-type Edit = (patch?: Partial<Look>, uiPatch?: Partial<Ui>) => void;
+export type Edit = (patch?: Partial<Look>, uiPatch?: Partial<Ui>) => void;
 
 /* ───────── Sections ───────── */
 

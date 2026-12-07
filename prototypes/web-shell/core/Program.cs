@@ -20,6 +20,9 @@ if (args is ["--floating-beta", var betaRoot])
     }
     return;
 }
+// NexDock Taskbar 1.0: native agent (windows, media, system status) and the pilot's isolated test window.
+if (args.FirstOrDefault() == "--taskbar") { TaskbarAgent.Run(args); return; }
+if (args.FirstOrDefault() == "--test-window") { TestWindow.Run(args); return; }
 if(args.FirstOrDefault() is "--floating" or "--prepare-floating"){ FloatingLibrary.Start(args,root); return; }
 var db = Path.Combine(root, "library.db");
 var marker = Path.Combine(root, "container.id");

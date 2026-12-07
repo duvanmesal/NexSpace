@@ -5,6 +5,8 @@ import { useAppearance } from "./ui/appearance";
 import { Button, useShell } from "./ui/primitives";
 import { matchesShortcut } from "./engine/text";
 import { useState } from "react";
+import { normalizeLook } from "./engine/look";
+import { Taskbar } from "./taskbar/Taskbar";
 
 export const OPEN_TAB_KEY = "nx-open-tab";
 
@@ -56,6 +58,10 @@ export function Dock() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [ui.globalSearchShortcut]);
+
+  // NexDock Taskbar 1.0: the companion bar replaces the classic layout inside the same window.
+  const taskbar = normalizeLook(ui.look, ui).taskbar;
+  if (data && taskbar.mode !== "classic") return <Taskbar data={data} config={taskbar} run={sh.run} />;
 
   const size = data?.dock?.size ?? 44;
   const shown = new Set(data?.groups.filter((g) => g.shown).map((g) => g.id));

@@ -53,11 +53,33 @@ function plan(list: Item[], mode: string) {
   const changes = sorted.map((item, to) => ({ id: item.id, name: item.name, from: list.indexOf(item), to })).filter((c) => c.from !== c.to);
   return { sorted, changes, rules: ["Regla simulada del arnés."], moved: changes.length };
 }
+const glyph = (c: string, l: string) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="11" fill="${c}"/><text x="24" y="31" font-size="20" font-family="Segoe UI" text-anchor="middle" fill="#fff">${l}</text></svg>`);
+const demoWin = (id: string, app: string, name: string, extra: Record<string, unknown> = {}) => ({ id, app, name, title: name + " · DEMO", icon: "app:" + app, minimized: false, active: false, launchable: true, ...extra });
+const TASKBAR: any = {
+  agent: "running",
+  windows: {
+    t: "windows",
+    items: params.get("windows") === "0" ? [] : [
+      demoWin("0x1", "c:\demo\notas.exe", "Notas DEMO", { active: true }),
+      demoWin("0x2", "c:\demo\notas.exe", "Notas DEMO"),
+      demoWin("0x3", "c:\demo\visor.exe", "Visor DEMO", { minimized: true }),
+      demoWin("0x4", "c:\demo\terminal.exe", "Terminal DEMO"),
+      ...Array.from({ length: Number(params.get("extra") ?? 0) }, (_, i) => demoWin("0x1" + i, `c:\demo\app${i}.exe`, `App ${i} DEMO`)),
+    ],
+  },
+  media: params.get("media") === "0" ? { t: "media", state: "none" } : { t: "media", state: "session", status: "playing", title: "Pista de demostración · DEMO", artist: "NexSpace (sesión de prueba)", source: "NexSpace.Demo", art: null, can: { play: false, pause: true, toggle: true, next: true, previous: false } },
+  system: { t: "system", battery: { present: false, plugged: null, charging: false, percent: null }, network: { state: "local", kind: "ethernet", bars: null }, volume: { available: true, level: 40, muted: false } },
+  images: {
+    "icon:app:c:\demo\notas.exe": glyph("#3b82f6", "N"),
+    "icon:app:c:\demo\visor.exe": glyph("#a855f7", "V"),
+    "icon:app:c:\demo\terminal.exe": glyph("#334155", "T"),
+  },
+};
 function notify() { setTimeout(() => window.dispatchEvent(new Event("library-changed")), 0); }
 
 Object.assign(window, {
   IS_REACT_ACT_ENVIRONMENT: false,
-  __lg: { calls, names: () => items().map((i) => i.name), size: () => size, ui: () => ui },
+  __lg: { calls, taskbar: () => TASKBAR, names: () => items().map((i) => i.name), size: () => size, ui: () => ui },
   __TAURI_INTERNALS__: {
     async invoke(command: string, fields: any) {
       if (command === "surface") { calls.push("surface:" + fields.op); return; }
@@ -94,6 +116,20 @@ Object.assign(window, {
         return;
       }
       if (command === "pick") { calls.push("pick"); return; }
+      if (command === "taskbar") {
+        // NexDock Taskbar 1.0 · agente simulado (DEMO): ventanas, multimedia y sistema ficticios, marcados como demostración.
+        calls.push("taskbar:" + fields.op + (fields.id ? ":" + fields.id : "") + (fields.action ? ":" + fields.action : "") + (fields.op === "fit" ? ":" + fields.value : ""));
+        if (fields.op === "snapshot") return params.get("agent") === "off" ? { agent: "stopped" } : structuredClone(TASKBAR);
+        if (fields.op === "activate" || fields.op === "minimize") {
+          const w = TASKBAR.windows.items.find((x) => x.id === fields.id);
+          if (!w) throw "unknown-window";
+          for (const x of TASKBAR.windows.items) x.active = false;
+          w.active = fields.op === "activate";
+          w.minimized = fields.op === "minimize";
+          setTimeout(() => window.dispatchEvent(new CustomEvent("nx-taskbar", { detail: { t: "windows", items: TASKBAR.windows.items.map((x: any) => ({ ...x })) } })), 0);
+        }
+        return { ok: true };
+      }
       const r = fields.request;
       const own = r.target ?? ownerId();
       const list0 = items(own);

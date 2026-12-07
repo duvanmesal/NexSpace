@@ -11,6 +11,8 @@
  */
 import { contrast, ensureContrast, mix, parseHex, readableInk, toHex, type Rgb } from "./color.ts";
 
+import { DEFAULT_TASKBAR, normalizeTaskbar, type TaskbarConfig } from "./taskbar.ts";
+
 export const LOOK_VERSION = 1;
 export const PRESET_IDS = ["liquid", "frosted", "fluent", "minimal", "solid"] as const;
 export type PresetId = (typeof PRESET_IDS)[number];
@@ -65,10 +67,12 @@ export interface Look extends Surface, Layout {
   /** Window sizing of the containers (not part of visual profiles: applying a profile never resizes windows). */
   sizing: Sizing;
   frame: FrameClass;
+  /** NexDock Taskbar 1.0 · mode, modules, layout and behaviour of the dock (not part of visual profiles). */
+  taskbar: TaskbarConfig;
 }
 export type DockLook = Partial<Omit<Surface, "intensity">> & { spacing?: number; indicators?: "dot" | "bar" | "none" };
 export type ContainerLook = Partial<Omit<Surface, "intensity">> & Partial<Layout>;
-export type ProfileBody = Omit<Look, "v" | "containers" | "profiles" | "profile" | "sizing" | "frame">;
+export type ProfileBody = Omit<Look, "v" | "containers" | "profiles" | "profile" | "sizing" | "frame" | "taskbar">;
 export interface AppearanceProfile {
   id: string;
   name: string;
@@ -157,6 +161,7 @@ export const DEFAULT_LOOK: Look = {
   profile: "liquid",
   sizing: "custom",
   frame: "standard",
+  taskbar: DEFAULT_TASKBAR,
 };
 
 /** Built-in profiles: never stored, never deletable. Applying one replaces the global visual choices. */
@@ -265,7 +270,7 @@ function bodyPart(raw: Record<string, unknown>, base: Look): ProfileBody {
 }
 
 export function profileBody(look: Look): ProfileBody {
-  const { v: _v, containers: _c, profiles: _p, profile: _id, sizing: _s, frame: _f, ...body } = look as Look;
+  const { v: _v, containers: _c, profiles: _p, profile: _id, sizing: _s, frame: _f, taskbar: _t, ...body } = look as Look;
   return JSON.parse(JSON.stringify(body)) as ProfileBody;
 }
 
@@ -304,6 +309,7 @@ export function normalizeLook(input: unknown, legacy?: LegacyUi): Look {
   look.profile = typeof raw.profile === "string" && seen.has(raw.profile) ? raw.profile : null;
   look.sizing = oneOf(raw.sizing, SIZINGS) ?? base.sizing;
   look.frame = oneOf(raw.frame, FRAME_CLASSES) ?? base.frame;
+  look.taskbar = normalizeTaskbar(raw.taskbar);
   return look;
 }
 

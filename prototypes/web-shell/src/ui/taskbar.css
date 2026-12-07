@@ -1,0 +1,723 @@
+/*
+ * NexSpace · NexDock Taskbar 1.0 · «Taskbar Glass».
+ * Una píldora continua de vidrio con módulos separados por filetes de luz: inicio y búsqueda, categorías,
+ * aplicaciones abiertas, reproducción, sistema y fecha y hora. Usa los mismos tokens del motor de apariencia
+ * (engine/look.ts), así que los cinco estilos funcionan igual que en los contenedores. La ventana deja un
+ * margen alrededor de la barra para su sombra; la barra nunca desborda: las aplicaciones se desplazan.
+ * Movimiento: solo opacidad y transform con las duraciones de los tokens (0 ms con movimiento reducido).
+ */
+
+.nx-app.role-dock #root:has(> .nx-taskbar) {
+  padding: 10px;
+}
+.nx-app .nx-taskbar {
+  --tb-radius: calc(var(--tb-h) / 2);
+  --tb-pad: max(8px, calc(var(--tb-h) * 0.16));
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--tb-gap);
+  width: 100%;
+  height: 100%;
+  padding: 0 calc(var(--tb-pad) + 6px);
+  border-radius: var(--tb-radius);
+  overflow: hidden;
+  font-size: 13px;
+}
+.nx-app .nx-taskbar[data-orientation="vertical"] {
+  --tb-radius: calc(var(--tb-h) / 2.2);
+  flex-direction: column;
+  padding: calc(var(--tb-pad) + 6px) 0;
+}
+/* Liquid: banda de luz cenital a lo largo de toda la barra y un brillo especular a la izquierda (la referencia
+   ilumina el canto superior); en la barra todo el texto está bajo esa luz, así que se limita al 60 % de la
+   reflexión de los tokens y a la mitad superior. */
+[data-preset="liquid"] .nx-taskbar.nx-card::after {
+  background:
+    radial-gradient(38% 70% at 18% 0%, var(--nx-glass-reflection), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--nx-glass-reflection) 60%, transparent), transparent 55%);
+}
+[data-preset="liquid"] .nx-taskbar[data-orientation="vertical"].nx-card::after {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--nx-glass-reflection) 60%, transparent), transparent 55%);
+}
+
+/* ───────── Módulos y separadores ───────── */
+.nx-tb-module {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-module {
+  flex: 0 0 auto !important;
+  width: 100%;
+  height: auto;
+  flex-direction: column;
+}
+/* Centrada y compacta: la barra mide lo que su contenido (el host ajusta la ventana a esa longitud). */
+.nx-app .nx-taskbar:not([data-layout="extended"]) {
+  justify-content: center;
+}
+.nx-taskbar[data-layout="extended"][data-orientation="vertical"] .nx-tb-module[data-module="apps"] {
+  flex: 1 1 auto !important;
+  min-height: 0;
+}
+.nx-tb-module[data-module="start"] {
+  justify-content: flex-start;
+}
+.nx-tb-module[data-module="clock"] {
+  justify-content: flex-end;
+}
+.nx-tb-sep {
+  flex: none;
+  margin: 0 3px;
+  width: 1px;
+  height: 46%;
+  background: linear-gradient(180deg, transparent, var(--nx-rule) 22%, var(--nx-rule) 78%, transparent);
+  box-shadow: 1px 0 0 color-mix(in srgb, var(--nx-glass-highlight) 14%, transparent);
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-sep {
+  width: 46%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--nx-rule) 22%, var(--nx-rule) 78%, transparent);
+  margin: 3px 0;
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--nx-glass-highlight) 14%, transparent);
+}
+.nx-tb-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-row {
+  flex-direction: column;
+}
+.nx-tb-empty {
+  color: var(--nx-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 6px;
+}
+
+/* ───────── Botones ───────── */
+.nx-tb-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--nx-ink-2);
+  cursor: default;
+  transition: transform var(--nx-dur-fast) var(--nx-ease), background-color var(--nx-dur-fast) var(--nx-ease), color var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-tb-btn svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.9;
+}
+.nx-tb-btn span {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--nx-ink);
+}
+.nx-app .nx-tb-btn:hover:not(:disabled) {
+  background: var(--nx-hover);
+  color: var(--nx-ink);
+}
+.nx-app .nx-tb-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.nx-tb-btn:disabled {
+  opacity: 0.38;
+}
+.nx-app .nx-taskbar :focus-visible,
+.nx-app .nx-dockpanel :focus-visible {
+  outline: 2px solid var(--nx-focus, var(--accent));
+  outline-offset: 1px;
+}
+/* Inicio: placa de acento, el único botón coloreado de la barra. */
+.nx-tb-start {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: var(--nx-ink);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 42%, transparent), color-mix(in srgb, var(--accent) 16%, transparent));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 4px 12px -6px rgba(0, 0, 0, 0.5);
+}
+.nx-tb-start svg {
+  width: 20px;
+  height: 20px;
+}
+.nx-tb-search {
+  flex: none;
+  width: 136px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--nx-ink-2);
+  background: var(--nx-input-bg, var(--nx-control-bg));
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge, var(--nx-rule)), inset 0 1px 0 color-mix(in srgb, var(--nx-glass-highlight) 18%, transparent);
+  transition: background-color var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-tb-search svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.nx-tb-search span {
+  font-size: 13px;
+}
+.nx-app .nx-tb-search:hover {
+  color: var(--nx-ink);
+  background: var(--nx-hover);
+}
+
+/* ───────── Aplicaciones abiertas ───────── */
+.nx-tb-apps {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-apps {
+  flex-direction: column;
+  height: 100%;
+}
+.nx-tb-strip {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  scroll-snap-type: x proximity;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-strip {
+  flex-direction: column;
+  min-height: 0;
+  scroll-snap-type: y proximity;
+}
+.nx-tb-scroll {
+  min-width: 26px;
+  width: 26px;
+  padding: 0;
+}
+.nx-tb-app {
+  position: relative;
+  flex: none;
+  width: var(--tb-pitch);
+  height: min(100%, calc(var(--tb-icon) + 26px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  scroll-snap-align: center;
+  transition: background-color var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-app {
+  width: 100%;
+  height: var(--tb-pitch);
+}
+.nx-tb-plate {
+  display: grid;
+  place-items: center;
+  width: calc(var(--tb-icon) + 6px);
+  height: calc(var(--tb-icon) + 6px);
+  border-radius: calc((var(--tb-icon) + 6px) * 0.3);
+  transition: transform var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-tb-plate img {
+  width: var(--tb-icon);
+  height: var(--tb-icon);
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+.nx-tb-letter {
+  display: grid;
+  place-items: center;
+  width: var(--tb-icon);
+  height: var(--tb-icon);
+  border-radius: 30%;
+  font-weight: 600;
+  background: var(--nx-control-bg);
+}
+/* Glass: placa de vidrio alrededor del icono real (no lo sustituye ni lo deforma). */
+[data-icons="glass"] .nx-tb-app .nx-tb-plate {
+  background:
+    radial-gradient(130% 70% at 50% 0%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+.nx-app .nx-tb-app:hover .nx-tb-plate {
+  transform: translateY(-2px);
+}
+.nx-app .nx-tb-app:hover {
+  background: var(--nx-hover);
+}
+.nx-tb-app[data-state="active"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+.nx-tb-app[data-state="minimized"] .nx-tb-plate img {
+  opacity: 0.72;
+}
+.nx-tb-applabel {
+  max-width: calc(var(--tb-pitch) - 6px);
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--nx-ink-2);
+}
+/*
+ * Indicadores (distinguibles sin color): abierta = barra corta; activa = barra larga de acento;
+ * minimizada = barra corta hueca; varias ventanas = barra doble; fijada sin abrir = nada.
+ */
+.nx-tb-ind {
+  --ind: var(--nx-ink-2);
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  height: 3px;
+  width: 0;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: var(--ind);
+  transition: width var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-tb-app[data-state="open"] .nx-tb-ind {
+  width: 12px;
+}
+.nx-tb-app[data-state="active"] .nx-tb-ind {
+  --ind: var(--accent);
+  width: 22px;
+}
+.nx-tb-app[data-state="minimized"] .nx-tb-ind {
+  width: 12px;
+  height: 4px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ind);
+}
+/* Varias ventanas: la barra se parte en dos segmentos (forma, no color). */
+.nx-tb-app:is([data-count="2"], [data-count="3"]):not([data-state="minimized"]) .nx-tb-ind {
+  width: 18px;
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--ind) 0 40%, transparent 40% 60%, var(--ind) 60%);
+  clip-path: inset(0 round 2px);
+}
+.nx-tb-app[data-state="active"]:is([data-count="2"], [data-count="3"]) .nx-tb-ind {
+  width: 26px;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-ind {
+  left: 3px;
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  width: 3px !important;
+  height: 12px;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-app[data-state="active"] .nx-tb-ind {
+  height: 22px;
+}
+[data-indicators="none"] .nx-tb-ind {
+  display: none;
+}
+
+/* ───────── Categorías ───────── */
+.nx-tb-row.categories .nx-tb-btn {
+  width: calc(var(--tb-pitch) - 6px);
+  height: calc(var(--tb-pitch) - 6px);
+  border-radius: 14px;
+  font-size: 17px;
+}
+.nx-app .nx-tb-btn .glyph {
+  font: calc(var(--tb-icon) * 0.62) / 1 "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  font-variant-numeric: normal;
+  color: inherit;
+}
+.nx-tb-row.categories .nx-tb-btn.is-open::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--nx-ink-2);
+}
+.nx-tb-row.categories .nx-tb-btn {
+  position: relative;
+}
+.nx-app .nx-tb-row.categories .nx-tb-btn.selected {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: inset 0 0 0 1px var(--nx-sel-edge);
+}
+
+/* ───────── Reproducción ───────── */
+.nx-tb-media {
+  width: 100%;
+  gap: 8px;
+}
+.nx-tb-art {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--tb-h) * 0.66);
+  height: calc(var(--tb-h) * 0.66);
+  max-width: 46px;
+  max-height: 46px;
+  border-radius: 10px;
+  overflow: hidden;
+  color: var(--nx-ink-2);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-rule), 0 4px 10px -6px rgba(0, 0, 0, 0.5);
+}
+.nx-tb-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nx-tb-art svg {
+  width: 18px;
+  height: 18px;
+}
+.nx-tb-art.empty {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+}
+.nx-tb-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.nx-tb-meta b,
+.nx-tb-meta small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-tb-meta b {
+  font-weight: 600;
+  font-size: 13px;
+}
+.nx-tb-meta small {
+  font-size: 11.5px;
+  color: var(--nx-ink-2);
+}
+[data-empty="true"] .nx-tb-meta b {
+  font-weight: 500;
+  color: var(--nx-ink-3);
+}
+.nx-tb-play {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0;
+  color: var(--nx-ink);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.nx-tb-media[data-status="playing"] .nx-tb-play {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* ───────── Sistema ───────── */
+.nx-tb-system {
+  gap: 2px;
+}
+.nx-tb-stat[data-state="disconnected"] {
+  color: var(--nx-danger, #f08a8a);
+}
+
+/* ───────── Fecha y hora ───────── */
+.nx-tb-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  height: calc(100% - 12px);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(--nx-ink);
+  line-height: 1.15;
+  transition: background-color var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-app .nx-tb-clock:hover {
+  background: var(--nx-hover);
+}
+.nx-tb-time {
+  font-size: calc(var(--tb-h) * 0.27);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nx-tb-date {
+  font-size: 12px;
+  color: var(--nx-ink-2);
+  white-space: nowrap;
+}
+.nx-tb-clock[data-variant="compact"] .nx-tb-time {
+  font-size: 14px;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-clock {
+  align-items: center;
+  height: auto;
+  padding: 8px 4px;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-time {
+  font-size: 13px;
+}
+.nx-tb-calicon {
+  width: 14px;
+  height: 14px;
+  color: var(--nx-ink-3);
+}
+
+/* ───────── Panel de NexDock ───────── */
+.nx-app.role-dockpanel #root {
+  padding: 4px;
+}
+.nx-dockpanel {
+  padding: 12px;
+  gap: 8px;
+  border-radius: 20px;
+  animation: nx-pop var(--nx-dur-fast) var(--nx-ease) backwards;
+}
+.nx-dp-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.nx-tb-plate.small {
+  --tb-icon: 22px;
+  flex: none;
+}
+.nx-dp-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+}
+.nx-dp-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 12px;
+}
+.nx-dp-list li.active {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.nx-dp-item {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+}
+.nx-dp-item svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--nx-ink-2);
+}
+.nx-app .nx-dp-item:hover {
+  background: var(--nx-hover);
+}
+.nx-dp-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-dp-item small {
+  flex: none;
+  max-width: 40%;
+  color: var(--nx-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-dp-note {
+  padding: 8px 10px;
+  color: var(--nx-ink-3);
+  font-size: 12px;
+}
+.nx-dp-search {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  height: 100%;
+}
+.nx-dp-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--nx-input-bg, var(--nx-control-bg));
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge, var(--nx-rule));
+}
+.nx-dp-field svg {
+  width: 17px;
+  height: 17px;
+  color: var(--nx-ink-2);
+}
+.nx-dp-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+}
+.nx-app .nx-dp-field:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.nx-dp-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nx-dp-group h3 {
+  margin: 4px 10px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nx-ink-3);
+}
+.nx-cal header {
+  padding: 2px 4px 10px;
+  border-bottom: 1px solid var(--nx-rule);
+}
+.nx-cal-time {
+  display: block;
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nx-cal-long {
+  color: var(--nx-ink-2);
+  display: block;
+  font-size: 12.5px;
+}
+.nx-cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 8px 0 4px;
+}
+/* Solo la primera letra en mayúscula («Domingo, 6 de diciembre de 2026»). */
+.nx-cal-long::first-letter,
+.nx-cal-nav strong::first-letter {
+  text-transform: uppercase;
+}
+.nx-cal-nav strong {
+  display: inline-block;
+}
+.nx-cal-grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.nx-cal-grid th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--nx-ink-3);
+  text-transform: uppercase;
+}
+.nx-cal-grid td {
+  height: 30px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.nx-cal-grid td.today {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.nx-link {
+  margin-top: 6px;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  text-align: left;
+  font-size: 12.5px;
+}
+
+@media (forced-colors: active) {
+  .nx-tb-app[data-state="active"],
+  .nx-tb-start,
+  .nx-cal-grid td.today {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .nx-tb-ind {
+    --ind: CanvasText;
+  }
+}
+
+.nx-taskbar[data-orientation="vertical"] .nx-tb-app:is([data-count="2"], [data-count="3"]):not([data-state="minimized"]) .nx-tb-ind {
+  height: 18px;
+  background: linear-gradient(180deg, var(--ind) 0 40%, transparent 40% 60%, var(--ind) 60%);
+}
+
+/* El campo de búsqueda muestra el foco en su contorno (sin doble anillo). */
+.nx-app .nx-dockpanel .nx-dp-field input:focus-visible {
+  outline: none;
+}
+
+.nx-taskbar[data-layout="extended"] .nx-tb-apps {
+  width: 100%;
+}
+.nx-taskbar[data-orientation="vertical"]:not([data-layout="extended"]) .nx-tb-apps {
+  height: auto;
+  max-height: 100%;
+}
