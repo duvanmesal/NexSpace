@@ -1,0 +1,39 @@
+﻿{
+    "checkedAt":  "2026-12-07T13:50:11.3291963-05:00",
+    "version":  "0.3.0-beta.1",
+    "downloads":  {
+                      "NexSpace_0.3.0-beta.1_x64-setup.exe":  {
+                                                                  "url":  "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe",
+                                                                  "status":  200,
+                                                                  "identicalToSigned":  true
+                                                              },
+                      "NexSpace_0.3.0-beta.1_x64-setup.exe.sig":  {
+                                                                      "url":  "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe.sig",
+                                                                      "status":  200,
+                                                                      "identicalToSigned":  true
+                                                                  },
+                      "SHA256SUMS.txt":  {
+                                             "url":  "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/SHA256SUMS.txt",
+                                             "status":  200,
+                                             "identicalToSigned":  true
+                                         },
+                      "latest.json":  {
+                                          "url":  "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/latest.json",
+                                          "status":  200,
+                                          "identicalToSigned":  true
+                                      },
+                      "channel latest.json":  {
+                                                  "url":  "https://github.com/duvanmesal/NexSpace/releases/download/updater-beta/latest.json",
+                                                  "status":  200,
+                                                  "identicalToSigned":  true
+                                              }
+                  },
+    "checks":  {
+                   "installerSha256":  "0350184F6516394A61A5F45C9EDAA076600A759F3C7A87B2046F7DC7EE364F26",
+                   "channelVersion":  "0.3.0-beta.1",
+                   "channelUrl":  "https://github.com/duvanmesal/NexSpace/releases/download/v0.3.0-beta.1/NexSpace_0.3.0-beta.1_x64-setup.exe",
+                   "updatePackageVerification":  "PASS"
+               },
+    "result":  "PASS",
+    "downloadFolder":  "C:\\Users\\Duvan\\AppData\\Local\\Temp\\nexspace-public-check-2b62e91a"
+}

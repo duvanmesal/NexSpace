@@ -2,7 +2,24 @@
 
 Fecha: 2026-12-07 · commit del build `ab1999a16508df44a76adb34d9931e4432d705e2` (rama `experiment/tauri-nexcore`, ya en `origin`).
 
-**Estado: AUTORIZADA como beta pública; PREPARADA, PENDIENTE DE PUBLICAR EN GITHUB (acción del propietario).** Etiqueta `v0.3.0-beta.1` publicada en `origin`. Ninguna release publicada todavía. La instalación real (0.2.0-beta.1) no se ha modificado.
+**Estado: PUBLICADA como beta pública (pre-release) el 2026-12-07, verificada desde acceso público.** La instalación real (0.2.0-beta.1) no se ha modificado. No hay canal estable.
+
+## Verificación pública (2026-12-07 13:50 -05:00)
+
+`bench/Verify-PublicRelease.ps1`, descarga sin sesión en una carpeta temporal nueva. Detalle en `final/public-verification.json`.
+
+| Comprobación | Resultado |
+|---|---|
+| Release <https://github.com/duvanmesal/NexSpace/releases/tag/v0.3.0-beta.1>: título `NexSpace 0.3.0-beta.1 \| Public Beta`, **Pre-release**, etiqueta → `ab1999a` | PASS |
+| Recursos: instalador, `.sig`, `SHA256SUMS.txt`, `latest.json` (más los archivos de código fuente que GitHub añade solo) | PASS |
+| Descarga pública (HTTP 200) de los 4 archivos, idénticos byte a byte a los firmados; SHA-256 del instalador `0350184F…EE364F26` | PASS |
+| Canal <https://github.com/duvanmesal/NexSpace/releases/download/updater-beta/latest.json>: HTTP 200, idéntico al firmado, versión `0.3.0-beta.1`, URL al instalador de `v0.3.0-beta.1` | PASS |
+| Release `updater-beta`: Pre-release, solo `latest.json`; etiqueta `updater-beta` → `b68f396` (rama `experiment/tauri-nexcore`) | PASS |
+| Firma del actualizador sobre la copia descargada (`Verify-UpdateRelease.mjs`) | PASS |
+| `updater-stable/latest.json` → 404 (canal estable no publicado) | PASS |
+| Búsqueda de actualizaciones desde una instalación real de 0.3.0-beta.1 | NOT_TESTED (la instalación real no se modifica) |
+
+Las notas publicadas las redactó el propietario. Respecto a `github/release-body.md` no incluyen la comprobación del SHA-256, los pasos de SmartScreen, el aviso de privacidad para los reportes ni la mención de que no hay telemetría. Son opcionales y se pueden añadir editando la release.
 
 ## Artefactos finales
 
