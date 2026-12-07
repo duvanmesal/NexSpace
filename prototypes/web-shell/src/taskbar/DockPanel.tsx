@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, ChevronLeft, ChevronRight, Folder, LayoutGrid, Pin, PinOff, Rocket, Search, Shapes, X } from "lucide-react";
 import { DEFAULT_UI, native, request, type GlobalResult, type Manifest } from "../bridge";
 import { normalizeLook, serializeLook } from "../engine/look";
+import { presentName } from "../engine/labels";
 import { baseName, clockParts, groupWindows, monthGrid, samePath, type AppEntry } from "../engine/taskbar";
 import { useAppearance } from "../ui/appearance";
 import { useShell } from "../ui/primitives";
@@ -9,27 +10,56 @@ import { PANEL_KEY, taskbarCall, useTaskbar, type PanelPayload } from "./useTask
 
 const close = () => void native("dismiss").catch(() => {});
 
+declare global {
+  interface Window {
+    /** 0.3.0-beta.2 · The host fills the reused (pre-created) panel through this hook; null empties it on hide. */
+    __nxPanel?: (payload: PanelPayload | null) => void;
+    /** Click time of the request on screen and time of its first painted frame (latency measurement). */
+    __nxPanelShown?: { at: number; paint: number };
+    __nxPanelVisible?: number;
+  }
+}
+
 /**
  * NexDock Taskbar 1.0 · the one light-dismiss panel the bar opens: calendar, the windows of an application,
  * an application's menu (pin, new window, close) and the grouped search. It closes on Escape and when it
- * loses the focus.
+ * loses the focus. 0.3.0-beta.2: the window is created once (hidden) and reused; each request remounts the
+ * content, so the calendar opens on the current month and the search starts empty, as before.
  */
 export function DockPanel() {
   const sh = useShell();
   const [manifest, setManifest] = useState<Manifest>();
-  const [payload, setPayload] = useState<PanelPayload | null>(() => read());
+  const [payload, setPayload] = useState<(PanelPayload & { at?: number }) | null>(() => read());
   const live = useTaskbar(true);
   useEffect(() => {
     request<Manifest>("manifest", {}).then(setManifest).catch(sh.fail);
+    window.__nxPanel = (p) => {
+      sh.setError("");
+      setPayload(p);
+      // Pinned apps and appearance may have changed while the panel was hidden (cheap: one NexCore read).
+      if (p) request<Manifest>("manifest", {}).then(setManifest).catch(() => {});
+    };
     const storage = (e: StorageEvent) => e.key === PANEL_KEY && setPayload(read());
     const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
+    // Time the (reused) window became visible again, when WebView2 reports it (latency measurements only).
+    const seen = () => document.visibilityState === "visible" && (window.__nxPanelVisible = Date.now());
+    document.addEventListener("visibilitychange", seen);
     addEventListener("storage", storage);
     addEventListener("keydown", esc);
     return () => {
+      delete window.__nxPanel;
+      document.removeEventListener("visibilitychange", seen);
       removeEventListener("storage", storage);
       removeEventListener("keydown", esc);
     };
   }, []);
+  useEffect(() => {
+    const at = payload?.at;
+    if (typeof at !== "number") return;
+    // First frame painted with this content (requestAnimationFrame only runs once the window is visible).
+    const frame = requestAnimationFrame(() => (window.__nxPanelShown = { at, paint: Date.now() }));
+    return () => cancelAnimationFrame(frame);
+  }, [payload]);
   useAppearance(manifest?.ui, { kind: "dock" });
   const ui = manifest?.ui ?? DEFAULT_UI;
   const look = normalizeLook(ui.look, ui);
@@ -40,7 +70,7 @@ export function DockPanel() {
 
   let body: React.ReactNode = null;
   if (payload?.kind === "calendar") body = <Calendar />;
-  else if (payload?.kind === "search") body = <SearchPanel entries={entries} live={live} manifest={manifest} run={run} />;
+  else if (payload?.kind === "search") body = <SearchPanel entries={entries} live={live} manifest={manifest} run={run} extensions={look.extensions} />;
   else if (payload?.kind === "windows" || payload?.kind === "menu") {
     const e = entries.find((x) => x.key === payload.app);
     body = !e ? (
@@ -53,7 +83,7 @@ export function DockPanel() {
   }
   return (
     <main className="nx-card glass nx-dockpanel" data-kind={payload?.kind}>
-      {body}
+      <React.Fragment key={payload?.at ?? 0}>{body}</React.Fragment>
       {sh.error && <output role="alert" className="nx-note nx-warn">{sh.error}</output>}
     </main>
   );
@@ -183,8 +213,9 @@ function AppMenu({ entry, images, pinned, setPinned, run }: {
   );
 }
 
-function SearchPanel({ entries, live, manifest, run }: {
+function SearchPanel({ entries, live, manifest, run, extensions }: {
   entries: AppEntry[]; live: ReturnType<typeof useTaskbar>; manifest?: Manifest; run: (fn: () => Promise<unknown>, then?: boolean) => void;
+  extensions: "hide-links" | "show";
 }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<GlobalResult>();
@@ -229,7 +260,7 @@ function SearchPanel({ entries, live, manifest, run }: {
         </Group>
         <Group title="Elementos de NexSpace" show={items.length > 0}>
           {items.map((h) => (
-            <Hit key={h.ownerId + h.row.id} icon={found?.art[h.row.key] ?? undefined} glyph={<Folder />} title={h.row.name} sub={h.owner}
+            <Hit key={h.ownerId + h.row.id} icon={found?.art[h.row.key] ?? undefined} glyph={<Folder />} title={presentName(h.row, extensions).text} sub={h.owner}
               onClick={() => run(() => request("open", { target: h.ownerId, category: h.isCategory, item: h.row.id }))} />
           ))}
         </Group>

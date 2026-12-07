@@ -5,7 +5,7 @@
 //! dock gets everything at once), forwards each update to the dock surfaces and relays their commands. The
 //! agent is a separate process: if it fails, the dock keeps working and shows its providers as unavailable.
 //! Nothing here hides, moves or changes the Windows taskbar or Explorer.
-use crate::{err, placement::Rect};
+use crate::{err, placement::Rect, visibility::{self, Layer}};
 use serde_json::{json, Map, Value};
 use std::{
     collections::HashMap,
@@ -99,11 +99,17 @@ pub struct Taskbar {
     icons: Mutex<HashMap<String, Value>>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Option<String>>>>,
     seq: AtomicU64,
-    /// Last AppBar request sent (enabled, top, thickness) to avoid repeating it on every reconcile.
-    appbar: Mutex<Option<(bool, bool, i64)>>,
+    /// Last AppBar request sent (enabled, top, thickness, monitor) to avoid repeating it on every reconcile.
+    appbar: Mutex<Option<(bool, bool, i64, [i64; 4])>>,
     pub hidden_for_fullscreen: Mutex<bool>,
     /// Natural length of the bar's content reported by the dock (logical px).
     fit: Mutex<Option<f64>>,
+    /// 0.3.0-beta.2 · monitor (physical px) of the full-screen foreground window, as last reported by the agent.
+    fullscreen: Mutex<Option<Rect>>,
+    /// (companion, hide in full screen) from the appearance document.
+    policy: Mutex<(bool, bool)>,
+    /// Layer last applied to the dock (avoids repeating SetWindowPos on every pass).
+    layer: Mutex<Option<Layer>>,
 }
 
 fn surfaces(app: &AppHandle) -> Vec<WebviewWindow> {
@@ -117,7 +123,7 @@ fn forward(app: &AppHandle, message: &Value) {
 }
 
 /// Starts or stops the agent to match the mode. Idempotent; called from every reconcile.
-pub async fn ensure(app: &AppHandle, cfg: &Config, thickness: f64) -> Result<(), String> {
+pub async fn ensure(app: &AppHandle, cfg: &Config, thickness: f64, monitor: Rect) -> Result<(), String> {
     let state = app.state::<Taskbar>();
     let mut agent = state.agent.lock().await;
     if !cfg.companion {
@@ -126,12 +132,14 @@ pub async fn ensure(app: &AppHandle, cfg: &Config, thickness: f64) -> Result<(),
             *state.snapshot.lock().map_err(err)? = Map::new();
             *state.appbar.lock().map_err(err)? = None;
         }
+        *state.fullscreen.lock().map_err(err)? = None;
         return Ok(());
     }
     if agent.is_none() {
         *agent = Some(start(app)?);
     }
-    let wanted = (cfg.reserve, cfg.top, thickness.round() as i64);
+    let bounds = [monitor.x, monitor.y, monitor.width, monitor.height].map(|v| v.round() as i64);
+    let wanted = (cfg.reserve, cfg.top, thickness.round() as i64, bounds);
     let changed = {
         let mut last = state.appbar.lock().map_err(err)?;
         let changed = *last != Some(wanted);
@@ -139,7 +147,8 @@ pub async fn ensure(app: &AppHandle, cfg: &Config, thickness: f64) -> Result<(),
         changed
     };
     if changed {
-        let line = json!({"op":"appbar","enabled":cfg.reserve,"edge":if cfg.top {"top"} else {"bottom"},"thickness":thickness.round(),"seq":0});
+        // The band is reserved on NexDock's own monitor (bounds in physical px).
+        let line = json!({"op":"appbar","enabled":cfg.reserve,"edge":if cfg.top {"top"} else {"bottom"},"thickness":thickness.round(),"monitor":bounds,"seq":0});
         if let Some(a) = agent.as_mut() {
             a.input.write_all(format!("{line}\n").as_bytes()).await.map_err(|_| "taskbar-agent")?;
         }
@@ -223,18 +232,17 @@ async fn receive(app: &AppHandle, message: Value) {
             }
         }
         "fullscreen" => {
-            let hide = message["value"] == true;
-            if let Some(dock) = app.get_webview_window("dock") {
-                let cfg_hides = state.snapshot.lock().map(|s| s.get("hideFullscreen") == Some(&json!(true))).unwrap_or(false);
-                if let Ok(mut hidden) = state.hidden_for_fullscreen.lock() {
-                    if hide && cfg_hides && dock.is_visible().unwrap_or(false) {
-                        *hidden = dock.hide().is_ok();
-                    } else if !hide && *hidden {
-                        *hidden = false;
-                        let _ = dock.show();
-                    }
-                }
+            // 0.3.0-beta.2: the agent reports the monitor of the full-screen window; the policy decides (only the
+            // dock's own monitor counts, and a maximized window is not full screen).
+            let monitor = (message["value"] == true)
+                .then(|| message["monitor"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()))
+                .flatten()
+                .filter(|v| v.len() == 4)
+                .map(|v| Rect::new(v[0], v[1], v[2], v[3]));
+            if let Ok(mut f) = state.fullscreen.lock() {
+                *f = monitor;
             }
+            apply_layer(app);
         }
         "appbar" => {
             if let Ok(mut s) = state.snapshot.lock() {
@@ -269,15 +277,80 @@ pub fn reserved(app: &AppHandle) -> Option<Rect> {
 }
 
 pub fn remember(app: &AppHandle, cfg: &Config) {
-    if let Ok(mut s) = app.state::<Taskbar>().snapshot.lock() {
+    let state = app.state::<Taskbar>();
+    if let Ok(mut s) = state.snapshot.lock() {
         s.insert("hideFullscreen".into(), json!(cfg.hide_fullscreen));
     }
+    if let Ok(mut p) = state.policy.lock() {
+        *p = (cfg.companion, cfg.hide_fullscreen);
+    };
 }
+
+/// Companion mode as last applied by the layout pass.
+pub fn companion(app: &AppHandle) -> bool {
+    let state = app.state::<Taskbar>();
+    let companion = state.policy.lock().map(|p| p.0).unwrap_or(false);
+    companion
+}
+
+/// 0.3.0-beta.2 · Applies the visibility policy (see `visibility.rs`) to the dock. Called when the mode changes
+/// (every layout pass) and when the agent reports a full-screen change. A dock the user hid stays hidden: only a
+/// dock hidden by this policy is shown again.
+pub fn apply_layer(app: &AppHandle) {
+    let state = app.state::<Taskbar>();
+    let Some(dock) = app.get_webview_window("dock") else { return };
+    let (companion, hide) = state.policy.lock().map(|p| *p).unwrap_or((false, true));
+    let fullscreen = state.fullscreen.lock().ok().and_then(|f| *f);
+    let rect = dock.outer_position().ok().zip(dock.outer_size().ok())
+        .map(|(p, s)| Rect::new(p.x.into(), p.y.into(), s.width.into(), s.height.into()));
+    let wanted = visibility::decide(companion, hide, rect, fullscreen);
+    if let Ok(mut hidden) = state.hidden_for_fullscreen.lock() {
+        if wanted == Layer::Hidden {
+            if dock.is_visible().unwrap_or(false) {
+                *hidden = dock.hide().is_ok();
+            }
+        } else if *hidden {
+            *hidden = false;
+            let _ = dock.show();
+        }
+    }
+    if wanted == Layer::Hidden {
+        return;
+    }
+    let Ok(mut last) = state.layer.lock() else { return };
+    if *last == Some(wanted) || (last.is_none() && wanted == Layer::Normal && fullscreen.is_none()) {
+        *last = Some(wanted);
+        return;
+    }
+    let _ = dock.set_always_on_top(wanted == Layer::Topmost);
+    if wanted == Layer::Normal && fullscreen.is_some() {
+        // «Mantener» during full screen: leaving the topmost band puts the dock above every normal window; place it
+        // right below the full-screen (foreground) window instead.
+        below_foreground(&dock);
+    }
+    *last = Some(wanted);
+}
+
+#[cfg(windows)]
+fn below_foreground(dock: &WebviewWindow) {
+    let Ok(hwnd) = dock.hwnd() else { return };
+    unsafe {
+        let fg = GetForegroundWindow();
+        if !fg.is_null() && fg != hwnd.0 as *mut std::ffi::c_void {
+            // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            SetWindowPos(hwnd.0 as _, fg, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+        }
+    }
+}
+#[cfg(not(windows))]
+fn below_foreground(_: &WebviewWindow) {}
 
 #[cfg(windows)]
 #[link(name = "user32")]
 extern "system" {
     fn AllowSetForegroundWindow(pid: u32) -> i32;
+    fn GetForegroundWindow() -> *mut std::ffi::c_void;
+    fn SetWindowPos(hwnd: *mut std::ffi::c_void, after: *mut std::ffi::c_void, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
 }
 
 #[tauri::command]
@@ -319,7 +392,7 @@ pub async fn taskbar(
         }
         return Ok(json!({ "fit": v, "changed": changed }));
     }
-    if !matches!(op.as_str(), "activate" | "minimize" | "close" | "launch" | "media" | "start" | "settings" | "volume" | "refresh") {
+    if !matches!(op.as_str(), "activate" | "minimize" | "close" | "launch" | "media" | "start" | "settings" | "volume" | "refresh" | "icon") {
         return Err("unsupported-operation".into());
     }
     if id.as_ref().is_some_and(|i| i.len() > 24 || !i.bytes().all(|b| b.is_ascii_digit()))

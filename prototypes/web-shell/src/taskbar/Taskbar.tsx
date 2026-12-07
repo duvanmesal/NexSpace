@@ -41,6 +41,16 @@ export function Taskbar({ data, config, run }: { data: Manifest; config: Taskbar
     return () => removeEventListener("resize", measure);
   }, [vertical, hug, config.width]);
   const entries = useMemo(() => groupWindows(live.windows, config.pinned, config.grouping), [live.windows, config.pinned, config.grouping]);
+  // 0.3.0-beta.2 · pinned programs without an open window: ask the agent once for their own icon (no letter tile).
+  const askedIcons = useRef(new Set<string>());
+  useEffect(() => {
+    if (live.agent !== "running") return;
+    for (const e of entries) {
+      if (!e.pinned || !e.path || !e.icon || live.images["icon:" + e.icon] || askedIcons.current.has(e.icon)) continue;
+      askedIcons.current.add(e.icon);
+      void taskbarCall("icon", { path: e.path }).catch(() => {});
+    }
+  }, [entries, live.agent, live.images]);
   const compactAll = config.layout === "compact";
   const effective = compactAll ? { ...config, modules: config.modules.map((m) => ({ ...m, variant: "compact" as Variant })) } : config;
   const plan = planDock(effective, length, { vertical, categories: data.categories.length, apps: entries.length });

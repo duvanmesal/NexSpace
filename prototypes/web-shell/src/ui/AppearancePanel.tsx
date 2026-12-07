@@ -470,6 +470,8 @@ function IconsSection({ look, edit }: { look: Look; edit: Edit }) {
         options={[{ value: "compact", name: "Compacta" }, { value: "comfortable", name: "Normal" }, { value: "large", name: "Amplia" }]} />
       <Segmented label="Etiquetas" id="nx-h-labels" value={look.labels} onChange={(labels) => edit({ labels })}
         options={[{ value: "always", name: "Siempre" }, { value: "hover", name: "Al pasar el cursor" }, { value: "hidden", name: "Ocultas" }]} />
+      <Segmented label="Extensiones en los nombres" id="nx-h-extensions" value={look.extensions} onChange={(extensions) => edit({ extensions })}
+        options={[{ value: "hide-links", name: "Ocultar .lnk y .url" }, { value: "show", name: "Mostrar todas" }]} />
       <Segmented label="Encabezado" id="nx-h-header" value={look.header} onChange={(header) => edit({ header })}
         options={[{ value: "full", name: "Completo" }, { value: "compact", name: "Compacto" }]} />
       <p className="nx-note">El nombre completo sigue disponible en la descripción emergente y para lectores de pantalla. La capacidad de cada página se recalcula con el tamaño elegido; nunca se desborda.</p>

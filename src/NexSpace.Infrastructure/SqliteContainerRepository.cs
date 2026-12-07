@@ -197,6 +197,65 @@ public sealed class SqliteContainerRepository(string databasePath, string? backu
         return item;
     }
 
+    public ContainerItemReference RetargetReference(Guid containerId, Guid itemId, ContainerItemKind kind, string target)
+    {
+        var key = ContainerRules.NormalizeTargetKey(target);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        SqliteCommand Command(string sql)
+        {
+            var c = connection.CreateCommand();
+            c.Transaction = transaction;
+            c.CommandText = sql;
+            c.Parameters.AddWithValue("$container", containerId.ToString("D"));
+            c.Parameters.AddWithValue("$old", itemId.ToString("D"));
+            c.Parameters.AddWithValue("$key", key);
+            return c;
+        }
+        using (var linked = Command("SELECT COUNT(*) FROM container_items WHERE container_id=$container AND item_id=$old"))
+            if ((long)linked.ExecuteScalar()! == 0) throw new KeyNotFoundException("Reference not found.");
+        string added;
+        using (var read = Command("SELECT added_utc FROM items WHERE id=$old")) added = (string)read.ExecuteScalar()!;
+        string? existing;
+        using (var find = Command("SELECT id FROM items WHERE target_key=$key")) existing = find.ExecuteScalar() as string;
+        var newId = existing is null ? Guid.NewGuid() : Guid.Parse(existing);
+        if (newId != itemId)
+        {
+            if (existing is null)
+            {
+                // The new target keeps the date the reference was first added.
+                using var insert = Command("INSERT INTO items(id,kind,target,target_key,added_utc) VALUES($id,$kind,$target,$key,$added)");
+                insert.Parameters.AddWithValue("$id", newId.ToString("D"));
+                insert.Parameters.AddWithValue("$kind", (int)kind);
+                insert.Parameters.AddWithValue("$target", target);
+                insert.Parameters.AddWithValue("$added", added);
+                insert.ExecuteNonQuery();
+            }
+            else
+            {
+                using var taken = Command("SELECT COUNT(*) FROM container_items WHERE container_id=$container AND item_id=$new");
+                taken.Parameters.AddWithValue("$new", existing);
+                if ((long)taken.ExecuteScalar()! > 0) throw new ArgumentException("Este contenedor ya tiene una referencia a ese destino.");
+            }
+            // Same row in this container: label and order are kept. Other containers keep the old target.
+            using (var relink = Command("UPDATE container_items SET item_id=$new WHERE container_id=$container AND item_id=$old"))
+            {
+                relink.Parameters.AddWithValue("$new", newId.ToString("D"));
+                relink.ExecuteNonQuery();
+            }
+            using var cleanup = Command("DELETE FROM items WHERE id=$old AND NOT EXISTS (SELECT 1 FROM container_items WHERE item_id=$old)");
+            cleanup.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        using var result = connection.CreateCommand();
+        result.CommandText = "SELECT i.kind,i.target,i.target_key,ci.display_name,ci.sort_order,i.added_utc FROM items i JOIN container_items ci ON ci.item_id=i.id WHERE i.id=$id AND ci.container_id=$container";
+        result.Parameters.AddWithValue("$id", newId.ToString("D"));
+        result.Parameters.AddWithValue("$container", containerId.ToString("D"));
+        using var reader = result.ExecuteReader();
+        reader.Read();
+        return new(newId, (ContainerItemKind)reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt32(4), DateTimeOffset.Parse(reader.GetString(5)));
+    }
+
     internal SqliteConnection Open()
     {
         var path = new SqliteConnectionStringBuilder(_connectionString).DataSource;

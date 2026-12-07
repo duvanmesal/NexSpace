@@ -89,6 +89,8 @@ export type PanelPayload =
   | { kind: "windows"; app: string }
   | { kind: "menu"; app: string };
 export function openPanel(payload: PanelPayload, anchor: number) {
-  localStorage.setItem(PANEL_KEY, JSON.stringify({ ...payload, at: Date.now() }));
-  return invoke("surface", { op: "dockpanel", category: payload.kind, anchor });
+  // `at` is the click time: the panel records when its first frame is painted (latency measurements).
+  const text = JSON.stringify({ ...payload, at: Date.now() });
+  localStorage.setItem(PANEL_KEY, text);
+  return invoke("surface", { op: "dockpanel", category: payload.kind, anchor, payload: text });
 }

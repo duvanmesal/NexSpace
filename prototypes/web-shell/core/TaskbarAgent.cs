@@ -42,6 +42,9 @@ static class TaskbarAgent
 
     public static void Run(string[] args)
     {
+        // 0.3.0-beta.2: physical pixels on every monitor (the host and Tauri work in physical pixels too). Without it,
+        // window and screen rectangles are virtualized on scaled monitors and full-screen detection misfires.
+        try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4) /* PER_MONITOR_AWARE_V2 */); } catch { }
         hostPid = args.Length > 1 && int.TryParse(args[1], out var p) ? p : 0;
         demo = args.Contains("--demo");
         Console.OutputEncoding = new UTF8Encoding(false);
@@ -70,7 +73,7 @@ static class TaskbarAgent
             var reconcile = new System.Windows.Forms.Timer { Interval = 15000 };
             reconcile.Tick += (_, _) => { Scan(); SystemStatus.Publish(); };
             reconcile.Start();
-            foreach (var (min, max) in new (uint, uint)[] { (0x0003, 0x0003), (0x0016, 0x0017), (0x8000, 0x8003), (0x800C, 0x800C), (0x8017, 0x8018) })
+            foreach (var (min, max) in new (uint, uint)[] { (0x0003, 0x0003), (0x0016, 0x0017), (0x8000, 0x8003), (0x800B, 0x800C), (0x8017, 0x8018) })
             {
                 var h = Native.SetWinEventHook(min, max, IntPtr.Zero, hookProc, 0, 0, 0x0000 /* OUTOFCONTEXT */ | 0x0002 /* SKIPOWNPROCESS */);
                 if (h != IntPtr.Zero) hooks.Add(h);
@@ -106,7 +109,11 @@ static class TaskbarAgent
     static void OnWinEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
         if (idObject != 0 || idChild != 0 || hwnd == IntPtr.Zero) return; // only whole windows
-        if (ev == 0x0003) FullScreen.Check(hwnd);
+        // Full screen follows the foreground window: when it changes, is minimized/restored, or changes size (F11,
+        // a video going full screen). Location changes of every other window are ignored here.
+        if (ev == 0x800B) { if (hwnd == Native.GetForegroundWindow()) FullScreen.Check(hwnd); return; }
+        if (ev is 0x0003) FullScreen.Check(hwnd);
+        else if (ev is 0x0016 or 0x0017) FullScreen.Check(Native.GetForegroundWindow());
         // Creation and destruction of unrelated child windows are very frequent: only top-level windows count.
         if (ev is 0x8000 or 0x8001 && Native.GetAncestor(hwnd, 1) != hwnd && !appOf.ContainsKey(hwnd)) return;
         debounce?.Stop();
@@ -214,30 +221,65 @@ static class TaskbarAgent
         return names[path] = n;
     }
 
-    /// <summary>Icon key for the app; the image itself is sent once per key (cache in the host and the dock).</summary>
+    /// <summary>
+    /// Icon key for the app; the image itself is sent once per key (cache in the host and the dock). 0.3.0-beta.2:
+    /// packaged apps (Store/WinUI) use their package logo through their AppUserModelID (shell:AppsFolder); desktop
+    /// programs use the Shell icon at 64 px (sharp at 150-200 %), then the executable's icon resource, then the
+    /// window's own icon. Nothing is started to get an icon.
+    /// </summary>
     static string? IconFor(string app, IntPtr hwnd)
     {
-        if (!iconCache.TryGetValue(app, out var data))
+        var aumid = hwnd != IntPtr.Zero && app.Contains(@"\windowsapps\", StringComparison.OrdinalIgnoreCase) ? PackagedId(hwnd) : null;
+        var key = aumid is null ? app : "aumid:" + aumid.ToLowerInvariant();
+        if (!iconCache.TryGetValue(key, out var data))
         {
             data = null;
-            try
-            {
-                using var icon = Icon.ExtractIcon(app, 0, 48) ?? Icon.ExtractAssociatedIcon(app);
-                data = Png(icon?.ToBitmap());
-            }
-            catch { }
+            if (aumid is not null) data = Png(ShellIcons.ReadAtSize(@"shell:AppsFolder\" + aumid, 64), 64);
+            if (data is null && aumid is null) data = Png(ShellIcons.ReadAtSize(app, 64), 64);
             if (data is null)
+            {
+                try
+                {
+                    using var icon = Icon.ExtractIcon(app, 0, 64) ?? Icon.ExtractAssociatedIcon(app);
+                    data = Png(icon?.ToBitmap(), 64);
+                }
+                catch { }
+            }
+            if (data is null && hwnd != IntPtr.Zero)
             {
                 // Fallback: the window's own icon (WM_GETICON, then the class icon).
                 var h = Native.SendMessageTimeoutW(hwnd, 0x7F, (IntPtr)1, IntPtr.Zero, 2, 100, out var big) != IntPtr.Zero && big != IntPtr.Zero ? big : Native.GetClassLongPtrW(hwnd, -14);
                 if (h != IntPtr.Zero) { try { using var i = Icon.FromHandle(h); data = Png(i.ToBitmap()); } catch { } }
             }
-            iconCache[app] = data;
+            iconCache[key] = data;
             if (iconCache.Count > 256) iconCache.Remove(iconCache.Keys.First());
         }
         if (data is null) return null;
-        if (iconSent.Add(app)) Emit(new { t = "icon", key = app, data });
-        return app;
+        if (iconSent.Add(key)) Emit(new { t = "icon", key, data });
+        return key;
+    }
+
+    /// <summary>AppUserModelID of the packaged app behind a window (the CoreWindow's process for ApplicationFrameHost).</summary>
+    static string? PackagedId(IntPtr hwnd)
+    {
+        var target = hwnd;
+        var cls = new StringBuilder(64);
+        Native.GetClassNameW(hwnd, cls, 64);
+        if (cls.ToString() == "ApplicationFrameWindow")
+        {
+            var core = Native.FindWindowExW(hwnd, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+            if (core != IntPtr.Zero) target = core;
+        }
+        Native.GetWindowThreadProcessId(target, out var pid);
+        var h = Native.OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, false, pid);
+        if (h == IntPtr.Zero) return null;
+        try
+        {
+            var length = 256u;
+            var buffer = new StringBuilder((int)length);
+            return Native.GetApplicationUserModelId(h, ref length, buffer) == 0 && buffer.Length > 0 ? buffer.ToString() : null;
+        }
+        finally { Native.CloseHandle(h); }
     }
 
     internal static string? Png(Bitmap? bitmap, int max = 48)
@@ -301,6 +343,12 @@ static class TaskbarAgent
                     if (uri is null) { error = "unsupported-operation"; break; }
                     Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
                     break;
+                case "icon":
+                    // Icon of a pinned program that has no open window (the dock shows its letter until it arrives).
+                    var exe = (string?)c["path"];
+                    if (exe is null || !Path.IsPathFullyQualified(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(exe)) { error = "missing"; break; }
+                    ui?.Invoke(() => IconFor(exe.ToLowerInvariant(), IntPtr.Zero));
+                    break;
                 case "volume": error = SystemStatus.Volume((string?)c["action"], (double?)c["value"]); break;
                 case "appbar": ui?.Invoke(() => AppBar.Apply(c)); break;
                 case "refresh": lastWindows = ""; ui?.BeginInvoke(Scan); SystemStatus.Publish(); Media.Republish(); break;
@@ -320,28 +368,43 @@ static class TaskbarAgent
 
     // ───────── Full screen ─────────
 
-    static class FullScreen
+    internal static class FullScreen
     {
-        static bool last;
+        static string last = "";
         public static void Check(IntPtr hwnd)
         {
             bool full = false;
+            int[]? monitor = null;
             try
             {
                 Native.GetWindowThreadProcessId(hwnd, out var pid);
-                if (pid != hostPid && pid != Environment.ProcessId && Native.GetWindowRect(hwnd, out var r))
+                if (hwnd != IntPtr.Zero && pid != hostPid && pid != Environment.ProcessId && Native.GetWindowRect(hwnd, out var r))
                 {
                     var screen = Screen.FromHandle(hwnd).Bounds;
                     var cls = new StringBuilder(64);
                     Native.GetClassNameW(hwnd, cls, 64);
-                    full = cls.ToString() is not ("Progman" or "WorkerW") && r.Left <= screen.Left && r.Top <= screen.Top && r.Right >= screen.Right && r.Bottom >= screen.Bottom;
+                    var style = Native.GetWindowLongPtrW(hwnd, -16 /* GWL_STYLE */).ToInt64();
+                    full = Classify(r.Left, r.Top, r.Right, r.Bottom, screen, Native.IsZoomed(hwnd), (style & 0x00C00000) == 0x00C00000, cls.ToString());
+                    if (full) monitor = [screen.X, screen.Y, screen.Width, screen.Height];
                 }
             }
             catch { }
-            if (full == last) return;
-            last = full;
-            Emit(new { t = "fullscreen", value = full });
+            var key = full ? string.Join(",", monitor!) : "-";
+            if (key == last) return;
+            last = key;
+            // The host decides: it only yields when the full-screen window is on NexDock's own monitor.
+            Emit(new { t = "fullscreen", value = full, monitor });
         }
+
+        /// <summary>
+        /// 0.3.0-beta.2 · A window is full screen when it covers its whole monitor and is not simply a maximized window
+        /// with a title bar. With the Windows taskbar on auto-hide (work area = monitor), a maximized window also covers
+        /// the monitor; the old rule took it for full screen and hid NexDock (on every monitor).
+        /// </summary>
+        internal static bool Classify(int left, int top, int right, int bottom, Rectangle screen, bool zoomed, bool caption, string className) =>
+            className is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+            && left <= screen.Left && top <= screen.Top && right >= screen.Right && bottom >= screen.Bottom
+            && !(zoomed && caption);
     }
 }
 
@@ -623,7 +686,10 @@ static class AppBar
         }
         var edge = (string?)c["edge"] == "top" ? 1u : 3u; // ABE_TOP / ABE_BOTTOM
         var thickness = Math.Clamp((int?)c["thickness"] ?? 72, 32, 160);
-        var screen = Screen.PrimaryScreen!.Bounds;
+        // 0.3.0-beta.2: the band is reserved on NexDock's own monitor (sent by the host), not always on the primary one.
+        var screen = c["monitor"] is JsonArray m && m.Count == 4 && m.All(v => v is not null)
+            ? new Rectangle((int)m[0]!, (int)m[1]!, (int)m[2]!, (int)m[3]!)
+            : Screen.PrimaryScreen!.Bounds;
         data.uEdge = edge;
         data.rc = new Native.Rect { Left = screen.Left, Right = screen.Right, Top = edge == 1 ? screen.Top : screen.Bottom - thickness, Bottom = edge == 1 ? screen.Top + thickness : screen.Bottom };
         Native.SHAppBarMessage(2 /* ABM_QUERYPOS */, ref data);
@@ -720,6 +786,9 @@ static class Native
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32")] public static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32")] public static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32")] public static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] public static extern int GetApplicationUserModelId(IntPtr process, ref uint length, StringBuilder id);
     [DllImport("user32")] public static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
     [DllImport("user32")] public static extern IntPtr GetClassLongPtrW(IntPtr hwnd, int index);
     [DllImport("user32")] public static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);

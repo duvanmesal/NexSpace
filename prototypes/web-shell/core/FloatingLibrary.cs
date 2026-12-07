@@ -17,11 +17,15 @@ internal sealed class FloatingLibrary
     readonly LibrarySearchService librarySearch;
     readonly WindowsContainerItemPlatformService shell = new();
     readonly ShellIcons icons = new();
+    readonly ManagedReferenceStore imported;
+    readonly Dictionary<string, (string Stamp, string? Value)> friendly = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (string Stamp, bool Broken)> links = new(StringComparer.OrdinalIgnoreCase);
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
     FloatingLibrary(string db, string? logDirectory = null)
     {
         database = db;
+        imported = new(Path.GetDirectoryName(Path.GetFullPath(db))!);
         containers = new(new SqliteContainerRepository(db));
         Environment.SetEnvironmentVariable("NEXSPACE_DATA_DIR", Path.GetDirectoryName(db));
         workspace = new(new SqliteWorkspaceRepository(db), containers, new JsonEventLog(logDirectory));
@@ -137,7 +141,77 @@ internal sealed class FloatingLibrary
         var status = shell.Inspect(i);
         var (key, png) = status.Exists ? icons.Get(i, Math.Clamp(iconPixels ?? 48, 48, 96)) : ("", null);
         if (png is not null) art.TryAdd(key, png);
-        return new { i.Id, name = i.DisplayName, status = status.Code, kind = i.Kind.ToString(), key, index, category = ItemCatalog.Label(ItemCatalog.Classify(i)) };
+        var code = status.Code;
+        // 0.3.0-beta.2: a shortcut that is still there but whose destination is gone is reported as such.
+        if (status.Exists && LinkBroken(i.Target)) code = "target-missing";
+        var local = i.Kind != ContainerItemKind.SystemResource && !i.Target.StartsWith(@"\\", StringComparison.Ordinal);
+        return new
+        {
+            i.Id, name = i.DisplayName, status = code, kind = i.Kind.ToString(), key, index,
+            category = ItemCatalog.Label(ItemCatalog.Classify(i)),
+            // Presentation only (the UI hides .lnk/.url and may show a program's own name); the stored name is `name`.
+            file = local ? Path.GetFileName(Path.TrimEndingDirectorySeparator(i.Target)) : null,
+            friendly = status.Exists && local && Path.GetExtension(i.Target).Equals(".exe", StringComparison.OrdinalIgnoreCase) ? Friendly(i.Target) : null,
+            origin = imported.IsManaged(i.Target) ? "imported" : "reference",
+        };
+    }
+
+    static string Stamp(string path)
+    {
+        try { var f = new FileInfo(path); return f.Exists ? $"{f.Length:x}-{f.LastWriteTimeUtc.Ticks:x}" : "-"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return "?"; }
+    }
+
+    string? Friendly(string exe)
+    {
+        var stamp = Stamp(exe);
+        if (friendly.TryGetValue(exe, out var hit) && hit.Stamp == stamp) return hit.Value;
+        string? value = null;
+        try
+        {
+            // Reads the version resource only; the program is never started.
+            var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(exe);
+            value = ReferenceNames.Friendly(info.FileDescription, exe) ?? ReferenceNames.Friendly(info.ProductName, exe);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { }
+        if (friendly.Count > 512) friendly.Clear();
+        friendly[exe] = (stamp, value);
+        return value;
+    }
+
+    bool LinkBroken(string target)
+    {
+        if (!ReferenceImportRules.IsShortcut(target)) return false;
+        var stamp = Stamp(target);
+        if (links.TryGetValue(target, out var hit) && hit.Stamp == stamp) return hit.Broken;
+        var broken = ShortcutInspector.Inspect(target)?.Broken == true;
+        if (links.Count > 512) links.Clear();
+        links[target] = (stamp, broken);
+        return broken;
+    }
+
+    /// <summary>«Importar a NexSpace»: copy a small resource into the managed folder and point this reference at the copy.</summary>
+    void Import(ContainerItemReference reference, NexContainer? group, Guid target)
+    {
+        if (imported.IsManaged(reference.Target)) throw new Fault("already-imported");
+        long? bytes = File.Exists(reference.Target) ? new FileInfo(reference.Target).Length : null;
+        if (ReferenceImportRules.Refusal(reference.Kind, reference.Target, bytes) is { } refusal) throw new Fault(refusal);
+        if (bytes is null) throw new Fault("missing");
+        ShortcutTarget? link = ReferenceImportRules.IsShortcut(reference.Target) ? ShortcutInspector.Inspect(reference.Target) : null;
+        // A copy of a shortcut whose destination is gone would be just as broken: say so instead of importing.
+        if (link?.Broken == true) throw new Fault("target-missing");
+        ImportedCopy copy;
+        try { copy = imported.Import(reference.Target, link?.Path); }
+        catch (IOException) { throw new Fault("import-failed"); }
+        catch (UnauthorizedAccessException) { throw new Fault("access-denied"); }
+        try { Retarget(group, target, reference.Id, reference.Kind, copy.Path); }
+        catch { imported.Discard(copy); throw; }
+    }
+
+    void Retarget(NexContainer? group, Guid target, Guid item, ContainerItemKind kind, string path)
+    {
+        if (group != null) Value(containers.RetargetReference(group.Id, item, kind, path));
+        else Value(workspace.RetargetReference(target, item, kind, path));
     }
 
     static OrderOwner? Owner(DockCategory? category, NexContainer? group) =>
@@ -338,6 +412,18 @@ internal sealed class FloatingLibrary
                 var reference = items.FirstOrDefault(i => i.Id == item) ?? throw new Fault("unknown-reference");
                 switch (r.Op)
                 {
+                    case "import": Import(reference, group, target); break;
+                    case "relink":
+                        {
+                            // «Localizar»: the user picked the new location of a moved original. Only this reference changes.
+                            var path = r.Path ?? throw new Fault("invalid-target");
+                            if (!Path.IsPathFullyQualified(path)) throw new Fault("invalid-target");
+                            var isFolder = Directory.Exists(path);
+                            if (!isFolder && !File.Exists(path)) throw new Fault("missing");
+                            var entry = new ReferenceDropEntry(path, Path.GetFileName(Path.TrimEndingDirectorySeparator(path)), isFolder);
+                            Retarget(group, target, item, ReferenceDropProcessor.Kind(entry), path);
+                            break;
+                        }
                     case "open": var opened = shell.Open(reference); if (!opened.Succeeded) throw new Fault(opened.Code); break;
                     case "remove": if (group != null) Value(containers.RemoveReference(group.Id, item)); else Value(workspace.RemoveReference(target, item)); break;
                     case "rename": if (group != null) Value(containers.UpdateItemReference(group.Id, reference with { DisplayName = Name() })); else Value(workspace.RenameReference(target, item, Name())); break;

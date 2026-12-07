@@ -10,6 +10,7 @@ mod stress;
 mod taskbar;
 mod updater;
 mod validation;
+mod visibility;
 use core::{cancel_core, core_request, Core, Request};
 use serde::Deserialize;
 use std::{fs, path::PathBuf, sync::Mutex};

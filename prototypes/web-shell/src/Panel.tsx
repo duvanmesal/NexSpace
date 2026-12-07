@@ -8,8 +8,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Ellipsis,
+  FileSearch,
   FileText,
   Folder,
+  Import,
   FolderPlus,
   Gamepad2,
   Grip,
@@ -51,6 +53,7 @@ import {
 import { DEFAULT_UI } from "./bridge";
 import { useAppearance } from "./ui/appearance";
 import { effectiveLook, normalizeLook, tileSpec } from "./engine/look";
+import { presentName } from "./engine/labels";
 import { openOrganizer } from "./Dock";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { useReorder } from "./ui/useReorder";
@@ -513,6 +516,7 @@ export function Panel() {
 
   function tile(row: Row, art: Record<string, string | null>, opts: { result?: boolean; hit?: string } = {}) {
     const unavailable = row.status !== "available";
+    const shown = presentName(row, doc.extensions);
     const classes = [
       listMode || opts.result ? "nx-row" : "nx-tile",
       unavailable ? "nx-unavailable" : "",
@@ -529,7 +533,7 @@ export function Panel() {
         data-index={row.index}
         data-layout={listMode || opts.result ? "list" : "grid"}
         className={classes}
-        title={row.name}
+        title={shown.full ?? shown.text}
         draggable={false}
         onDragStart={(e) => e.preventDefault()}
         onPointerDown={opts.result ? undefined : (e) => reorder.onPointerDown(e, row)}
@@ -550,8 +554,9 @@ export function Panel() {
       >
         <Art row={row} art={art} />
         <span className="nx-name">
-          <Highlighted text={row.name} query={opts.hit ?? ""} />
-          {unavailable && <span className="nx-sr"> · No disponible</span>}
+          <Highlighted text={shown.text} query={opts.hit ?? ""} />
+          {shown.full && <span className="nx-sr"> · {shown.full}</span>}
+          {unavailable && <span className="nx-sr"> · {row.status === "target-missing" ? "Destino no encontrado" : "No disponible"}</span>}
         </span>
         {opts.result && <span className="nx-meta">{row.category}</span>}
         {opts.result && plan.pages > 1 && <span className="nx-meta">Pág. {pageOfIndex(row.index, plan.perPage) + 1}</span>}
@@ -834,9 +839,34 @@ export function Panel() {
         >
           {entry ? (
             <>
-              <strong>{entry.name}</strong>
+              <strong title={presentName(entry, doc.extensions).full ?? undefined}>{presentName(entry, doc.extensions).text}</strong>
+              <span className="nx-menu-note">
+                {entry.origin === "imported"
+                  ? "Importado: NexSpace guarda su propia copia."
+                  : entry.status === "target-missing"
+                    ? "El destino de este acceso directo ya no existe."
+                    : entry.status !== "available"
+                      ? "No se encuentra el original."
+                      : entry.kind === "SystemResource"
+                        ? "Recurso de Windows."
+                        : "Referencia: depende del original."}
+              </span>
               {menu?.kind === "entry" && menu.located && item("Mostrar en su posición", <LocateFixed />, () => locate(entry))}
-              {item("Renombrar", <Pencil />, () => rename("Nombre de referencia", entry.name, "rename", { item: entry.id }))}
+              {entry.status !== "available" && entry.kind !== "SystemResource" &&
+                item("Localizar…", <FileSearch />, () => sh.run(() => invoke("pick", { folder: entry.kind === "Folder", item: entry.id })))}
+              {entry.status === "available" && entry.origin !== "imported" && (entry.kind === "File" || entry.kind === "Shortcut") &&
+                item("Importar a NexSpace", <Import />, () =>
+                  sh.ask({
+                    title: `¿Importar «${presentName(entry, doc.extensions).text}» a NexSpace?`,
+                    text:
+                      "NexSpace guardará su propia copia de este elemento y lo abrirá desde ella. El original no se mueve, no se modifica y no se borra: después podrás ordenar tu escritorio. " +
+                      "Si es un acceso directo, se copia el acceso directo, no el programa: si el programa se desinstala o se mueve, la copia tampoco funcionará. " +
+                      "Los programas, las carpetas y los archivos de más de 25 MB se mantienen como referencia.",
+                    confirm: "Importar",
+                    apply: () => act("import", { item: entry.id }),
+                  }),
+                )}
+              {item("Renombrar", <Pencil />, () => rename("Nombre visible (el archivo no cambia)", presentName(entry, doc.extensions).text, "rename", { item: entry.id }))}
               {!searching && item("Mover antes", <ChevronLeft />, () => sh.run(() => act("moveItem", { item: entry.id, offset: -1 })))}
               {!searching && item("Mover después", <ChevronRight />, () => sh.run(() => act("moveItem", { item: entry.id, offset: 1 })))}
               <div className="nx-sep" />

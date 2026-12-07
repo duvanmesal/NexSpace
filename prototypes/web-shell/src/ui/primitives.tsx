@@ -137,6 +137,8 @@ export type Form = {
   confirm: string;
   /** Longest accepted value (default 260; imports of visual profiles need more). */
   maxLength?: number;
+  /** 0.3.0-beta.2 · Explanation shown under the title (what the action does and does not do). */
+  text?: string;
   apply: (value: string) => Promise<void>;
 };
 
@@ -174,6 +176,7 @@ export function useShell() {
       className="editor"
       role="dialog"
       aria-label={form.title}
+      aria-describedby={form.text ? "nx-editor-text" : undefined}
       onSubmit={(e) => {
         e.preventDefault();
         if (pending) return;
@@ -189,6 +192,7 @@ export function useShell() {
       }}
     >
       <strong>{form.title}</strong>
+      {form.text && <p id="nx-editor-text" className="nx-editor-text">{form.text}</p>}
       {form.value !== undefined && (
         <input autoFocus aria-label={form.title} value={value} maxLength={form.maxLength ?? 260} onChange={(e) => setValue(e.target.value)} />
       )}

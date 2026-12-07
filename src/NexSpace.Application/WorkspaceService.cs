@@ -60,6 +60,17 @@ public sealed class WorkspaceService(IWorkspaceRepository repository, ContainerS
         var c = Editable(w, categoryId, itemId);
         return Replace(w, c with { Items = c.Items.Select(i => i.Id == itemId ? i with { DisplayName = ContainerRules.NormalizeDisplayName(label) } : i).ToArray() });
     });
+    /// <summary>0.3.0-beta.2 · Same as <see cref="ContainerService.RetargetReference"/> for a category's own references.</summary>
+    public ServiceResult<NexWorkspace> RetargetReference(Guid categoryId, Guid itemId, ContainerItemKind kind, string target) => Change(w =>
+    {
+        var c = Editable(w, categoryId, itemId);
+        var current = c.Items.First(i => i.Id == itemId);
+        WorkspaceRules.ValidateReference(kind, target.Trim(), current.DisplayName);
+        if (kind == ContainerItemKind.SystemResource) throw new ArgumentException("El tipo de referencia no es válido.");
+        var key = ContainerRules.NormalizeTargetKey(target);
+        if (c.Items.Any(i => i.Id != itemId && i.TargetKey == key)) throw new ArgumentException("La categoría ya contiene ese destino.");
+        return Replace(w, c with { Items = c.Items.Select(i => i.Id == itemId ? i with { Kind = kind, Target = target.Trim(), TargetKey = key } : i).ToArray() });
+    });
     public ServiceResult<NexWorkspace> RemoveReference(Guid categoryId, Guid itemId) => Change(w =>
     {
         var c = Editable(w, categoryId, itemId);

@@ -35,6 +35,9 @@ struct Runtime {
     fitted: Mutex<HashMap<String, f64>>,
     managed: Option<PilotSession>,
     trace_lock: Mutex<()>,
+    /// 0.3.0-beta.2 · kind of the dock panel on screen, and the kind/time of the last one that closed.
+    panel_kind: Mutex<Option<String>>,
+    panel_closed: Mutex<Option<(String, std::time::Instant)>>,
 }
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -278,6 +281,9 @@ mod sizing_tests {
 }
 
 fn window(app: &AppHandle, label: &str, title: &str, r: Rect) -> Result<WebviewWindow, String> {
+    build(app, label, title, r, true)
+}
+fn build(app: &AppHandle, label: &str, title: &str, r: Rect, show: bool) -> Result<WebviewWindow, String> {
     let view = WebviewWindowBuilder::new(
         app,
         label,
@@ -304,7 +310,7 @@ fn window(app: &AppHandle, label: &str, title: &str, r: Rect) -> Result<WebviewW
         }
         other => err(other),
     })?;
-    if let Err(error) = place(&view, r).and_then(|_| view.show().map_err(err)) {
+    if let Err(error) = place(&view, r).and_then(|_| if show { view.show().map_err(err) } else { Ok(()) }) {
         let _ = view.destroy();
         return Err(error);
     }
@@ -324,6 +330,67 @@ async fn create(
     }
     Err("window-timeout".into())
 }
+async fn create_hidden(app: &AppHandle, label: &str, title: &str, r: Rect) -> Result<WebviewWindow, String> {
+    for _ in 0..80 {
+        match build(app, label, title, r, false) {
+            Err(e) if e == "label-closing" => tokio::time::sleep(Duration::from_millis(25)).await,
+            result => return result,
+        }
+    }
+    Err("window-timeout".into())
+}
+
+/// Payload the dock sends with a panel request: a small JSON object of known keys (kind, app, query, at).
+fn panel_payload(kind: &str, raw: Option<&str>) -> Result<Value, String> {
+    let mut v: Value = match raw {
+        Some(t) if t.len() <= 1024 => serde_json::from_str(t).map_err(|_| "invalid-request")?,
+        Some(_) => return Err("invalid-request".into()),
+        None => json!({}),
+    };
+    let obj = v.as_object_mut().ok_or("invalid-request")?;
+    obj.retain(|k, x| matches!(k.as_str(), "app" | "query" | "at") && (x.is_string() || x.is_number()));
+    obj.insert("kind".into(), json!(kind));
+    if !obj.contains_key("at") {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        obj.insert("at".into(), json!(now));
+    }
+    Ok(v)
+}
+
+/// Light dismiss: the panel is hidden (and emptied) rather than destroyed, so the next open is immediate.
+fn hide_panel(app: &AppHandle) {
+    if let Some(panel) = app.get_webview_window("dockpanel") {
+        if panel.is_visible().unwrap_or(false) {
+            let state = app.state::<Runtime>();
+            let kind = state.panel_kind.lock().ok().and_then(|k| k.clone());
+            if let (Some(kind), Ok(mut closed)) = (kind, state.panel_closed.lock()) {
+                *closed = Some((kind, std::time::Instant::now()));
+            }
+            let _ = panel.eval("window.__nxPanel && window.__nxPanel(null)");
+            let _ = panel.hide();
+        }
+    }
+}
+
+/// Creates the shared dock panel hidden, a moment after the Companion bar starts, so even the first open is fast.
+pub(crate) fn warm_panel(app: &AppHandle) {
+    if app.get_webview_window("dockpanel").is_some() {
+        return;
+    }
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        if handle.get_webview_window("dockpanel").is_some() || !taskbar::companion(&handle) {
+            return;
+        }
+        if let Ok(monitor) = placement::primary(&handle) {
+            let work = placement::area(&monitor);
+            let s = monitor.scale_factor();
+            let _ = create_hidden(&handle, "dockpanel", "NexDock", Rect::new(work.x, work.y, 320. * s, 372. * s).fit(work)).await;
+        }
+    });
+}
+
 async fn ipc(app: &AppHandle, msg: Value) -> Result<Value, String> {
     app.state::<Core>().exchange(msg).await
 }
@@ -400,7 +467,11 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
         )
     };
     taskbar::remember(app, &bar);
-    if let Err(e) = taskbar::ensure(app, &bar, (bar.height + 28.) * scale).await {
+    let bounds = {
+        let (p, z) = (dock_monitor.position(), dock_monitor.size());
+        Rect::new(p.x.into(), p.y.into(), z.width.into(), z.height.into())
+    };
+    if let Err(e) = taskbar::ensure(app, &bar, (bar.height + 28.) * scale, bounds).await {
         // A missing or failing agent never blocks the dock: its modules show the provider as unavailable.
         trace_displays(app, "taskbar-agent", json!({"error": e}));
     }
@@ -408,6 +479,8 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
         if let Some(panel) = app.get_webview_window("dockpanel") {
             let _ = panel.destroy();
         }
+    } else {
+        warm_panel(app);
     }
     if let Some(w) = app.get_webview_window("dock") {
         place_for_layout(&w, dock, dock_key, change).await?;
@@ -416,6 +489,8 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
             w.show().map_err(err)?;
         }
     }
+    // 0.3.0-beta.2 · layer of the dock for its mode (Companion: taskbar layer; Classic: normal window).
+    taskbar::apply_layer(app);
     for g in groups.iter().filter(|g| g["shown"] == true) {
         let id = ident(&g["id"])?;
         let label = group_label(profile, id);
@@ -557,6 +632,7 @@ fn authorized(label: &str, r: &Action) -> bool {
             | "organizeApply"
             | "organizeUndo"
             | "moveTo"
+            | "import"
     ) || kind == "group"
         && matches!(
             r.op.as_str(),
@@ -756,11 +832,26 @@ fn native_drop(win: &tauri::Window, event: &DragDropEvent) {
 }
 
 #[tauri::command]
-async fn pick(window: WebviewWindow, folder: bool) -> Result<(), String> {
-    if scope(window.label()).is_none() {
-        return Err("invalid-window".into());
-    }
+async fn pick(window: WebviewWindow, folder: bool, item: Option<String>) -> Result<(), String> {
+    let (kind, p, id) = scope(window.label()).ok_or("invalid-window")?;
     let owner = window.clone();
+    // 0.3.0-beta.2 · «Localizar»: pick the new location of ONE broken reference; only its target changes.
+    if let Some(item) = item {
+        if item.len() != 36 {
+            return Err("invalid-id".into());
+        }
+        let picked = tauri::async_runtime::spawn_blocking(move || {
+            let dlg = rfd::FileDialog::new().set_parent(&owner).set_title("Localizar el nuevo destino");
+            if folder { dlg.pick_folder() } else { dlg.pick_file() }
+        })
+        .await
+        .map_err(err)?;
+        if let Some(path) = picked.filter(|p| p.is_absolute()) {
+            ipc(window.app_handle(), json!({"op":"relink","profile":p,"target":id,"category":kind=="category","item":item,"path":path})).await?;
+            refresh(window.app_handle());
+        }
+        return Ok(());
+    }
     let paths = tauri::async_runtime::spawn_blocking(move || {
         let dlg = rfd::FileDialog::new()
             .set_parent(&owner)
@@ -1118,6 +1209,7 @@ async fn surface(
     profile: Option<String>,
     category: Option<String>,
     anchor: Option<f64>,
+    payload: Option<String>,
 ) -> Result<(), String> {
     let app = window.app_handle();
     let state = app.state::<Runtime>();
@@ -1212,10 +1304,9 @@ async fn surface(
                 "start" => (300., 260.),
                 _ => return Err("unsupported-operation".into()),
             };
-            if let Some(old) = app.get_webview_window("dockpanel") {
-                let _ = old.destroy();
-                tokio::time::sleep(Duration::from_millis(40)).await;
-            }
+            // 0.3.0-beta.2: the panel is created once (hidden, see `warm_panel`) and reused: opening it only moves,
+            // fills and shows an existing WebView instead of building a new one (≈ 0.8 s per open before).
+            let payload = panel_payload(kind, payload.as_deref())?;
             let pos = window.outer_position().map_err(err)?;
             let size = window.outer_size().map_err(err)?;
             let monitor = window.current_monitor().map_err(err)?.unwrap_or(placement::primary(app)?);
@@ -1231,10 +1322,26 @@ async fn surface(
             } else {
                 Rect::new(f64::from(pos.x) + a - pw / 2., f64::from(pos.y) - ph - 4. * scale, pw, ph)
             };
-            let panel = create(app, "dockpanel", "NexDock", r.fit(work)).await?;
+            // Clicking the button of the panel that just closed (light dismiss on that same click) closes it.
+            if let Ok(mut last) = state.panel_closed.lock() {
+                if let Some((k, at)) = last.take() {
+                    if k == kind && at.elapsed() < Duration::from_millis(350) {
+                        return Ok(());
+                    }
+                }
+            }
+            let panel = match app.get_webview_window("dockpanel") {
+                Some(p) => p,
+                None => create_hidden(app, "dockpanel", "NexDock", r.fit(work)).await?,
+            };
+            place(&panel, r.fit(work))?;
+            *state.panel_kind.lock().map_err(err)? = Some(kind.to_owned());
+            // The page renders the new content (its `__nxPanel` hook) before the window becomes visible.
+            panel.eval(format!("window.__nxPanel ? window.__nxPanel({payload}) : (localStorage.setItem('nx-dockpanel', JSON.stringify({payload})), location.reload())")).map_err(err)?;
+            panel.show().map_err(err)?;
             panel.set_focus().map_err(err)?;
         }
-        "dismiss" if window.label() == "dockpanel" => window.destroy().map_err(err)?,
+        "dismiss" if window.label() == "dockpanel" => hide_panel(app),
         "dismiss" if window.label() == "organize" => window.destroy().map_err(err)?,
         "focus" if window.label() == "organize" => {
             let label = group_label(
@@ -1387,8 +1494,8 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(150)).await;
                     if let Some(panel) = app.get_webview_window("dockpanel") {
-                        if !panel.is_focused().unwrap_or(false) {
-                            let _ = panel.destroy();
+                        if !panel.is_focused().unwrap_or(false) && panel.is_visible().unwrap_or(false) {
+                            hide_panel(&app);
                         }
                     }
                 });
@@ -1719,6 +1826,7 @@ async fn lifecycle(app: &AppHandle) -> Result<(), String> {
             Some(profile.into()),
             Some(category.into()),
             Some(118.),
+            None,
         )
         .await?;
         if app

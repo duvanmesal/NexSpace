@@ -15,6 +15,7 @@ import { glass32 } from "./liquid-glass-32-regressions.mjs";
 import { regressions } from "./liquid-glass-regressions.mjs";
 import { glass2 } from "./liquid-glass-2-regressions.mjs";
 import { taskbar } from "./nexdock-taskbar-regressions.mjs";
+import { beta2 } from "./beta2-regressions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const shotsDir = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
@@ -354,6 +355,8 @@ async function run(edge) {
     await glass32({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     // ───────── NexDock Taskbar 1.0 ─────────
     await taskbar({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    // ───────── 0.3.0-beta.2 ─────────
+    await beta2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
   } finally {
     if (page) { await page.send("Browser.close").catch(() => undefined); page.close(); } else browser.kill();
     await exited;

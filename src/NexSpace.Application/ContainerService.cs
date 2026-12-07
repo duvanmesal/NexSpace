@@ -64,6 +64,26 @@ public sealed class ContainerService(IContainerRepository repository)
         catch (Exception) { return ServiceResult<bool>.Failure("remove-reference-failed", "No se pudo quitar la referencia."); }
     }
 
+    public ServiceResult<ContainerItemReference> RetargetReference(Guid containerId, Guid itemId, ContainerItemKind kind, string target)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(target) || !Path.IsPathFullyQualified(target.Trim()))
+                return ServiceResult<ContainerItemReference>.Failure("invalid-target", "El destino debe ser una ruta absoluta.");
+            if (!Enum.IsDefined(kind) || kind == ContainerItemKind.SystemResource)
+                return ServiceResult<ContainerItemReference>.Failure("invalid-kind", "El tipo de referencia no es válido.");
+            var container = repository.Get(containerId);
+            if (container is null) return ServiceResult<ContainerItemReference>.Failure("not-found", "El contenedor ya no existe.");
+            if (container.Items.All(i => i.Id != itemId)) return ServiceResult<ContainerItemReference>.Failure("unknown-reference", "La referencia ya no existe.");
+            var key = ContainerRules.NormalizeTargetKey(target);
+            if (container.Items.Any(i => i.Id != itemId && i.TargetKey == key))
+                return ServiceResult<ContainerItemReference>.Failure("duplicate-reference", "Este contenedor ya tiene una referencia a ese destino.");
+            return ServiceResult<ContainerItemReference>.Success(repository.RetargetReference(containerId, itemId, kind, target.Trim()), "Referencia actualizada; ningún archivo se modificó.");
+        }
+        catch (ArgumentException ex) { return ServiceResult<ContainerItemReference>.Failure("invalid-reference", ex.Message); }
+        catch (Exception) { return ServiceResult<ContainerItemReference>.Failure("retarget-failed", "No se pudo actualizar la referencia."); }
+    }
+
     public ServiceResult<NexContainer> UpdateItemReference(Guid containerId, ContainerItemReference item)
     {
         try

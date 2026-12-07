@@ -60,6 +60,8 @@ export interface Look extends Surface, Layout {
   motion: Motion;
   /** Menus and floating sheets: follow the surface material or stay solid (most legible). */
   menus: "match" | "solid";
+  /** 0.3.0-beta.2 · File extensions in labels: hide those of shortcuts and links (.lnk, .url) or show them all. */
+  extensions: "hide-links" | "show";
   dock: DockLook;
   containers: Record<string, ContainerLook>;
   profiles: AppearanceProfile[];
@@ -155,6 +157,7 @@ export const DEFAULT_LOOK: Look = {
   theme: "dark",
   motion: "normal",
   menus: "match",
+  extensions: "hide-links",
   dock: {},
   containers: {},
   profiles: [],
@@ -265,6 +268,7 @@ function bodyPart(raw: Record<string, unknown>, base: Look): ProfileBody {
   merged.theme = oneOf(raw.theme, ["dark", "light", "system"] as const) ?? base.theme;
   merged.motion = oneOf(raw.motion, ["reduced", "normal", "enhanced"] as const) ?? base.motion;
   merged.menus = oneOf(raw.menus, ["match", "solid"] as const) ?? base.menus;
+  merged.extensions = oneOf(raw.extensions, ["hide-links", "show"] as const) ?? base.extensions;
   merged.dock = dockPart(obj(raw.dock));
   return profileBody(merged);
 }

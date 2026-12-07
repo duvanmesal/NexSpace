@@ -55,6 +55,7 @@ public sealed class ConsolidationTests
 
     private sealed class StubRepository : IContainerRepository
     {
+        public ContainerItemReference RetargetReference(Guid containerId, Guid itemId, ContainerItemKind kind, string target) => throw new NotSupportedException();
         public bool Fail;
         public NexContainer Container = NexContainer.Create("Test") with { Items = [new(Guid.NewGuid(), ContainerItemKind.File, "C:/isolated/missing.txt", "key", "Reference", 0, DateTimeOffset.UtcNow)] };
         public NexContainer? Get(Guid id) => Fail ? throw new IOException() : Container;

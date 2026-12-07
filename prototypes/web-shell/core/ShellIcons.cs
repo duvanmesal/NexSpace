@@ -9,51 +9,104 @@ internal sealed class ShellIcons
     private const uint LinkOverlay = 0x8000;
     private readonly Dictionary<string, string?> cache = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 0.3.0-beta.2 · Icon for a reference. Files whose icon depends on the file itself (programs, shortcuts, Internet
+    /// links, icon files) get their own Shell icon at the requested size, without the shortcut arrow; other files
+    /// share the icon of their type. Nothing is executed and network paths are never touched: they get the type
+    /// icon (resolved from the extension only). The cache key carries the file's size and write time, so editing
+    /// a shortcut (or replacing a program) refreshes its icon. Null is the explicit fallback (the UI draws a glyph).
+    /// </summary>
     public (string Key, string? Png) Get(ContainerItemReference item, int pixels)
     {
-        var extension = Path.GetExtension(item.Target);
-        var byType = item.Kind == ContainerItemKind.File && extension.Length > 0;
-        var key = $"{pixels}:{item.Kind}:{(byType ? extension.ToLowerInvariant() : item.Id.ToString())}";
+        var plan = Plan(item.Kind, item.Target);
+        var stamp = plan == IconSource.OwnFile ? Stamp(item.Target) : "";
+        var key = plan switch
+        {
+            IconSource.OwnFile => $"{pixels}:{item.Id:N}:{stamp}",
+            IconSource.Type => $"{pixels}:{item.Kind}:{Path.GetExtension(item.Target).ToLowerInvariant()}",
+            _ => $"{pixels}:{item.Kind}:{item.Id:N}",
+        };
         if (cache.TryGetValue(key, out var png)) return (key, png);
         if (cache.Count >= 256) cache.Clear();
-        png = item.Kind == ContainerItemKind.SystemResource ? null : Read(item, pixels, byType);
+        png = plan switch
+        {
+            IconSource.None => null,
+            IconSource.Type => Encode(ReadAssociated(item.Target, 0x80, UseFileAttributes)),
+            _ => Encode(ReadAtSize(item.Target, pixels) ?? ReadAssociated(item.Target, 0, 0)),
+        };
         cache[key] = png;
         return (key, png);
     }
 
-    private static string? Read(ContainerItemReference item, int pixels, bool byType)
+    internal enum IconSource { None, Type, OwnFile, Folder }
+
+    /// <summary>Extensions whose icon belongs to the file itself rather than to its type.</summary>
+    internal static readonly HashSet<string> OwnIconExtensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".exe", ".lnk", ".url", ".website", ".ico", ".appref-ms", ".msc", ".cpl", ".scr" };
+
+    /// <summary>Pure decision (unit-tested by the pilot tests): where the icon of a reference comes from.</summary>
+    internal static IconSource Plan(ContainerItemKind kind, string target)
     {
+        if (kind == ContainerItemKind.SystemResource) return IconSource.None;
+        var remote = target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal);
+        if (kind == ContainerItemKind.Folder) return remote ? IconSource.Type : IconSource.Folder;
+        var extension = Path.GetExtension(target);
+        if (remote) return IconSource.Type;
+        if (kind is ContainerItemKind.Shortcut or ContainerItemKind.Application || OwnIconExtensions.Contains(extension)) return IconSource.OwnFile;
+        return extension.Length > 0 ? IconSource.Type : IconSource.OwnFile;
+    }
+
+    static string Stamp(string path)
+    {
+        try { var f = new FileInfo(path); return f.Exists ? $"{f.Length:x}-{f.LastWriteTimeUtc.Ticks:x}" : "missing"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return "unknown"; }
+    }
+
+    static string? Encode(Bitmap? bitmap)
+    {
+        if (bitmap is null) return null;
         try
         {
-            using var bitmap = !byType && item.Kind != ContainerItemKind.Shortcut
-                ? ReadAtSize(item.Target, pixels) ?? ReadAssociated(item.Target, 0, 0)
-                : ReadAssociated(item.Target, 0x80, byType ? UseFileAttributes : LinkOverlay);
-            using var stream = new MemoryStream();
-            bitmap?.Save(stream, ImageFormat.Png);
-            if (stream.Length is > 0 and < 12000) return Convert.ToBase64String(stream.ToArray());
-            // Keep a full page under the IPC reply limit even when every item has unique artwork.
-            if (bitmap is null) return null;
-            using var smaller = new Bitmap(bitmap, 40, 40);
-            stream.SetLength(0);
-            stream.Position = 0;
-            smaller.Save(stream, ImageFormat.Png);
-            return stream.Length < 12000 ? Convert.ToBase64String(stream.ToArray()) : null;
+            using (bitmap)
+            {
+                using var stream = new MemoryStream();
+                bitmap.Save(stream, ImageFormat.Png);
+                if (stream.Length is > 0 and < 12000) return Convert.ToBase64String(stream.ToArray());
+                // Keep a full page under the IPC reply limit even when every item has unique artwork.
+                using var smaller = new Bitmap(48, 48, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(smaller))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(bitmap, 0, 0, 48, 48);
+                }
+                stream.SetLength(0);
+                smaller.Save(stream, ImageFormat.Png);
+                return stream.Length < 12000 ? Convert.ToBase64String(stream.ToArray()) : null;
+            }
         }
-        catch (Exception exception) when (exception is ArgumentException or ExternalException or IOException)
-        {
-            return null;
-        }
+        catch (Exception exception) when (exception is ArgumentException or ExternalException or IOException) { return null; }
     }
 
     private static Bitmap? ReadAssociated(string target, uint attributes, uint flags)
     {
+        try
+        {
         if (SHGetFileInfo(target, attributes, out var info, (uint)Marshal.SizeOf<ShellFileInfo>(), flags | IconFlag) == 0 ||
             info.Icon == 0) return null;
         try { using var icon = Icon.FromHandle(info.Icon); return icon.ToBitmap(); }
         finally { _ = DestroyIcon(info.Icon); }
+        }
+        catch (Exception e) when (e is ArgumentException or ExternalException) { return null; }
     }
 
-    private static Bitmap? ReadAtSize(string target, int pixels)
+    /// <summary>Shell icon of a parsing name (a path or shell:AppsFolder\AUMID) at the requested size, with alpha.</summary>
+    internal static Bitmap? ReadAtSize(string target, int pixels)
+    {
+        try { return ReadAtSizeCore(target, pixels); }
+        catch (Exception e) when (e is ArgumentException or ExternalException or InvalidCastException or COMException) { return null; }
+    }
+
+    private static Bitmap? ReadAtSizeCore(string target, int pixels)
     {
         var iid = typeof(IShellItemImageFactory).GUID;
         if (SHCreateItemFromParsingName(target, 0, ref iid, out var factory) < 0 || factory is null) return null;

@@ -247,7 +247,8 @@ export function groupWindows(windows: WindowInfo[], pinned: PinnedApp[], groupin
   const entry = (w: WindowInfo[], key: string, pin?: PinnedApp): AppEntry => ({
     key,
     name: pin?.name ?? w[0]?.name ?? "",
-    icon: w.find((x) => x.icon)?.icon ?? null,
+    // 0.3.0-beta.2: a pinned app without windows uses the icon of its executable (key = lower-case path, as the agent sends it).
+    icon: w.find((x) => x.icon)?.icon ?? (pin ? pin.path.toLowerCase() : null),
     path: pin?.path ?? (w[0]?.launchable ? w[0].app : null),
     pinned: !!pin,
     windows: w,

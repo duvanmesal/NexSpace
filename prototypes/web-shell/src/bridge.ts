@@ -9,6 +9,12 @@ export type Row = {
   /** Absolute position in the container's ordered list. */
   index: number;
   category: string;
+  /** 0.3.0-beta.2 · real file name (with extension) of a local reference; presentation only. */
+  file?: string | null;
+  /** 0.3.0-beta.2 · trusted program name from the version resource (.exe). */
+  friendly?: string | null;
+  /** 0.3.0-beta.2 · «reference» depends on its original; «imported» is a copy kept by NexSpace. */
+  origin?: "reference" | "imported";
 };
 export type Ui = {
   material: "native" | "glass" | "reinforced" | "solid" | "system";
@@ -92,7 +98,17 @@ export const native = (op: string, extra: object = {}) => invoke("surface", { op
 export const request = <T,>(op: string, fields: object) => invoke<T>("library", { request: { op, ...fields } });
 
 export const messages: Record<string, string> = {
-  missing: "El recurso ya no está en su ubicación.",
+  missing: "El recurso ya no está en su ubicación. Usa «Localizar…» en su menú para indicar dónde está ahora, o quita la referencia.",
+  "target-missing": "El acceso directo existe, pero el programa o archivo al que apunta ya no está. Usa «Localizar…» para elegir el destino nuevo.",
+  "already-imported": "Este elemento ya está importado en NexSpace.",
+  "import-folder": "Las carpetas no se importan: se mantienen como referencia a su ubicación original.",
+  "import-program": "Los programas no se copian (dejarían de funcionar fuera de su carpeta). Importa su acceso directo en su lugar.",
+  "import-too-large": "El archivo supera 25 MB; se mantiene como referencia.",
+  "import-network": "Los recursos de red no se importan; se mantienen como referencia.",
+  "import-system": "Los recursos del sistema no se importan.",
+  "import-failed": "No se pudo copiar el elemento. El original no se modificó.",
+  "access-denied": "Windows denegó el acceso al recurso.",
+  "invalid-target": "La ruta elegida no es válida.",
   "unknown-reference": "La referencia ya no está disponible.",
   "stale-profile": "Cambió el perfil. Recarga esta ventana.",
   disconnected: "Se perdió la conexión con NexCore.",

@@ -5,7 +5,7 @@ import { Floating } from "../src/Floating";
 import { DEFAULT_UI } from "../src/bridge";
 import "../src/style.css";
 
-type Item = { id: string; name: string; kind: string; status: string; added: number; ext: string; category: string };
+type Item = { id: string; name: string; kind: string; status: string; added: number; ext: string; category: string; file?: string | null; friendly?: string | null; origin?: string };
 const params = new URLSearchParams(location.search);
 const PROFILE = "00000000-0000-0000-0000-000000000001";
 const G1 = "10000000-0000-0000-0000-000000000001";
@@ -33,6 +33,16 @@ if (params.get("labels") === "1") {
   const extra = ["Herramientas", "Bibliografía.docx", "Presupuesto_2027-final.xlsx"].map((name, i): Item => ({ id: `30000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`, name, kind: "File", status: "available", added: -3 + i, ext: "docx", category: "Documento" }));
   lib[G1] = [...extra, ...lib[G1]];
 }
+if (params.get("beta2") === "1") {
+  // 0.3.0-beta.2 · the «Juegos» container of the report (DEMO names; no real file behind them).
+  const games: Array<[string, string, string, string | null]> = [
+    ["The Forest.url", "File", "available", null], ["Roblox Studio.lnk", "Shortcut", "available", null],
+    ["plutonium.exe", "Application", "available", null], ["World War Z.url", "File", "available", null],
+    ["RobloxPlayerLauncher.exe", "Application", "available", "Roblox"], ["Juego antiguo.lnk", "Shortcut", "target-missing", null],
+    ["Partida guardada.sav", "File", "missing", null],
+  ];
+  lib[G2] = games.map(([name, kind, status, friendly], i) => ({ id: `40000000-0000-0000-0000-${String(i + 1).padStart(12, "0")}`, name, kind, status, added: i, ext: name.split(".").pop()!, category: "Juego", file: name, friendly, origin: "reference" }));
+}
 const history: Record<string, string[][]> = {};
 let ui = { ...DEFAULT_UI, ...JSON.parse(params.get("ui") || "{}") };
 let size = 44;
@@ -42,7 +52,7 @@ let list = params.get("list") === "1";
 const calls: string[] = [];
 const ownerId = () => (location.search.match(/floating=\w+_[^_]+_([^&]+)/)?.[1] ?? G1);
 const items = (id = ownerId()) => lib[id] ?? lib[G1];
-const row = (i: Item, index: number) => ({ id: i.id, name: i.name, status: i.status, kind: i.kind, key: "k" + i.id, index, category: i.category });
+const row = (i: Item, index: number) => ({ id: i.id, name: i.name, status: i.status, kind: i.kind, key: "k" + i.id, index, category: i.category, file: i.file, friendly: i.friendly, origin: i.origin });
 const search = (list: Item[], q: string) => {
   const tokens = fold(q).split(/\s+/).filter(Boolean);
   return list.map((item, index) => ({ item, index })).filter(({ item }) => tokens.every((t) => fold(item.name).includes(t) || fold(item.ext) === t.replace(".", "") || fold(item.category).includes(t)));
@@ -115,7 +125,7 @@ Object.assign(window, {
         if (fields.phase === "fit") return { frame: Number(params.get("frame")) || window.innerHeight, fitted: fields.dy > 0 };
         return;
       }
-      if (command === "pick") { calls.push("pick"); return; }
+      if (command === "pick") { calls.push(fields?.item ? "pick:relink:" + fields.item : "pick"); return; }
       if (command === "taskbar") {
         // NexDock Taskbar 1.0 · agente simulado (DEMO): ventanas, multimedia y sistema ficticios, marcados como demostración.
         calls.push("taskbar:" + fields.op + (fields.id ? ":" + fields.id : "") + (fields.action ? ":" + fields.action : "") + (fields.op === "fit" ? ":" + fields.value : ""));
@@ -162,6 +172,8 @@ Object.assign(window, {
         case "organizeUndo": { const prev = history[own]?.pop(); if (!prev) throw "nothing-to-undo"; lib[own] = prev.map((id) => list0.find((i) => i.id === id)!).filter(Boolean); notify(); calls.push("organizeUndo"); return { canUndo: !!history[own]?.length }; }
         case "moveTo": { const from = list0.findIndex((i) => i.id === r.item); const [it] = list0.splice(from, 1); list0.splice(Math.min(r.index, list0.length), 0, it); calls.push(`moveTo:${r.index}`); notify(); return { canUndo: false }; }
         case "moveItem": { const from = list0.findIndex((i) => i.id === r.item); const to = from + Math.sign(r.offset); if (to >= 0 && to < list0.length) [list0[from], list0[to]] = [list0[to], list0[from]]; notify(); return true; }
+        case "import": { const it = list0.find((i) => i.id === r.item); if (it) it.origin = "imported"; calls.push("import:" + (it?.name ?? r.item)); notify(); return true; }
+        case "rename": { const it = list0.find((i) => i.id === r.item); if (it) it.name = r.name; calls.push("rename:" + r.name); notify(); return true; }
         case "remove": lib[own] = list0.filter((i) => i.id !== r.item); notify(); return true;
         case "open": calls.push("open:" + (list0.find((i) => i.id === r.item)?.name ?? r.item)); return true;
         case "collapse": collapsed = !!r.flag; notify(); return true;
