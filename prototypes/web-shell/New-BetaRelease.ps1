@@ -18,7 +18,9 @@ param(
     [Parameter(Mandatory)][string]$Notes,
     [string]$AssetBaseUrl,
     [string]$Validation,
-    [switch]$ReleaseTest
+    [switch]$ReleaseTest,
+    # Internal candidate without updater signature (the installed copy could not update). Never distributed.
+    [switch]$AllowUnsignedCandidate
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/Pilot-Tools.ps1"
@@ -45,6 +47,22 @@ $checks = [ordered]@{
     authenticode = $package.installer.signature
 }
 if ($checks.tag -eq 'MISMATCH') { throw "La etiqueta $tag apunta a otro commit." }
+
+# A beta meant to receive updates must ship with its updater enabled: without the updater signature (built with the
+# committed production public key) the installed copy could never be updated. Unsigned candidates are only
+# assembled on request and are marked as not distributable.
+$isSigned = Test-Path -LiteralPath "$build/$($package.installer.file).sig"
+if (!$ReleaseTest) {
+    if ($isSigned) {
+        if ($package.updater.keyKind -ne 'production') { throw 'El build firmado no usa la clave de publicación.' }
+        $repoPub = Join-Path $PSScriptRoot 'src-tauri/updater/nexspace-updater.pub'
+        if (!(Test-Path -LiteralPath $repoPub) -or $package.updater.publicKeySha256 -ne (Get-FileHash -LiteralPath $repoPub -Algorithm SHA256).Hash) {
+            throw 'La clave pública del build no coincide con src-tauri/updater/nexspace-updater.pub.'
+        }
+    } elseif (!$AllowUnsignedCandidate) {
+        throw 'El build no tiene firma del actualizador: la beta instalada no podría actualizarse. Reconstruir con Build-SignedBeta.ps1 (o usar -AllowUnsignedCandidate para un candidato interno NO distribuible).'
+    }
+}
 
 $out = Join-Path $storage "releases/$version/$($package.commit.Substring(0,8))-$($BuildId.Substring(9,8))"
 if (Test-Path -LiteralPath $out) { throw "Ya existe $out; los artefactos publicados no se sobrescriben." }
@@ -79,9 +97,10 @@ Write-PilotJson "$out/build-manifest.json" ([ordered]@{
     prerelease = $prerelease; architecture = $package.architecture; installMode = $package.installMode
     commit = $package.commit; buildId = $BuildId; builtUtc = $package.builtUtc; checks = $checks
     toolchain = $package.versions; updater = $package.updater
-    state = if ($ReleaseTest) { 'release-test (TEST key, isolated identity; never publish)' } elseif ($signed) { 'candidate-signed' } else { 'candidate-unsigned: production updater key pending' }
+    state = if ($ReleaseTest) { 'release-test (TEST key, isolated identity; never publish)' } elseif ($signed) { 'candidate-signed' } else { 'candidate-unsigned: NO DISTRIBUIR (actualizador sin clave de publicación)' }
     hashes = $hashes; payload = $package.files
 })
 if ($Validation) { Copy-Item -LiteralPath $Validation -Destination "$out/validation-report.json" }
 else { Write-PilotJson "$out/validation-report.json" @{ status = 'NOT_TESTED'; note = 'Adjuntar el informe de validación de la versión.' } }
 Write-Host "Release $version ($Channel): $out"
+$out

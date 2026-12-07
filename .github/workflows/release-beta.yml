@@ -2,6 +2,8 @@ name: Release beta (draft)
 
 # Release Ready 0.3.0 (ADR-023). Manual only. Creates a DRAFT prerelease; publishing it, and uploading the
 # channel manifest (latest.json) to the fixed `updater-beta` release, stay manual and need the owner.
+# GitHub only offers workflow_dispatch for workflows present on the default branch (main); until this file is
+# there, use the local route (Build-SignedBeta.ps1, docs/release/README.md).
 on:
   workflow_dispatch:
     inputs:
@@ -66,7 +68,9 @@ jobs:
         run: |
           ./Build-Pilot.ps1 -Beta -UpdaterPublicKey src-tauri/updater/nexspace-updater.pub
           $id = (Get-Content ../../artifacts/beta/windows/build-status.json -Raw | ConvertFrom-Json).id
-          ./New-BetaRelease.ps1 -BuildId $id -Channel '${{ inputs.channel }}' -Notes "../../docs/release/notes/${{ inputs.version }}.md"
+          $out = @(./New-BetaRelease.ps1 -BuildId $id -Channel '${{ inputs.channel }}' -Notes "../../docs/release/notes/${{ inputs.version }}.md")[-1]
+          node bench/Verify-UpdateRelease.mjs $out src-tauri/updater/nexspace-updater.pub --json "$out/verification.json"
+          if ($LASTEXITCODE) { throw 'La verificación del paquete de actualización falló.' }
           "BUILD_ID=$id" >> $env:GITHUB_ENV
 
       - name: Create draft prerelease (not published)
@@ -75,10 +79,11 @@ jobs:
         run: |
           $v = '${{ inputs.version }}'
           $dir = Get-ChildItem "../../artifacts/beta/windows/releases/$v" -Directory | Where-Object Name -like "*-$($env:BUILD_ID.Substring(9,8))"
-          $files = Get-ChildItem $dir.FullName -File | Where-Object Name -ne 'latest.json' | ForEach-Object FullName
-          $pre = if ($v -match '-') { '--prerelease' } else { '' }
-          gh release create "v$v" --draft $pre --title "NexSpace $v" --notes-file "$($dir.FullName)/release-notes.md" @files
-          # latest.json is kept as a workflow artifact: uploading it to `updater-<channel>` activates the update.
+          $files = Get-ChildItem $dir.FullName -File | Where-Object Name -in @((Get-ChildItem $dir.FullName -Filter '*-setup.exe').Name, "$((Get-ChildItem $dir.FullName -Filter '*-setup.exe').Name).sig", 'SHA256SUMS.txt', 'latest.json') | ForEach-Object FullName
+          $flags = @('--draft', '--title', "NexSpace $v", '--notes-file', "$($dir.FullName)/release-notes.md")
+          if ($v -match '-') { $flags += '--prerelease' }
+          gh release create "v$v" @flags @files
+          # latest.json is attached for reference; the copy in the fixed `updater-<channel>` release is what activates the update.
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ inputs.version }}

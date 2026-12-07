@@ -18,6 +18,24 @@ if ($ReleaseTest -and (!$TestVersion -or $TestEndpoint -notmatch '^http://127\.0
     throw 'La prueba aislada requiere -TestVersion, -TestEndpoint http://127.0.0.1:<puerto> y -UpdaterPublicKey (clave de PRUEBA).'
 }
 if ($UpdaterPublicKey -and !$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Falta TAURI_SIGNING_PRIVATE_KEY en el entorno para firmar el paquete de actualización.' }
+if ($UpdaterPublicKey) {
+    # Production and test keys never mix: a production build only takes the committed publication key
+    # (src-tauri/updater/nexspace-updater.pub at HEAD); a TEST key or the isolated identity only takes TEST material.
+    $UpdaterPublicKey = (Resolve-Path -LiteralPath $UpdaterPublicKey).Path
+    $productionPub = Join-Path $PSScriptRoot 'src-tauri\updater\nexspace-updater.pub'
+    $isProductionPub = (Test-Path -LiteralPath $productionPub) -and ($UpdaterPublicKey -eq (Resolve-Path -LiteralPath $productionPub).Path)
+    $looksTest = ($UpdaterPublicKey -match 'TEST-ONLY') -or ($env:TAURI_SIGNING_PRIVATE_KEY -match 'TEST-ONLY')
+    if ($ReleaseTest) {
+        if ($isProductionPub -or !$looksTest) { throw 'La prueba aislada solo admite claves TEST-ONLY, nunca la clave de publicación.' }
+    } else {
+        if (!$isProductionPub) { throw 'Un build de publicación solo admite src-tauri/updater/nexspace-updater.pub.' }
+        if ($looksTest) { throw 'Una clave TEST-ONLY no puede firmar un build de publicación.' }
+        try { $committed = (& git -C $PSScriptRoot show 'HEAD:prototypes/web-shell/src-tauri/updater/nexspace-updater.pub' 2>$null) -join "`n" } catch { $committed = $null }
+        if (!$committed -or $committed.Trim() -ne (Get-Content -LiteralPath $UpdaterPublicKey -Raw).Trim()) {
+            throw 'La clave pública de publicación debe estar confirmada en Git (HEAD) antes de construir.'
+        }
+    }
+}
 $pilotStorage=Join-Path $repo 'artifacts/tauri-nexcore'
 $storage=if($ReleaseTest) {Join-Path $repo 'artifacts/release-test/windows'} elseif($Beta) {Join-Path $repo 'artifacts/beta/windows'} else {$pilotStorage}
 $statusFile=Join-Path $storage 'build-status.json'
