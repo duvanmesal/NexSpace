@@ -1,0 +1,87 @@
+{
+ "installerSha256": "0350184F6516394A61A5F45C9EDAA076600A759F3C7A87B2046F7DC7EE364F26",
+ "installerMatchesExpected": true,
+ "installerEqualsBuildOutput": true,
+ "sigEqualsBuildOutput": true,
+ "payloadFiles": 288,
+ "payloadFilesMissingFromInstaller": [],
+ "keyComponentsInInstaller": {
+  "NexSpace.exe": true,
+  "WebView2Loader.dll": true,
+  "core/NexSpace.CorePilot.exe": true,
+  "core/NexSpace.CorePilot.dll": true,
+  "core/NexSpace.Windows.dll": true,
+  "core/NexSpace.Infrastructure.dll": true,
+  "core/e_sqlite3.dll": true,
+  "core/coreclr.dll": true
+ },
+ "taskbarAgentInCorePilot": {
+  "typeName": 1,
+  "entryArg": 1
+ },
+ "productionPublicKeyInInstaller": 1,
+ "githubEndpointInInstaller": 4,
+ "testEndpointInInstaller": 0,
+ "releaseTestIdentityInInstaller": 0,
+ "secretScan": {
+  "installer(decompressed)": {
+   "rsignSecretKeyText": 3,
+   "rsignSecretKeyB64": 0,
+   "pemPrivate": 0,
+   "envSigningKey": 0,
+   "githubToken": 0
+  },
+  "NexSpace_0.3.0-beta.1_x64-setup.exe.sig": {
+   "rsignSecretKeyText": 0,
+   "rsignSecretKeyB64": 0,
+   "pemPrivate": 0,
+   "envSigningKey": 0,
+   "githubToken": 0
+  },
+  "SHA256SUMS.txt": {
+   "rsignSecretKeyText": 0,
+   "rsignSecretKeyB64": 0,
+   "pemPrivate": 0,
+   "envSigningKey": 0,
+   "githubToken": 0
+  },
+  "latest.json": {
+   "rsignSecretKeyText": 0,
+   "rsignSecretKeyB64": 0,
+   "pemPrivate": 0,
+   "envSigningKey": 0,
+   "githubToken": 0
+  }
+ },
+ "personalStringsInPayload": {
+  "NexSpace.exe": {
+   "userPath": 1111,
+   "email": 0
+  },
+  "core/NexSpace.Application.dll": {
+   "userPath": 1,
+   "email": 0
+  },
+  "core/NexSpace.CorePilot.dll": {
+   "userPath": 1,
+   "email": 0
+  },
+  "core/NexSpace.Domain.dll": {
+   "userPath": 1,
+   "email": 0
+  },
+  "core/NexSpace.Infrastructure.dll": {
+   "userPath": 1,
+   "email": 0
+  },
+  "core/NexSpace.Windows.dll": {
+   "userPath": 1,
+   "email": 0
+  }
+ },
+ "uploadsTextFiles": {
+  "NexSpace_0.3.0-beta.1_x64-setup.exe.sig": true,
+  "SHA256SUMS.txt": true,
+  "latest.json": true
+ }
+}

@@ -2,7 +2,7 @@
 
 Fecha: 2026-12-07 · commit del build `ab1999a16508df44a76adb34d9931e4432d705e2` (rama `experiment/tauri-nexcore`, ya en `origin`).
 
-**Estado: LISTO PARA PUBLICAR, pendiente de tu autorización.** No se ha publicado nada. La instalación real (0.2.0-beta.1) no se ha modificado.
+**Estado: AUTORIZADA como beta pública; PREPARADA, PENDIENTE DE PUBLICAR EN GITHUB (acción del propietario).** Etiqueta `v0.3.0-beta.1` publicada en `origin`. Ninguna release publicada todavía. La instalación real (0.2.0-beta.1) no se ha modificado.
 
 ## Artefactos finales
 
@@ -50,31 +50,66 @@ App instalada (0.3.0-beta.1)
 
 Con beta.1 publicada, la app ve su propia versión: «NexSpace está actualizado». Las futuras versiones solo cambian el `latest.json` de `updater-beta` por el de la nueva release `v<versión>`.
 
-## Pasos exactos (cuando autorices la publicación)
+## Beta pública: comprobaciones previas (2026-12-07)
 
-1. **Etiqueta** (PowerShell, en `C:\Users\<usuario>\Documents\NEXSPACE`):
+Repetidas sobre los artefactos de `ab1999a1-1fc7a421`, sin recompilar. Detalle en `final/prepublish-check.json`.
 
-   ```powershell
-   git tag -a v0.3.0-beta.1 ab1999a16508df44a76adb34d9931e4432d705e2 -m "NexSpace 0.3.0-beta.1"
-   ```
-   ```powershell
-   git push origin v0.3.0-beta.1
-   ```
-2. **Borrador del prerelease**: <https://github.com/duvanmesal/NexSpace/releases/new>
-   - *Choose a tag*: `v0.3.0-beta.1` (la existente).
-   - *Release title*: `NexSpace 0.3.0-beta.1`.
-   - *Description*: el contenido de `docs/release/notes/0.3.0-beta.1.md` y, al final, `SHA-256 del instalador: 0350184F6516394A61A5F45C9EDAA076600A759F3C7A87B2046F7DC7EE364F26`.
-   - *Attach binaries*: los 4 archivos de la carpeta de artefactos (instalador, `.sig`, `latest.json`, `SHA256SUMS.txt`).
-   - Marcar **Set as a pre-release**. No marcar *Set as the latest release*.
-   - Pulsar **Save draft**.
-3. **Revisión del borrador**: comprobar que los recursos se llaman exactamente `NexSpace_0.3.0-beta.1_x64-setup.exe`, `NexSpace_0.3.0-beta.1_x64-setup.exe.sig`, `latest.json` y `SHA256SUMS.txt`.
-4. **Publicar** el borrador (*Edit* → **Publish release**). Es el paso público.
-5. **Canal del actualizador**, inmediatamente después: <https://github.com/duvanmesal/NexSpace/releases/new>
+| Control crítico | Resultado |
+|---|---|
+| Etiqueta anotada `v0.3.0-beta.1` en `origin` → `ab1999a16508df44a76adb34d9931e4432d705e2` | PASS |
+| SHA-256 del instalador = `0350184F…EE364F26`; instalador y `.sig` idénticos a la salida del build | PASS |
+| Firma del actualizador, id de clave, versión firmada, `latest.json`, URL, `SHA256SUMS.txt`, `build-manifest.json` (`Verify-UpdateRelease.mjs --expect-base …/v0.3.0-beta.1/`) | PASS |
+| Clave pública definitiva en el instalador (1), endpoint `updater-beta` (4); claves de prueba, `127.0.0.1:8765` e identidad Release Test (0) | PASS |
+| Los 288 archivos del payload están en el instalador, incluidos `NexSpace.exe`, NexCore (`core/NexSpace.CorePilot.exe` y sus bibliotecas) y TaskbarAgent (dentro de `NexSpace.CorePilot.dll`, modo `--taskbar`) | PASS |
+| Secretos: ninguna clave privada minisign/rsign, PEM, `TAURI_SIGNING_PRIVATE_KEY=` ni token de GitHub en los 4 archivos (instalador descomprimido). Las 3 apariciones del texto «secret key» son cadenas de bibliotecas (rustls, msquic) | PASS |
+| Archivos ajenos: solo se suben los 4 archivos de la release; sin bases de datos, perfiles ni registros | PASS |
+| Telemetría: el código no contiene SDKs de analítica; el único host es GitHub (actualizaciones) | PASS |
+| Datos personales en binarios | PASS con observación: `NexSpace.exe` y las DLL de NexSpace contienen rutas de compilación (`C:\Users\<usuario>\Documents\…`: registro de cargo y rutas de PDB). Exponen el nombre de usuario de Windows, ya público como parte del usuario de GitHub, y ningún dato. Igual en todas las betas anteriores. Mejora futura: `--remap-path-prefix` y `PathMap`. No bloquea |
+
+## Publicación de la beta pública (pasos exactos)
+
+No hay herramienta de publicación autorizada en este equipo (`gh` no está instalado y el uso de la credencial de Git para la API fue denegado), así que la publicación la haces tú en la web de GitHub. Todo lo demás está preparado:
+
+- Cuerpo de la release: `docs/release/0.3.0-beta.1/github/release-body.md` (español; instalación, novedades, limitaciones, aviso de Authenticode, copia de seguridad, privacidad, enlaces de comentarios).
+- Cuerpo de `updater-beta`: `docs/release/0.3.0-beta.1/github/updater-beta-body.md`.
+- Archivos: carpeta `artifacts\beta\windows\releases\0.3.0-beta.1\ab1999a1-1fc7a421\` (subir **solo** los 4 indicados; no `build-manifest.json`, `verification.json`, `validation-report.json` ni `release-notes.md`).
+
+GitHub permite guardar ambas releases como **borrador**, también `updater-beta` aunque su etiqueta todavía no exista: la etiqueta se crea al publicar. Los borradores no son públicos ni descargables.
+
+1. **Borrador 1**: <https://github.com/duvanmesal/NexSpace/releases/new>
+   - *Choose a tag*: `v0.3.0-beta.1` (ya existe; no crear otra).
+   - *Release title*: `NexSpace 0.3.0-beta.1 | Public Beta`.
+   - *Description*: pegar el contenido de `release-body.md`.
+   - Adjuntar: `NexSpace_0.3.0-beta.1_x64-setup.exe`, `NexSpace_0.3.0-beta.1_x64-setup.exe.sig`, `SHA256SUMS.txt`, `latest.json`. Esperar a que terminen de subir.
+   - Marcar **Set as a pre-release**; no marcar *Set as the latest release*.
+   - **Save draft**.
+2. **Borrador 2**: <https://github.com/duvanmesal/NexSpace/releases/new>
    - *Choose a tag*: escribir `updater-beta` → *Create new tag: updater-beta on publish*; *Target*: `experiment/tauri-nexcore`.
    - *Release title*: `Canal beta del actualizador`.
-   - *Description*: `Manifiesto del actualizador de NexSpace (canal beta). No es un instalador.`
-   - Adjuntar **solo** `latest.json` (el mismo archivo, SHA-256 `EDA80F77…01EBCC`).
-   - Marcar **Set as a pre-release** y pulsar **Publish release**.
-6. **Comprobación**: avísame y descargo sin sesión `updater-beta/latest.json` y el instalador, y los verifico con `bench/Verify-UpdateRelease.mjs` y la clave definitiva.
+   - *Description*: pegar `updater-beta-body.md`.
+   - Adjuntar **solo** `latest.json` (el mismo archivo de la carpeta, no la copia de `docs`).
+   - Marcar **Set as a pre-release** y **Save draft**.
+3. **Revisión**: en <https://github.com/duvanmesal/NexSpace/releases> deben verse dos borradores. Comprobar nombres exactos y tamaños: instalador 48.030.957 bytes (≈45,8 MB), `.sig` 456 B, `latest.json` 2.886 B, `SHA256SUMS.txt` 368 B.
+4. **Publicación coordinada** (es el paso público; menos de un minuto entre ambos, en este orden):
+   1. Borrador 1 → *Edit* → **Publish release**.
+   2. Borrador 2 → *Edit* → **Publish release**.
+
+   En este orden, el `latest.json` del canal nunca apunta a un instalador que no exista. Durante ese intervalo el canal da 404, pero ninguna instalación existente tiene actualizador (0.3.0-beta.1 es la primera), así que nadie lo nota.
+5. **Comprobación pública** (o avísame y la hago yo):
+
+   ```powershell
+   .\prototypes\web-shell\bench\Verify-PublicRelease.ps1 -Json docs\release\0.3.0-beta.1\final\public-verification.json
+   ```
+
+   Descarga sin sesión los 4 archivos y `updater-beta/latest.json` en una carpeta temporal nueva, comprueba que son idénticos a los firmados y repite la verificación de firma. Debe terminar en `"result": "PASS"`. Antes de publicar devuelve 404 en todo (comprobado).
+
+No se publica canal estable (`updater-stable`).
+
+### Comentarios de los usuarios
+
+- Enlaces prerrellenados (funcionan ya, sin tocar `main`): `github/feedback-links.json`, incluidos en el cuerpo de la release (error, función, diseño). Avisan de no compartir contraseñas, rutas personales, documentos privados ni registros sin revisar.
+- Formularios de Issues: `.github/ISSUE_TEMPLATE/` (error, función, diseño y experiencia). GitHub solo los muestra desde la rama por defecto, así que **se activarán cuando lleguen a `main`**, que no se modifica en esta fase.
+- Página general: <https://github.com/duvanmesal/NexSpace/issues> (Issues activados).
+- NexSpace no recopila telemetría.
 
 Para retirar la beta: borrar la release `updater-beta` (las apps dejan de recibir actualizaciones; al buscar pueden mostrar un error) y marcar `v0.3.0-beta.1` como borrador o eliminarla. Las instalaciones existentes no se ven afectadas.

@@ -1,0 +1,58 @@
+name: Comentar diseño y experiencia
+description: Opiniones sobre el aspecto, la claridad o la comodidad de NexSpace (Liquid Glass, NexDock).
+title: "[Diseño] "
+labels: ["design", "beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        El diseño actual (Liquid Glass 3.2 y NexDock Taskbar 1.0) es **provisional**: tus comentarios orientarán las próximas versiones.
+
+        Este reporte es público. No incluyas contraseñas, rutas personales, documentos privados ni registros sin revisar. Si adjuntas una captura, tapa los nombres de tus archivos o ventanas.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de NexSpace
+      placeholder: 0.3.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Versión de Windows, escala y monitores
+      placeholder: "Windows 11 Pro 24H2, 150 %, 2 monitores"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Zona
+      options:
+        - Contenedores en el escritorio
+        - NexDock / barra complementaria
+        - Configuración
+        - Instalación o actualizaciones
+        - Otra
+    validations:
+      required: true
+  - type: textarea
+    id: feedback
+    attributes:
+      label: ¿Qué te gusta, qué no y por qué?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: ¿Qué esperabas ver o hacer? (opcional)
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Captura (opcional)
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacidad
+      options:
+        - label: He revisado el texto y las capturas, y no contienen información personal.
+          required: true

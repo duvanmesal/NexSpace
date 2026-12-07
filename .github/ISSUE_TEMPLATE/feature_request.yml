@@ -1,0 +1,46 @@
+name: Proponer una función
+description: Una idea o mejora para NexSpace.
+title: "[Idea] "
+labels: ["enhancement", "beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Este reporte es público. No incluyas contraseñas, rutas personales, documentos privados ni registros sin revisar.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de NexSpace
+      placeholder: 0.3.0-beta.1
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Versión de Windows
+      placeholder: Windows 11 Home 24H2
+  - type: textarea
+    id: problem
+    attributes:
+      label: ¿Qué necesitas resolver?
+      description: Describe la situación o el problema, no solo la solución.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta
+      description: Cómo te imaginas que debería funcionar.
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Captura o boceto (opcional)
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacidad
+      options:
+        - label: He revisado que no comparto información personal.
+          required: true

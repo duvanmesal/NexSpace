@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Descargar la beta de NexSpace
+    url: https://github.com/duvanmesal/NexSpace/releases/tag/v0.3.0-beta.1
+    about: Instalador, firma y sumas SHA-256 de la versión 0.3.0-beta.1.
