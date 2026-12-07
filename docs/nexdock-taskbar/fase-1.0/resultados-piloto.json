@@ -1,0 +1,486 @@
+[
+ {
+  "name": "Piloto · modo clásico: NexDock sin cambios (sin barra de módulos)",
+  "result": "PASS",
+  "detail": {
+   "taskbar": false,
+   "btns": 5
+  }
+ },
+ {
+  "name": "Piloto · Aplicar «Barra complementaria» cambia NexDock a la barra de módulos y arranca el agente (DEMO)",
+  "result": "PASS",
+  "detail": {
+   "mods": [
+    "start:full",
+    "categories:full",
+    "apps:full",
+    "media:full",
+    "system:full",
+    "clock:full"
+   ],
+   "rect": [
+    8,
+    944,
+    1904,
+    84
+   ],
+   "apps": [
+    "open/3",
+    "open/1"
+   ]
+  }
+ },
+ {
+  "name": "Piloto · ventanas de varias instancias agrupadas por aplicación con icono real",
+  "result": "PASS",
+  "detail": [
+   "NexSpace.CorePilot, abierta, 3 ventanas",
+   "Mapa de caracteres, abierta"
+  ]
+ },
+ {
+  "name": "Piloto · barra extendida ocupa el ancho del área de trabajo sin tapar la barra de Windows",
+  "result": "PASS",
+  "detail": [
+   8,
+   944,
+   1904,
+   84
+  ]
+ },
+ {
+  "name": "Piloto · agrupación «separate» aplicada desde Apariencia",
+  "result": "PASS",
+  "detail": [
+   "active/1",
+   "open/1",
+   "open/1",
+   "open/1"
+  ]
+ },
+ {
+  "name": "Piloto · latencia de detección (minimizar desde fuera → barra)",
+  "result": "PASS",
+  "detail": {
+   "n": 6,
+   "median": 91,
+   "max": 96,
+   "min": 76
+  }
+ },
+ {
+  "name": "Piloto · latencia de ventana activa (restaurar desde fuera → activa en la barra)",
+  "result": "PASS",
+  "detail": {
+   "n": 6,
+   "median": 86,
+   "max": 89,
+   "min": 80
+  }
+ },
+ {
+  "name": "Piloto · activar desde la barra (clic → ventana activa reflejada)",
+  "result": "PASS",
+  "detail": {
+   "n": 6,
+   "median": 105,
+   "max": 106,
+   "min": 104
+  }
+ },
+ {
+  "name": "Piloto · pulsar la aplicación activa la minimiza",
+  "result": "PASS",
+  "detail": {
+   "ms": 108
+  }
+ },
+ {
+  "name": "Piloto · pulsar una aplicación minimizada la restaura y activa",
+  "result": "PASS",
+  "detail": ""
+ },
+ {
+  "name": "Piloto · búsqueda de NexDock agrupa resultados (ventanas abiertas, fijadas, contenedores, categorías, elementos)",
+  "result": "PASS",
+  "detail": [
+   "Ventanas abiertas",
+   "Contenedores",
+   "Categorías"
+  ]
+ },
+ {
+  "name": "Piloto · agrupación «grouped» aplicada desde Apariencia",
+  "result": "PASS",
+  "detail": [
+   "active/2",
+   "open/1"
+  ]
+ },
+ {
+  "name": "Piloto · reproducción: sesión GSMTC de prueba con título/artista reales de la sesión (DEMO)",
+  "result": "PASS",
+  "detail": {
+   "t": "Pista de demostración 1 · DEMO",
+   "status": "playing",
+   "prev": false,
+   "next": false,
+   "art": false
+  }
+ },
+ {
+  "name": "Piloto · reproducción: pausar desde la barra",
+  "result": "PASS",
+  "detail": {
+   "ms": 55
+  }
+ },
+ {
+  "name": "Piloto · reproducción: reanudar desde la barra",
+  "result": "PASS",
+  "detail": {
+   "ms": 55
+  }
+ },
+ {
+  "name": "Piloto · reproducción: siguiente pista",
+  "result": "PASS",
+  "detail": {
+   "ms": 55,
+   "t": "Pista de demostración 2 · DEMO"
+  }
+ },
+ {
+  "name": "Piloto · aplicación con varias ventanas abre la lista de sus ventanas",
+  "result": "PASS",
+  "detail": [
+   "Ventana de prueba B · DEMO",
+   "Ventana de prueba A · DEMO",
+   "Reproductor de prueba · DEMO"
+  ]
+ },
+ {
+  "name": "Piloto · elegir una ventana de la lista la activa y cierra el panel",
+  "result": "PASS",
+  "detail": [
+   "NexSpace.CorePilot, activa, 3 ventanas",
+   "Mapa de caracteres, abierta"
+  ]
+ },
+ {
+  "name": "Piloto · fecha y hora: el reloj abre el calendario con el día actual",
+  "result": "PASS",
+  "detail": {
+   "today": "6",
+   "month": "diciembre de 2026"
+  }
+ },
+ {
+  "name": "Piloto · menú de la aplicación con acciones (fijar, nueva ventana, cerrar…)",
+  "result": "PASS",
+  "detail": [
+   "Abrir otra ventana",
+   "Fijar en NexDock",
+   "Cerrar ventana"
+  ]
+ },
+ {
+  "name": "Piloto · fijar guarda la aplicación (ruta) y no duplica la entrada",
+  "result": "PASS",
+  "detail": [
+   "NexSpace.CorePilot, activa, 3 ventanas",
+   "Mapa de caracteres, abierta"
+  ]
+ },
+ {
+  "name": "Piloto · al cerrar el host el agente termina (stdin cerrado) y libera los ganchos: sin procesos restantes",
+  "result": "PASS",
+  "detail": {
+   "observedProcesses": 15,
+   "remaining": []
+  }
+ },
+ {
+  "name": "Piloto · Aplicar «Barra complementaria» cambia NexDock a la barra de módulos y arranca el agente",
+  "result": "PASS",
+  "detail": {
+   "ms": 828,
+   "mods": [
+    "start:full",
+    "categories:full",
+    "apps:full",
+    "media:full",
+    "system:full",
+    "clock:full"
+   ],
+   "rect": [
+    423,
+    944,
+    1075,
+    84
+   ]
+  }
+ },
+ {
+  "name": "Piloto · barra ajustada al contenido: centrada abajo y con escritorio visible a ambos lados",
+  "result": "PASS",
+  "detail": {
+   "rect": [
+    328,
+    944,
+    1264,
+    84
+   ],
+   "left": 328,
+   "right": 328,
+   "apps": 2
+  }
+ },
+ {
+  "name": "Piloto · a su longitud natural no recorta aplicaciones ni muestra flechas",
+  "result": "PASS",
+  "detail": {
+   "over": 0,
+   "clipped": 0,
+   "arrows": 0
+  }
+ },
+ {
+  "name": "Piloto · con muchas aplicaciones la barra crece solo hasta el ancho máximo (80 % = 1536 px) y sigue centrada",
+  "result": "PASS",
+  "detail": {
+   "rect": [
+    192,
+    944,
+    1536,
+    84
+   ],
+   "apps": 24
+  }
+ },
+ {
+  "name": "Piloto · lo que no cabe se muestra con anterior/siguiente sin estirar la barra",
+  "result": "PASS",
+  "detail": {
+   "clipped": 941,
+   "arrows": [
+    "Más aplicaciones"
+   ],
+   "clock": true,
+   "media": true,
+   "before": 0,
+   "after": 174,
+   "arrows2": [
+    "Aplicaciones anteriores",
+    "Más aplicaciones"
+   ]
+  }
+ },
+ {
+  "name": "Piloto · al cerrar aplicaciones la barra vuelve a acortarse",
+  "result": "PASS",
+  "detail": {
+   "rect": [
+    274,
+    944,
+    1372,
+    84
+   ],
+   "apps": 4
+  }
+ },
+ {
+  "name": "Piloto · distribución «Compacta» aplicada",
+  "result": "PASS",
+  "detail": {
+   "rect": [
+    548,
+    944,
+    825,
+    84
+   ],
+   "mods": [
+    "start:compact",
+    "categories:compact",
+    "apps:compact",
+    "media:compact",
+    "system:compact",
+    "clock:compact"
+   ]
+  }
+ },
+ {
+  "name": "Piloto · distribución «Extendida» aplicada",
+  "result": "PASS",
+  "detail": {
+   "rect": [
+    8,
+    944,
+    1904,
+    84
+   ],
+   "mods": [
+    "start:full",
+    "categories:full",
+    "apps:full",
+    "media:full",
+    "system:full",
+    "clock:full"
+   ]
+  }
+ },
+ {
+  "name": "Piloto · distribución «Ajustada» aplicada",
+  "result": "PASS",
+  "detail": {
+   "rect": [
+    328,
+    944,
+    1264,
+    84
+   ],
+   "mods": [
+    "start:full",
+    "categories:full",
+    "apps:full",
+    "media:full",
+    "system:full",
+    "clock:full"
+   ]
+  }
+ },
+ {
+  "name": "Piloto · estilo Frosted aplicado a NexDock Taskbar",
+  "result": "PASS",
+  "detail": {
+   "preset": "frosted"
+  }
+ },
+ {
+  "name": "Piloto · estilo Fluent aplicado a NexDock Taskbar",
+  "result": "PASS",
+  "detail": {
+   "preset": "fluent"
+  }
+ },
+ {
+  "name": "Piloto · estilo Minimal aplicado a NexDock Taskbar",
+  "result": "PASS",
+  "detail": {
+   "preset": "minimal"
+  }
+ },
+ {
+  "name": "Piloto · estilo Solid aplicado a NexDock Taskbar",
+  "result": "PASS",
+  "detail": {
+   "preset": "solid"
+  }
+ },
+ {
+  "name": "Piloto · estilo Liquid aplicado a NexDock Taskbar",
+  "result": "PASS",
+  "detail": {
+   "preset": "liquid"
+  }
+ },
+ {
+  "name": "Piloto · tema Claro aplicado a NexDock Taskbar",
+  "result": "PASS",
+  "detail": {
+   "theme": "light",
+   "preset": "liquid"
+  }
+ },
+ {
+  "name": "Piloto · tema Oscuro aplicado a NexDock Taskbar",
+  "result": "PASS",
+  "detail": {
+   "theme": "dark",
+   "preset": "liquid"
+  }
+ },
+ {
+  "name": "Piloto · barra vertical en el borde izquierdo, ajustada al contenido y centrada en altura, sin desbordar",
+  "result": "PASS",
+  "detail": {
+   "rect": [
+    8,
+    148,
+    84,
+    737
+   ],
+   "o": "vertical",
+   "over": 0
+  }
+ },
+ {
+  "name": "Piloto · vuelta a horizontal",
+  "result": "PASS",
+  "detail": [
+   328,
+   944,
+   1264,
+   84
+  ]
+ },
+ {
+  "name": "Piloto · sin sesión multimedia: estado vacío «Sin reproducción», sin metadatos inventados, y la barra se acorta",
+  "result": "PASS",
+  "detail": {
+   "media": "Sin reproducción",
+   "rect": [
+    423,
+    944,
+    1074,
+    84
+   ]
+  }
+ },
+ {
+  "name": "Piloto · captura 14 de la barra vertical",
+  "result": "BLOCKED",
+  "detail": "La función se verificó (PASS arriba); la zona izquierda estaba ocupada por una ventana del usuario (Windows Terminal) y no se capturó sobre ella. Se adjunta la captura del arnés, identificada como tal."
+ },
+ {
+  "name": "Regresión de arrastre físico (Test-RealWebView.mjs)",
+  "result": "NOT_TESTED",
+  "detail": "El contenedor objetivo quedaba bajo una ventana del usuario; no se envió entrada física del ratón sobre ella. El código de contenedores no cambió en esta fase; el arnés (312/312) cubre el arrastre sintético."
+ },
+ {
+  "name": "AppBar (Reservar espacio, SHAppBarMessage) en el piloto",
+  "result": "NOT_TESTED",
+  "detail": "Implementado y aislado, desactivado por defecto; no se activó en esta sesión."
+ },
+ {
+  "name": "Inicio de Windows desde el botón Inicio (acción configurable «windows»)",
+  "result": "NOT_TESTED",
+  "detail": "Implementado (tecla Win simulada por el agente); no se ejecutó para no abrir el menú Inicio real durante las capturas."
+ },
+ {
+  "name": "Cambiar el volumen desde la barra",
+  "result": "NOT_TESTED",
+  "detail": "El estado de volumen real se lee (Core Audio, PASS); la acción de cambio no se ejecutó para no alterar el sistema."
+ },
+ {
+  "name": "Ocultar la barra con una aplicación a pantalla completa",
+  "result": "NOT_TESTED",
+  "detail": "Implementado (ABN_FULLSCREENAPP + comprobación del agente); sin aplicación de prueba a pantalla completa en esta sesión."
+ },
+ {
+  "name": "Cambio de zona horaria o formato regional en caliente",
+  "result": "NOT_TESTED",
+  "detail": "El agente avisa (evento «clock») y el reloj reconstruye su formato; no se cambió la configuración global (prohibido)."
+ },
+ {
+  "name": "Clima (P2)",
+  "result": "NOT_TESTED",
+  "detail": "No implementado: no hay fuente adecuada sin API key ni geolocalización precisa. Desactivado y documentado."
+ },
+ {
+  "name": "Modo Reemplazo",
+  "result": "BLOCKED",
+  "detail": "Solo diseño y requisitos de recuperación (ADR-022). Desactivado en la interfaz: «Todavía no disponible»."
+ }
+]

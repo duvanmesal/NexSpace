@@ -1,0 +1,25 @@
+{
+    "host":  {
+                 "cpuPct":  0.013,
+                 "privateMB":  9.4,
+                 "workingMB":  45.6,
+                 "handles":  446
+             },
+    "agent":  {
+                  "cpuPct":  0.035,
+                  "privateMB":  21.1,
+                  "workingMB":  78.9,
+                  "handles":  532
+              },
+    "core":  {
+                 "cpuPct":  0,
+                 "privateMB":  20.3,
+                 "workingMB":  75,
+                 "handles":  483
+             },
+    "webview":  {
+                    "processes":  10,
+                    "privateMB":  351.6
+                },
+    "cores":  12
+}
