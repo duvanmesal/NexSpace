@@ -8,6 +8,7 @@ mod pilot_session;
 mod placement;
 mod stress;
 mod taskbar;
+mod updater;
 mod validation;
 use core::{cancel_core, core_request, Core, Request};
 use serde::Deserialize;

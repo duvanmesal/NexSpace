@@ -220,7 +220,7 @@ export async function regressions(t) {
         namesVisible: [...document.querySelectorAll(".nx-tab-name")].every(n => n.getBoundingClientRect().width > 4) };
     })()`);
     check(`R6 organizador ${w}×${h}: el campo de búsqueda mide ≤ 40 px`, o.searchH <= 40, `${o.searchH}`);
-    check(`R6 organizador ${w}×${h}: las cinco pestañas caben sin recorte`, o.tabsFit && o.tabsInside, JSON.stringify(o));
+    check(`R6 organizador ${w}×${h}: las seis pestañas caben sin recorte`, o.tabsFit && o.tabsInside, JSON.stringify(o));
     if (w === 400) check("R6 ventana compacta: las pestañas pasan a solo icono con nombre accesible", !o.namesVisible && (await read(`[...document.querySelectorAll('[role="tab"]')].every(t => t.getAttribute("aria-label"))`)));
     for (const tab of ["search", "containers", "categories", "profiles", "look"]) {
       await click(`[role="tab"][id="tab-${tab}"]`);

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Folder, FileText, LayoutGrid, LocateFixed, Palette, Search, SearchX, Settings2, Shapes, Users, X } from "lucide-react";
+import { Folder, FileText, LayoutGrid, LocateFixed, Palette, RefreshCw, Search, SearchX, Settings2, Shapes, Users, X } from "lucide-react";
 import {
   DEFAULT_UI,
   native,
@@ -13,6 +13,7 @@ import {
 import { useAppearance } from "./ui/appearance";
 import { AppearancePanel, isDirty, type SectionId } from "./ui/AppearancePanel";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
+import { UpdatesSection } from "./ui/UpdatesSection";
 import { OPEN_TAB_KEY } from "./Dock";
 import { STANDARD_SIZE } from "./engine/layout";
 import { FRAME_SIZES, normalizeLook, serializeLook, type FrameClass, type Sizing } from "./engine/look";
@@ -33,6 +34,7 @@ const TABS = [
   { id: "categories", name: "Categorías", icon: <Shapes /> },
   { id: "profiles", name: "Perfiles", icon: <Users /> },
   { id: "look", name: "Apariencia", icon: <Palette /> },
+  { id: "settings", name: "Configuración", icon: <RefreshCw /> },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -177,6 +179,7 @@ export function Organizer() {
             fallback={look?.resolved.fallback ?? null} compensated={!!look?.resolved.tokens?.compensated} alpha={look?.resolved.tokens?.alpha ?? 1}
             section={section} setSection={setSection} container={lookContainer} setContainer={setLookContainer} />
         )}
+        {tab === "settings" && <UpdatesSection sh={sh} />}
       </section>
       <footer className="nx-foot">
         <button type="button" className="nx-btn" onClick={() => sh.run(() => native("recover"))}>

@@ -1130,7 +1130,7 @@
   height: 15px;
 }
 /* Ventana compacta: solo iconos (el nombre sigue disponible para lectores y como ayuda). */
-@container (max-width: 460px) {
+@container (max-width: 600px) {
   .nx-tab-name {
     position: absolute;
     width: 1px;
@@ -1366,4 +1366,39 @@
   inset: 0;
   border-radius: inherit;
   font-size: var(--nx-fs-sm);
+}
+
+/* Release Ready 0.3.0 · Configuración › Actualizaciones (existing tokens only; no new material). */
+.nx-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--nx-sp-1) var(--nx-sp-3);
+  margin: 0;
+  font-size: var(--nx-fs-sm);
+}
+.nx-facts dt {
+  color: var(--nx-ink-3);
+}
+.nx-facts dd {
+  margin: 0;
+  color: var(--nx-ink);
+  overflow-wrap: anywhere;
+}
+.nx-progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.nx-update-notes {
+  max-height: 160px;
+  overflow: auto;
+  padding: var(--nx-sp-2) var(--nx-sp-3);
+  border: 1px solid var(--nx-rule);
+  border-radius: 10px;
+  font-size: var(--nx-fs-sm);
+}
+.nx-update-notes p {
+  margin: var(--nx-sp-1) 0 0;
+  white-space: pre-wrap;
+  color: var(--nx-ink-2);
 }

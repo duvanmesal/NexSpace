@@ -147,6 +147,20 @@ pub async fn ensure(app: &AppHandle, cfg: &Config, thickness: f64) -> Result<(),
     Ok(())
 }
 
+/// Ends the agent cleanly before an update installs: closing stdin releases its AppBar and hooks.
+/// The next reconcile starts it again if the installer could not start.
+pub async fn stop(app: &AppHandle) {
+    let state = app.state::<Taskbar>();
+    let agent = state.agent.lock().await.take();
+    if let Some(Agent { input, _child: mut child, .. }) = agent {
+        drop(input);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), child.wait()).await;
+    }
+    if let Ok(mut last) = state.appbar.lock() {
+        *last = None;
+    };
+}
+
 fn start(app: &AppHandle) -> Result<Agent, String> {
     let exe = std::env::current_exe().map_err(|_| "core-path")?;
     let dir = exe.parent().ok_or("core-path")?;

@@ -2,17 +2,27 @@
 param(
     [string]$DotNet, [string]$Cargo, [string]$Rustc, [string]$Node, [string]$Npm,
     [string]$Python, [string]$ToolchainRoot, [string]$GnuBin, [string]$DemoDatabase,
-    [switch]$CheckOnly, [switch]$Beta
+    [switch]$CheckOnly, [switch]$Beta,
+    # Release Ready 0.3.0. Updater public key (.pub). The matching private key is read by the Tauri CLI from
+    # TAURI_SIGNING_PRIVATE_KEY / TAURI_SIGNING_PRIVATE_KEY_PASSWORD; it is never written by this script.
+    [string]$UpdaterPublicKey,
+    # Isolated release test: separate identity (com.duvanmesal.nexspace.releasetest), TEST key, local endpoint.
+    [switch]$ReleaseTest, [string]$TestVersion, [string]$TestEndpoint
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/Pilot-Tools.ps1"
 $repo=(Resolve-Path "$PSScriptRoot/../..").Path
 if ($Beta -and $DemoDatabase) { throw 'La beta se genera sin bases de datos del laboratorio.' }
+if (($ReleaseTest -or $UpdaterPublicKey) -and !$Beta) { throw 'El actualizador solo se empaqueta con -Beta.' }
+if ($ReleaseTest -and (!$TestVersion -or $TestEndpoint -notmatch '^http://127\.0\.0\.1:\d+$' -or !$UpdaterPublicKey)) {
+    throw 'La prueba aislada requiere -TestVersion, -TestEndpoint http://127.0.0.1:<puerto> y -UpdaterPublicKey (clave de PRUEBA).'
+}
+if ($UpdaterPublicKey -and !$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Falta TAURI_SIGNING_PRIVATE_KEY en el entorno para firmar el paquete de actualización.' }
 $pilotStorage=Join-Path $repo 'artifacts/tauri-nexcore'
-$storage=if($Beta) {Join-Path $repo 'artifacts/beta/windows'} else {$pilotStorage}
+$storage=if($ReleaseTest) {Join-Path $repo 'artifacts/release-test/windows'} elseif($Beta) {Join-Path $repo 'artifacts/beta/windows'} else {$pilotStorage}
 $statusFile=Join-Path $storage 'build-status.json'
 $previous=@{}
-$trackedEnv=@('PATH','CARGO_HOME','RUSTUP_HOME','RUSTC','DOTNET_ROOT','NEXSPACE_BUILD_ID','CARGO_TARGET_DIR','NEXSPACE_FLOATING_TEST_DIR','NEXSPACE_PILOT_SESSION_ID')
+$trackedEnv=@('PATH','CARGO_HOME','RUSTUP_HOME','RUSTC','DOTNET_ROOT','NEXSPACE_BUILD_ID','CARGO_TARGET_DIR','NEXSPACE_FLOATING_TEST_DIR','NEXSPACE_PILOT_SESSION_ID','NEXSPACE_UPDATE_ENDPOINT_BETA','NEXSPACE_UPDATE_ENDPOINT_STABLE','NEXSPACE_UPDATE_KEY_KIND')
 foreach ($name in $trackedEnv) { $previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process') }
 $callerLocation=Get-Location
 Push-Location $PSScriptRoot
@@ -98,7 +108,33 @@ try {
     Write-PilotJson "$out/build-input.json" $metadata
     if($Beta) {
         . "$PSScriptRoot/Package-Beta.ps1"
-        New-WindowsBetaPackage $Npm $DotNet $target $release $out $metadata
+        foreach($name in 'NEXSPACE_UPDATE_ENDPOINT_BETA','NEXSPACE_UPDATE_ENDPOINT_STABLE','NEXSPACE_UPDATE_KEY_KIND') {
+            [Environment]::SetEnvironmentVariable($name,$null,'Process')
+        }
+        $overlay=$null
+        if($UpdaterPublicKey) {
+            $pub=(Get-Content -LiteralPath $UpdaterPublicKey -Raw).Trim()
+            $values=@{bundle=@{createUpdaterArtifacts=$true};plugins=@{updater=@{pubkey=$pub}}}
+            $env:NEXSPACE_UPDATE_KEY_KIND='production'
+            if($ReleaseTest) {
+                # Disposable identity: its own install folder, uninstall entry, data directory and process name,
+                # so the real installation and library are never touched.
+                $env:NEXSPACE_UPDATE_KEY_KIND='test'
+                $env:NEXSPACE_UPDATE_ENDPOINT_BETA="$TestEndpoint/beta/latest.json"
+                $env:NEXSPACE_UPDATE_ENDPOINT_STABLE="$TestEndpoint/stable/latest.json"
+                $values.productName='NexSpace Release Test'
+                $values.mainBinaryName='NexSpaceReleaseTest'
+                $values.identifier='com.duvanmesal.nexspace.releasetest'
+                $values.version=$TestVersion
+                $values.plugins.updater.endpoints=@("$TestEndpoint/beta/latest.json")
+                $values.plugins.updater.dangerousInsecureTransportProtocol=$true
+            }
+            $overlay=Join-Path $out 'updater-overlay.json'
+            Write-PilotJson $overlay $values
+            $metadata.updater=@{keyKind=$env:NEXSPACE_UPDATE_KEY_KIND;publicKeySha256=(Get-FileHash -LiteralPath $UpdaterPublicKey -Algorithm SHA256).Hash
+                endpointBeta=$env:NEXSPACE_UPDATE_ENDPOINT_BETA;endpointStable=$env:NEXSPACE_UPDATE_ENDPOINT_STABLE}
+        }
+        New-WindowsBetaPackage $Npm $DotNet $target $release $out $metadata $overlay
         Write-PilotJson $statusFile @{status='ready';id=$buildId;commit=$source.commit}
         Write-Host "Beta Windows x64: $out"
         return

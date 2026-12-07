@@ -46,7 +46,7 @@ struct Pipe {
     output: BufReader<ChildStdout>,
 }
 impl Pipe {
-    fn start(floating: bool, beta_data: Option<&Path>) -> Result<Self, String> {
+    fn start(floating: bool, beta_data: Option<&Path>, version: &str) -> Result<Self, String> {
         let base = std::env::current_exe().map_err(|_| "core-path")?;
         let dir = base.parent().ok_or("core-path")?;
         let private_log = beta_data.map(|root| root.join("logs/core.log")).or_else(|| std::env::var_os("NEXSPACE_PILOT_SESSION_ID")
@@ -60,7 +60,7 @@ impl Pipe {
             .map_err(|_| "core-unprepared")?;
         let mut cmd = Command::new(dir.join("core/NexSpace.CorePilot.exe"));
         if let Some(data) = beta_data {
-            cmd.arg("--floating-beta").arg(data).current_dir(dir)
+            cmd.arg("--floating-beta").arg(data).arg(version).current_dir(dir)
                 .env_remove("NEXSPACE_PILOT_SESSION_ID").env_remove("NEXSPACE_FLOATING_TEST_DIR");
         } else if floating {
             cmd.arg("--floating");
@@ -110,6 +110,8 @@ impl Pipe {
 pub struct Core {
     floating: bool,
     beta_data: Option<PathBuf>,
+    /// Application version (tauri config) handed to NexCore for its version-change backup.
+    version: String,
     pipe: Mutex<Option<Pipe>>,
     next: AtomicU64,
     cancel: watch::Sender<u64>,
@@ -119,6 +121,7 @@ impl Default for Core {
         Self {
             floating: false,
             beta_data: None,
+            version: env!("CARGO_PKG_VERSION").to_owned(),
             pipe: Mutex::new(None),
             next: AtomicU64::new(1),
             cancel: watch::channel(0).0,
@@ -130,10 +133,11 @@ impl Core {
         self.exchange(serde_json::to_value(req).map_err(|_| "invalid-request")?)
             .await
     }
-    pub fn floating(beta_data: Option<PathBuf>) -> Self {
+    pub fn floating(beta_data: Option<PathBuf>, version: String) -> Self {
         Self {
             floating: true,
             beta_data,
+            version,
             ..Self::default()
         }
     }
@@ -146,7 +150,7 @@ impl Core {
             return Err("cancelled".into());
         }
         if pipe.is_none() {
-            *pipe = Some(Pipe::start(self.floating, self.beta_data.as_deref())?);
+            *pipe = Some(Pipe::start(self.floating, self.beta_data.as_deref(), &self.version)?);
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let exchange = pipe

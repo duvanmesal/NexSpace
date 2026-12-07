@@ -63,7 +63,7 @@ internal sealed class FloatingLibrary
         finally { if (apartment >= 0) CoUninitialize(); }
     }
 
-    public static void StartBeta(string root)
+    public static void StartBeta(string root, string? version = null)
     {
         root = Path.GetFullPath(root);
         var db = Path.Combine(root, "floating.db");
@@ -71,6 +71,9 @@ internal sealed class FloatingLibrary
         var logs = Path.Combine(root, "logs");
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(backups);
+        // A different version opens this library for the first time: consistent backup before any migration.
+        Action versionSeen = () => { };
+        if (version is not null) BetaBackup.BeforeVersionChange(root, version, out versionSeen);
         if (!File.Exists(db))
         {
             var pending = db + ".new-" + Guid.NewGuid().ToString("N");
@@ -86,6 +89,7 @@ internal sealed class FloatingLibrary
             if (CheckBetaDatabase(db) != 3)
                 throw new InvalidDataException("Unexpected schema after migration.");
         }
+        versionSeen();
         int apartment = CoInitializeEx(0, 2);
         try { new FloatingLibrary(db, logs).Serve(); }
         finally { if (apartment >= 0) CoUninitialize(); }

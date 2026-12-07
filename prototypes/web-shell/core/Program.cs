@@ -10,12 +10,23 @@ using NexSpace.Windows;
 
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "pilot-data"));
-if (args is ["--floating-beta", var betaRoot])
+if (args is ["--floating-beta", var betaRoot, ..])
 {
-    try { FloatingLibrary.StartBeta(betaRoot); }
+    try { FloatingLibrary.StartBeta(betaRoot, args.Length > 2 ? args[2] : null); }
     catch (Exception error)
     {
         Console.Error.WriteLine($"{DateTimeOffset.UtcNow:O} beta-storage {error.GetType().Name}");
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+// Release Ready 0.3.0: consistent SQLite backup requested by the host before installing an update.
+if (args is ["--backup-beta", var backupRoot, var fromVersion, var toVersion, var reason])
+{
+    try { Console.WriteLine(BetaBackup.Create(backupRoot, fromVersion, toVersion, reason)); }
+    catch (Exception error)
+    {
+        Console.Error.WriteLine($"{DateTimeOffset.UtcNow:O} beta-backup {error.GetType().Name}");
         Environment.ExitCode = 1;
     }
     return;

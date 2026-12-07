@@ -1,0 +1,85 @@
+name: Release beta (draft)
+
+# Release Ready 0.3.0 (ADR-023). Manual only. Creates a DRAFT prerelease; publishing it, and uploading the
+# channel manifest (latest.json) to the fixed `updater-beta` release, stay manual and need the owner.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión exacta (p. ej. 0.3.0-beta.1). La etiqueta v<versión> debe existir y apuntar al commit."
+        required: true
+      channel:
+        description: "Canal del manifiesto"
+        type: choice
+        options: [beta, stable]
+        default: beta
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: prototypes/web-shell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check tag, branch, version and public key
+        run: |
+          $v = '${{ inputs.version }}'
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$') { throw "Versión inválida: $v" }
+          if ('${{ inputs.channel }}' -eq 'stable' -and $v -match '-') { throw 'El canal estable no admite versiones preliminares.' }
+          $tag = git rev-parse -q --verify "refs/tags/v$v^{commit}"
+          if (!$tag -or $tag.Trim() -ne (git rev-parse HEAD).Trim()) { throw "La etiqueta v$v no apunta al commit ejecutado." }
+          $conf = Get-Content src-tauri/tauri.beta.conf.json -Raw | ConvertFrom-Json
+          if ($conf.version -ne $v) { throw "tauri.beta.conf.json declara $($conf.version)." }
+          if (!(Test-Path src-tauri/updater/nexspace-updater.pub)) { throw 'Falta la clave pública de publicación.' }
+          if (!$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Falta el secreto TAURI_SIGNING_PRIVATE_KEY.' }
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.401
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Tests
+        run: |
+          npm ci --no-audit; if ($LASTEXITCODE) { exit 1 }
+          npm test; if ($LASTEXITCODE) { exit 1 }
+          cargo test --release --locked --manifest-path src-tauri/Cargo.toml; if ($LASTEXITCODE) { exit 1 }
+          dotnet test ../../tests/NexSpace.UnitTests -c Release -p:Platform=x64; if ($LASTEXITCODE) { exit 1 }
+          dotnet test ../../tests/NexSpace.IntegrationTests -c Release -p:Platform=x64; if ($LASTEXITCODE) { exit 1 }
+
+      - name: Build, sign and assemble
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          ./Build-Pilot.ps1 -Beta -UpdaterPublicKey src-tauri/updater/nexspace-updater.pub
+          $id = (Get-Content ../../artifacts/beta/windows/build-status.json -Raw | ConvertFrom-Json).id
+          ./New-BetaRelease.ps1 -BuildId $id -Channel '${{ inputs.channel }}' -Notes "../../docs/release/notes/${{ inputs.version }}.md"
+          "BUILD_ID=$id" >> $env:GITHUB_ENV
+
+      - name: Create draft prerelease (not published)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ inputs.version }}'
+          $dir = Get-ChildItem "../../artifacts/beta/windows/releases/$v" -Directory | Where-Object Name -like "*-$($env:BUILD_ID.Substring(9,8))"
+          $files = Get-ChildItem $dir.FullName -File | Where-Object Name -ne 'latest.json' | ForEach-Object FullName
+          $pre = if ($v -match '-') { '--prerelease' } else { '' }
+          gh release create "v$v" --draft $pre --title "NexSpace $v" --notes-file "$($dir.FullName)/release-notes.md" @files
+          # latest.json is kept as a workflow artifact: uploading it to `updater-<channel>` activates the update.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ inputs.version }}
+          path: artifacts/beta/windows/releases/${{ inputs.version }}

@@ -1,19 +1,32 @@
 {
   "productName": "NexSpace",
-  "version": "0.2.0-beta.1",
+  "version": "0.3.0-beta.1",
   "identifier": "com.duvanmesal.nexspace",
   "mainBinaryName": "NexSpace",
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "duvanmesal",
+    "shortDescription": "NexSpace",
+    "createUpdaterArtifacts": false,
     "windows": {
       "allowDowngrades": false,
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
-        "uninstallerIcon": "icons/icon.ico"
+        "uninstallerIcon": "icons/icon.ico",
+        "languages": ["Spanish"],
+        "displayLanguageSelector": false
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": ["https://github.com/duvanmesal/NexSpace/releases/download/updater-beta/latest.json"],
+      "requireSignedVersion": true,
+      "windows": { "installMode": "passive" }
     }
   }
 }

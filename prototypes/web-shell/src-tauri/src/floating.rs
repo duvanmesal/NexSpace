@@ -1,5 +1,5 @@
 use crate::{
-    taskbar,
+    taskbar, updater,
     beta::{self, BetaPaths},
     core::Core,
     err,
@@ -327,7 +327,7 @@ async fn create(
 async fn ipc(app: &AppHandle, msg: Value) -> Result<Value, String> {
     app.state::<Core>().exchange(msg).await
 }
-fn refresh(app: &AppHandle) {
+pub(crate) fn refresh(app: &AppHandle) {
     for w in app.webview_windows().values() {
         let _ = w.eval("window.dispatchEvent(new Event('library-changed'))");
     }
@@ -1366,8 +1366,12 @@ async fn watch_displays(app: AppHandle) {
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, layout, material, taskbar::taskbar])
+    let builder = tauri::Builder::default();
+    // The updater exists only in the installable beta (its configuration lives in tauri.beta.conf.json).
+    let builder = if beta::ENABLED { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
+    builder
+        .manage(updater::Updates::default())
+        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, layout, material, taskbar::taskbar, updater::updates])
         .on_window_event(|win, event| {
             if matches!(event, WindowEvent::Destroyed) {
                 if let Ok(mut work) = win.state::<Runtime>().gestures.lock() {
@@ -1447,7 +1451,8 @@ pub fn run() {
             } else {
                 None
             };
-            app.manage(Core::floating(beta_data.clone()));
+            app.manage(Core::floating(beta_data.clone(), app.package_info().version.to_string()));
+            updater::start(app.handle());
             app.manage(taskbar::Taskbar::default());
             let managed = if beta::ENABLED { None } else { PilotSession::open()? };
             let root = if let Some(data) = &beta_data {
