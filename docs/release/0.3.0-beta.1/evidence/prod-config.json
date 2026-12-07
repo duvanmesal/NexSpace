@@ -1,0 +1,18 @@
+{
+ "configPubkeyEmpty": true,
+ "configEndpointsHttpsGithub": true,
+ "configNoInsecureFlags": true,
+ "configRequireSignedVersion": true,
+ "configNoUpdaterArtifactsWithoutKey": true,
+ "identifier": "com.<usuario>mesal.nexspace",
+ "repoFilesWithTestKeyOrEndpoint": [],
+ "repoKeyFiles": [],
+ "payloadContainsLocalEndpoint": false,
+ "payloadContainsTestPubkey": false,
+ "installerContainsLocalEndpoint": false,
+ "installerContainsTestPubkey": false,
+ "payloadContainsGithubEndpoint": true,
+ "candidateUpdaterMetadata": null,
+ "candidateHasSig": false,
+ "result": "PASS"
+}

@@ -1,0 +1,188 @@
+{
+  "status": "PASS",
+  "steps": [
+    {
+      "version": "0.2.0-beta.1",
+      "build": "a33a1661-5d93f078752a4fd89e5bd9b06dc5ec1f",
+      "windows": [
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_b0c03614-52fd-496a-b38d-39e992e7fb43",
+        "dock",
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_c366d1ca-10bf-453e-88c5-20ab74025037",
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_e77ca28b-272f-4c7b-a3ac-ba8091a72370"
+      ],
+      "remainingProcesses": [],
+      "versionBackups": [],
+      "marker": null,
+      "library": {
+        "container_items": {
+          "rows": 1,
+          "sha256": "2e70f77162244054627a441a19f96d6f976cab109f2ab1aef0e56ba77ec90fdc"
+        },
+        "containers": {
+          "rows": 3,
+          "sha256": "9ca31c5e8ec03bb3632a0303ef63d3244cdeab8d8c985dd371574921a9a9da00"
+        },
+        "items": {
+          "rows": 1,
+          "sha256": "45a64c3ae1880edfb46e3a39dc393c609438c38da4062e525d27cce213967d62"
+        },
+        "profile_state": {
+          "rows": 1,
+          "sha256": "e48055e748bc3fc8ac5efaf85c54592781386f64f445f7e8260124744a03e6b7"
+        },
+        "profiles": {
+          "rows": 2,
+          "sha256": "333103effe87c68fb9a60a6409e16d4a74b8bb3fb0db8a3c61f5f5772bfde2c5"
+        },
+        "workspace_state": {
+          "rows": 1,
+          "sha256": "568a06c98d019f9a8bd50ac0ff4bcb55c011152f3d919fa0ff289b361464b228"
+        },
+        "_userVersion": 3,
+        "_quickCheck": "ok"
+      }
+    },
+    {
+      "version": "0.3.0-beta.1",
+      "build": "b476e4a9-a596ed0278be4d5eb9715eded70d8d3c",
+      "windows": [
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_b0c03614-52fd-496a-b38d-39e992e7fb43",
+        "dock",
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_e77ca28b-272f-4c7b-a3ac-ba8091a72370",
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_c366d1ca-10bf-453e-88c5-20ab74025037"
+      ],
+      "remainingProcesses": [],
+      "versionBackups": [
+        "20261207T162628Z-version-change-anterior-to-0.3.0-beta.1"
+      ],
+      "marker": {
+        "version": "0.3.0-beta.1",
+        "previous": null,
+        "changedUtc": "2026-12-07T16:26:28.8121490+00:00"
+      },
+      "library": {
+        "container_items": {
+          "rows": 1,
+          "sha256": "2e70f77162244054627a441a19f96d6f976cab109f2ab1aef0e56ba77ec90fdc"
+        },
+        "containers": {
+          "rows": 3,
+          "sha256": "9ca31c5e8ec03bb3632a0303ef63d3244cdeab8d8c985dd371574921a9a9da00"
+        },
+        "items": {
+          "rows": 1,
+          "sha256": "45a64c3ae1880edfb46e3a39dc393c609438c38da4062e525d27cce213967d62"
+        },
+        "profile_state": {
+          "rows": 1,
+          "sha256": "e48055e748bc3fc8ac5efaf85c54592781386f64f445f7e8260124744a03e6b7"
+        },
+        "profiles": {
+          "rows": 2,
+          "sha256": "333103effe87c68fb9a60a6409e16d4a74b8bb3fb0db8a3c61f5f5772bfde2c5"
+        },
+        "workspace_state": {
+          "rows": 1,
+          "sha256": "568a06c98d019f9a8bd50ac0ff4bcb55c011152f3d919fa0ff289b361464b228"
+        },
+        "_userVersion": 3,
+        "_quickCheck": "ok"
+      }
+    },
+    {
+      "version": "0.3.0-beta.1 (segundo inicio)",
+      "build": "b476e4a9-a596ed0278be4d5eb9715eded70d8d3c",
+      "windows": [
+        "dock",
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_b0c03614-52fd-496a-b38d-39e992e7fb43",
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_e77ca28b-272f-4c7b-a3ac-ba8091a72370",
+        "group_30655ca9-ac60-4c18-ab68-0c407455e80b_c366d1ca-10bf-453e-88c5-20ab74025037"
+      ],
+      "remainingProcesses": [],
+      "versionBackups": [
+        "20261207T162628Z-version-change-anterior-to-0.3.0-beta.1"
+      ],
+      "marker": {
+        "version": "0.3.0-beta.1",
+        "previous": null,
+        "changedUtc": "2026-12-07T16:26:28.8121490+00:00"
+      },
+      "library": {
+        "container_items": {
+          "rows": 1,
+          "sha256": "2e70f77162244054627a441a19f96d6f976cab109f2ab1aef0e56ba77ec90fdc"
+        },
+        "containers": {
+          "rows": 3,
+          "sha256": "9ca31c5e8ec03bb3632a0303ef63d3244cdeab8d8c985dd371574921a9a9da00"
+        },
+        "items": {
+          "rows": 1,
+          "sha256": "45a64c3ae1880edfb46e3a39dc393c609438c38da4062e525d27cce213967d62"
+        },
+        "profile_state": {
+          "rows": 1,
+          "sha256": "e48055e748bc3fc8ac5efaf85c54592781386f64f445f7e8260124744a03e6b7"
+        },
+        "profiles": {
+          "rows": 2,
+          "sha256": "333103effe87c68fb9a60a6409e16d4a74b8bb3fb0db8a3c61f5f5772bfde2c5"
+        },
+        "workspace_state": {
+          "rows": 1,
+          "sha256": "568a06c98d019f9a8bd50ac0ff4bcb55c011152f3d919fa0ff289b361464b228"
+        },
+        "_userVersion": 3,
+        "_quickCheck": "ok"
+      }
+    }
+  ],
+  "seed": {
+    "profile": "30655ca9-ac60-4c18-ab68-0c407455e80b",
+    "reference": "Referencia-Release.txt",
+    "referenceSha256": "39757248c95faad01752d54707982903f3397df14b6054bbfe245fa53ef599a5",
+    "library": {
+      "container_items": {
+        "rows": 1,
+        "sha256": "2e70f77162244054627a441a19f96d6f976cab109f2ab1aef0e56ba77ec90fdc"
+      },
+      "containers": {
+        "rows": 3,
+        "sha256": "9ca31c5e8ec03bb3632a0303ef63d3244cdeab8d8c985dd371574921a9a9da00"
+      },
+      "items": {
+        "rows": 1,
+        "sha256": "45a64c3ae1880edfb46e3a39dc393c609438c38da4062e525d27cce213967d62"
+      },
+      "profile_state": {
+        "rows": 1,
+        "sha256": "e48055e748bc3fc8ac5efaf85c54592781386f64f445f7e8260124744a03e6b7"
+      },
+      "profiles": {
+        "rows": 2,
+        "sha256": "333103effe87c68fb9a60a6409e16d4a74b8bb3fb0db8a3c61f5f5772bfde2c5"
+      },
+      "workspace_state": {
+        "rows": 1,
+        "sha256": "568a06c98d019f9a8bd50ac0ff4bcb55c011152f3d919fa0ff289b361464b228"
+      },
+      "_userVersion": 3,
+      "_quickCheck": "ok"
+    }
+  },
+  "backupManifest": {
+    "kind": "nexspace-sqlite-backup",
+    "method": "sqlite-online-backup-api",
+    "reason": "version-change",
+    "fromVersion": "anterior",
+    "toVersion": "0.3.0-beta.1",
+    "createdUtc": "2026-12-07T16:26:28.4500721+00:00",
+    "source": "floating.db",
+    "file": "floating.db",
+    "bytes": 69632,
+    "sha256": "F22AC409A95C0A7393417CBA95685EFF8C612F1265C2E0DD6AF922F026323210",
+    "userVersion": 3,
+    "quickCheck": "ok"
+  },
+  "backupLogicalEqualsLibrary": true
+}

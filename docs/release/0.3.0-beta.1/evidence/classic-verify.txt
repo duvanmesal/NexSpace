@@ -1,0 +1,1 @@
+host=10380 cores=1 modes=floating-beta taskbarAgents=0 left=0

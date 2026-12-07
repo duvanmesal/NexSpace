@@ -1,0 +1,150 @@
+{
+  "product": "NexSpace",
+  "version": "0.3.0-beta.1",
+  "identifier": "com.duvanmesal.nexspace",
+  "architecture": "x64",
+  "commit": "b476e4a962706c1592bf333dcac6f76cdd8b4f99",
+  "branch": "experiment/tauri-nexcore",
+  "date": "2026-12-07",
+  "candidateBuild": "b476e4a9-a596ed0278be4d5eb9715eded70d8d3c",
+  "installer": {
+    "file": "NexSpace_0.3.0-beta.1_x64-setup.exe",
+    "bytes": 48066887,
+    "sha256": "8DBC4639A6A56BF33E33F5EECF397D839BE1AF9C065BF0EBE14ECC27861F752A",
+    "authenticode": "NotSigned",
+    "updaterSignature": "none (production key pending)"
+  },
+  "note": "El indicador dirty del build se debe a archivos locales del propietario ajenos al payload (ACCIONES_PILOTO.md, ACEPTACION_BETA.md, accepted-scenarios.json y carpetas de herramientas); el payload procede del commit b476e4a.",
+  "suites": [
+    {
+      "name": "Rust (cargo test)",
+      "result": "PASS",
+      "detail": "23/23"
+    },
+    {
+      "name": "Frontend (npm test)",
+      "result": "PASS",
+      "detail": "82/82"
+    },
+    {
+      "name": "Arnés Liquid Glass",
+      "result": "PASS",
+      "detail": "312/312"
+    },
+    {
+      "name": ".NET UnitTests",
+      "result": "PASS",
+      "detail": "167/167"
+    },
+    {
+      "name": ".NET IntegrationTests",
+      "result": "PASS",
+      "detail": "48/48"
+    },
+    {
+      "name": "Persistencia del candidato (Test-WindowsBeta persistence)",
+      "result": "PASS",
+      "evidence": "evidence/persistence-windows-beta.json"
+    },
+    {
+      "name": "Migración de datos 0.2.0-beta.1 -> 0.3.0-beta.1 (identidad aislada, núcleos reales)",
+      "result": "PASS",
+      "evidence": "evidence/upgrade-upgrade.json"
+    },
+    {
+      "name": "Configuración de producción sin claves ni endpoints de prueba",
+      "result": "PASS",
+      "evidence": "evidence/prod-config.json"
+    },
+    {
+      "name": "Candidato sin clave pública: actualizador desactivado (no-key), aplicación funcional",
+      "result": "PASS",
+      "evidence": "evidence/nokey.json"
+    },
+    {
+      "name": "Aislamiento de NexSpace Release Test (id, rutas, registro, procesos, actualizador)",
+      "result": "PASS",
+      "evidence": [
+        "evidence/processes-beta1.txt",
+        "evidence/processes-beta2.txt",
+        "evidence/real-compare.json"
+      ]
+    },
+    {
+      "name": "Actualizador: casos negativos y flujo (Release Test, clave de PRUEBA)",
+      "result": "PASS",
+      "detail": "29/29",
+      "evidence": "evidence/updater-results.json"
+    },
+    {
+      "name": "Actualización auténtica 0.3.0-beta.1 -> 0.3.0-beta.2 firmada con clave de PRUEBA",
+      "result": "PASS",
+      "evidence": [
+        "evidence/rt-before-update.json",
+        "evidence/rt-after-update.json",
+        "shots/u11-actualizado-beta2.jpg",
+        "shots/i01-beta2-escritorio.jpg"
+      ]
+    },
+    {
+      "name": "Modo clásico tras la actualización (sin agente de barra)",
+      "result": "PASS",
+      "evidence": "evidence/classic-verify.txt"
+    },
+    {
+      "name": "Desinstalación de Release Test (datos conservados)",
+      "result": "PASS",
+      "evidence": "evidence/uninstall.json"
+    },
+    {
+      "name": "Instalación real del propietario sin cambios",
+      "result": "PASS",
+      "evidence": "evidence/real-compare.json"
+    }
+  ],
+  "blocked": [
+    {
+      "name": "Ejecutar el instalador candidato (identidad real) en este equipo",
+      "result": "BLOCKED",
+      "reason": "Actualizaría la instalación real 0.2.0-beta.1 del propietario; no hay VM ni Windows Sandbox. El payload y la migración se validaron aislados; la plantilla NSIS se ejercitó con la identidad Release Test."
+    },
+    {
+      "name": "Firma de producción del paquete de actualización",
+      "result": "BLOCKED",
+      "reason": "Requiere la clave privada definitiva del propietario."
+    },
+    {
+      "name": "Borrador de GitHub Release y latest.json publicado",
+      "result": "BLOCKED",
+      "reason": "Requiere autorización, etiqueta y clave del propietario; gh no está configurado."
+    }
+  ],
+  "notTested": [
+    {
+      "name": "Workflow .github/workflows/release-beta.yml",
+      "result": "NOT_TESTED"
+    },
+    {
+      "name": "Búsqueda automática diaria con temporizador real (solo reglas unitarias)",
+      "result": "NOT_TESTED"
+    },
+    {
+      "name": "Fallo de NSIS después de cerrar la aplicación",
+      "result": "NOT_TESTED"
+    },
+    {
+      "name": "Instalación con WebView2 ausente y sin Internet",
+      "result": "NOT_TESTED"
+    },
+    {
+      "name": "Rendimiento (memoria, CPU, arranque) con la metodología de Fase 4",
+      "result": "NOT_TESTED"
+    },
+    {
+      "name": "Firma Authenticode",
+      "result": "NOT_TESTED",
+      "reason": "Fuera de alcance; el instalador sigue NotSigned (SmartScreen avisará)."
+    }
+  ],
+  "failed": []
+}

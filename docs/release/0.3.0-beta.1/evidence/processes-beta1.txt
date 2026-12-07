@@ -1,0 +1,3 @@
+21912 parent=17108 NexSpaceReleaseTest.exe "%LOCALAPPDATA%\NexSpace Release Test\NexSpaceReleaseTest.exe" 
+24092 parent=21912 NexSpace.CorePilot.exe "%LOCALAPPDATA%\NexSpace Release Test\core/NexSpace.CorePilot.exe" --floating-beta %LOCALAPPDATA%\com.<usuario>mesal.nexspace.releasetest 0.3.0-beta.1
+22624 parent=21912 NexSpace.CorePilot.exe "%LOCALAPPDATA%\NexSpace Release Test\core/NexSpace.CorePilot.exe" --taskbar 21912 --demo

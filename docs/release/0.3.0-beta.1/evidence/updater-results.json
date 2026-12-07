@@ -1,0 +1,248 @@
+[
+ {
+  "name": "Estado inicial (versión, canal, firma de prueba)",
+  "result": "PASS",
+  "detail": {
+   "version": "0.3.0-beta.1",
+   "channel": "beta",
+   "keyKind": "test",
+   "autoCheck": false
+  }
+ },
+ {
+  "name": "Sin actualización (204)",
+  "result": "PASS",
+  "detail": {
+   "state": "none",
+   "note": "NexSpace está actualizado."
+  }
+ },
+ {
+  "name": "Sin conexión",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "offline",
+   "note": "No se pudo conectar con el servidor de actualizaciones."
+  }
+ },
+ {
+  "name": "Respuesta inválida",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "invalid",
+   "note": "La respuesta del servidor de actualizaciones no es válida."
+  }
+ },
+ {
+  "name": "Arquitectura incompatible (solo aarch64)",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "platform",
+   "note": "Esta versión no incluye un paquete para Windows x64."
+  }
+ },
+ {
+  "name": "Versión no superior (misma versión)",
+  "result": "PASS",
+  "detail": {
+   "state": "none",
+   "note": "NexSpace está actualizado."
+  }
+ },
+ {
+  "name": "Versión inferior (0.2.0-beta.1)",
+  "result": "PASS",
+  "detail": {
+   "state": "none",
+   "note": "NexSpace está actualizado."
+  }
+ },
+ {
+  "name": "Canal estable no recibe beta.2",
+  "result": "PASS",
+  "detail": {
+   "state": "none",
+   "note": "NexSpace está actualizado."
+  }
+ },
+ {
+  "name": "Beta recibe 0.3.0-beta.2 (notas visibles)",
+  "result": "PASS",
+  "detail": {
+   "state": "available",
+   "update": "0.3.0-beta.2",
+   "note": "Versión 0.3.0-beta.2 disponible."
+  }
+ },
+ {
+  "name": "Firma de otro archivo: detectada al buscar",
+  "result": "PASS",
+  "detail": {
+   "state": "available",
+   "update": "0.3.0-beta.2",
+   "note": "Versión 0.3.0-beta.2 disponible."
+  }
+ },
+ {
+  "name": "Firma de otro archivo: descarga rechazada",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "signature",
+   "update": "0.3.0-beta.2",
+   "note": "La firma del paquete no es válida. No se instaló nada."
+  }
+ },
+ {
+  "name": "Firma de otra clave: detectada al buscar",
+  "result": "PASS",
+  "detail": {
+   "state": "available",
+   "update": "0.3.0-beta.2",
+   "note": "Versión 0.3.0-beta.2 disponible."
+  }
+ },
+ {
+  "name": "Firma de otra clave: descarga rechazada",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "signature",
+   "update": "0.3.0-beta.2",
+   "note": "La firma del paquete no es válida. No se instaló nada."
+  }
+ },
+ {
+  "name": "Versión firmada distinta (0.3.0-beta.3 anunciada): detectada al buscar",
+  "result": "PASS",
+  "detail": {
+   "state": "available",
+   "update": "0.3.0-beta.3",
+   "note": "Versión 0.3.0-beta.3 disponible."
+  }
+ },
+ {
+  "name": "Versión firmada distinta (0.3.0-beta.3 anunciada): descarga rechazada",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "signature",
+   "update": "0.3.0-beta.3",
+   "note": "La firma del paquete no es válida. No se instaló nada."
+  }
+ },
+ {
+  "name": "Paquete corrupto: búsqueda",
+  "result": "PASS",
+  "detail": {
+   "state": "available",
+   "update": "0.3.0-beta.2",
+   "note": "Versión 0.3.0-beta.2 disponible."
+  }
+ },
+ {
+  "name": "Paquete corrupto: descarga rechazada",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "signature",
+   "update": "0.3.0-beta.2",
+   "note": "La firma del paquete no es válida. No se instaló nada."
+  }
+ },
+ {
+  "name": "Descarga interrumpida: búsqueda",
+  "result": "PASS",
+  "detail": {
+   "state": "available",
+   "update": "0.3.0-beta.2",
+   "note": "Versión 0.3.0-beta.2 disponible."
+  }
+ },
+ {
+  "name": "Descarga interrumpida: error",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "interrupted",
+   "update": "0.3.0-beta.2",
+   "note": "La descarga se interrumpió. No se instaló nada."
+  }
+ },
+ {
+  "name": "Reintentar tras error",
+  "result": "PASS",
+  "detail": {
+   "state": "available",
+   "update": "0.3.0-beta.2",
+   "note": "Versión 0.3.0-beta.2 disponible."
+  }
+ },
+ {
+  "name": "Progreso de descarga visible",
+  "result": "PASS",
+  "detail": {
+   "downloaded": 3145728,
+   "total": 48032608
+  }
+ },
+ {
+  "name": "Descarga verificada (lista para instalar)",
+  "result": "PASS",
+  "detail": {
+   "state": "ready"
+  }
+ },
+ {
+  "name": "Posponer",
+  "result": "PASS",
+  "detail": {
+   "state": "postponed",
+   "update": "0.3.0-beta.2",
+   "note": "Actualización 0.3.0-beta.2 pospuesta. Puedes buscarla de nuevo cuando quieras."
+  }
+ },
+ {
+  "name": "Buscar de nuevo tras posponer",
+  "result": "PASS",
+  "detail": {
+   "state": "available",
+   "update": "0.3.0-beta.2",
+   "note": "Versión 0.3.0-beta.2 disponible."
+  }
+ },
+ {
+  "name": "Confirmación explícita antes de instalar",
+  "result": "PASS",
+  "detail": ""
+ },
+ {
+  "name": "Copia de seguridad imposible: no se instala nada",
+  "result": "PASS",
+  "detail": {
+   "state": "error",
+   "code": "backup"
+  }
+ },
+ {
+  "name": "Confirmación explícita antes de instalar",
+  "result": "PASS",
+  "detail": ""
+ },
+ {
+  "name": "NexSpace se cerró para instalar",
+  "result": "PASS",
+  "detail": ""
+ },
+ {
+  "name": "Tras actualizar: versión 0.3.0-beta.2",
+  "result": "PASS",
+  "detail": {
+   "version": "0.3.0-beta.2",
+   "backup": null
+  }
+ }
+]

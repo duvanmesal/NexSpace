@@ -1,0 +1,2 @@
+8dbc4639a6a56bf33e33f5eecf397d839be1af9c065bf0ebe14ecc27861f752a  NexSpace_0.3.0-beta.1_x64-setup.exe
+575309866ce59206c6bbadee65eddf9c9cf5e4f51d84de3b789fed9ed789a2af  release-notes.md
