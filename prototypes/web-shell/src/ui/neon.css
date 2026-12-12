@@ -1,0 +1,575 @@
+/*
+ * NexSpace · Neon Liquid Glass (docs/decisions/ADR-026). Acabados «neon» (Neon Eléctrico) y «aurora» (Neon Aurora)
+ * de Liquid Glass. `data-neon` lo pone ui/appearance.ts solo con tema oscuro y sin contraste alto, así que
+ * con cualquier otro estilo esta hoja no hace nada.
+ *
+ * El borde de la ventana es el borde de la tarjeta: la luz es un filo nítido y un resplandor hacia dentro, nunca un
+ * halo por fuera. Sin desenfoque ni animaciones: en reposo no pinta nada. Los `!important` están porque la hoja
+ * cubre seis hojas anteriores con selectores más específicos, sin tocarlas.
+ */
+html[data-neon] {
+  --ng-a: max(0.74, var(--nx-glass-opacity, 0.74));
+  --ng-pliegue: url("../assets/neon/fold.webp");
+  --ng-borde: conic-gradient(from 300deg at 50% 50%, #b6f6ff 0, #58e1ff 22deg, #4c8dff 80deg, rgba(120, 120, 255, 0.75) 128deg, #9a6bff 160deg, #ff8fd6 186deg, #b07aff 212deg, #5f86ff 262deg, #35c9ff 318deg, #b6f6ff 360deg);
+  --ng-cuerpo: linear-gradient(158deg, rgba(14, 36, 86, var(--ng-a)) 0, rgba(8, 15, 44, var(--ng-a)) 46%, rgba(26, 14, 70, var(--ng-a)) 100%);
+  /* La lente: todo lo elegido se enciende desde abajo, con el color de acento. */
+  --ng-lente: radial-gradient(78% 62% at 50% 112%, color-mix(in srgb, var(--accent) 72%, transparent), rgba(64, 130, 255, 0.26) 58%, transparent 100%), linear-gradient(180deg, rgba(168, 206, 255, 0.22), rgba(96, 140, 255, 0.09));
+  --ng-lente-b: inset 0 0 0 1px color-mix(in srgb, var(--accent) 52%, transparent), inset 0 -1.5px 0 color-mix(in srgb, var(--accent) 55%, #fff), inset 0 1px 0 rgba(238, 247, 255, 0.4);
+}
+/* Neon Aurora (ADR-027): vidrio de noche verde azulado, filo verde-turquesa-magenta y lo elegido encendido en verde. */
+html[data-neon="aurora"] {
+  --ng-a: max(0.8, var(--nx-glass-opacity, 0.8));
+  --ng-borde: conic-gradient(from 300deg at 50% 50%, #d6fff0 0, #6dffbf 26deg, #33e6c9 80deg, #2bb8e8 128deg, #8f6bff 168deg, #ff7fd8 196deg, #b47bff 226deg, #2bc4e0 276deg, #6dffbf 326deg, #d6fff0 360deg);
+  --ng-cuerpo: linear-gradient(172deg, rgba(5, 28, 38, var(--ng-a)) 0, rgba(5, 13, 30, var(--ng-a)) 52%, rgba(24, 9, 44, var(--ng-a)) 100%);
+  --ng-lente: radial-gradient(78% 62% at 50% 112%, rgba(109, 255, 191, 0.62), rgba(43, 184, 232, 0.22) 58%, transparent 100%), linear-gradient(180deg, rgba(200, 255, 235, 0.18), rgba(110, 200, 255, 0.07));
+  --ng-lente-b: inset 0 0 0 1px rgba(109, 255, 191, 0.5), inset 0 -1.5px 0 #b9ffe0, inset 0 1px 0 rgba(230, 255, 247, 0.38);
+  --ng-aurora: url("../assets/neon/aurora.svg");
+}
+/* Con el acrílico de Windows el fondo ya llega desenfocado: el vidrio puede dejar ver más. */
+html[data-neon][data-material="native"] {
+  --ng-a: 0.6;
+}
+/* Superficies de lectura: más cuerpo. */
+html[data-neon].role-dockpanel {
+  --ng-a: max(0.86, var(--nx-glass-opacity, 0.86));
+}
+html[data-neon].role-organize {
+  --ng-a: max(0.9, var(--nx-glass-opacity, 0.9));
+}
+
+/* ── 1. Vidrio: cuerpo azul translúcido, pliegue de luz, reflejo cenital ── */
+html[data-neon] .nx-card.glass:not(.nx-taskbar) {
+  border-color: transparent !important;
+  background-color: transparent !important;
+  background-origin: border-box !important;
+  background-repeat: no-repeat !important;
+  background-image: 
+    radial-gradient(62% 74px at 24% -26px, rgba(214,236,255,.34), rgba(170,208,255,.1) 62%, transparent 100%),
+    var(--ng-pliegue),
+    radial-gradient(60% 70% at 0% 0%, rgba(54,190,255,.22), transparent 70%),
+    radial-gradient(70% 80% at 100% 100%, rgba(142,76,255,.34), transparent 70%),
+    var(--ng-cuerpo) !important;
+  background-size: 100% 100%, min(74%,420px) auto, 100% 100%, 100% 100%, 100% 100% !important;
+  background-position: 0 0, 100% calc(100% + 34px), 0 0, 0 0, 0 0 !important;
+  box-shadow: none !important;
+  isolation: isolate;
+}
+
+/* ── 2. Filo de luz: una línea nítida y, hacia dentro, su resplandor (nunca hacia fuera) ── */
+html[data-neon] .nx-card.glass:not(.nx-taskbar)::before {
+  content: "" !important;
+  position: absolute;
+  inset: -1px;
+  padding: 1.75px;
+  z-index: 6;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--ng-borde) !important;
+  opacity: var(--nx-neon-edge,1) !important;
+  height: auto !important;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+html[data-neon] .nx-card.glass:not(.nx-taskbar):not(.nx-popup)::after {
+  content: "" !important;
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: none !important;
+  height: auto !important;
+  opacity: var(--nx-neon-glow,1) !important;
+  box-shadow: 
+    inset 10px 8px 17px -10px rgba(88,225,255,.72),
+    inset -10px -8px 18px -10px rgba(176,100,255,.82),
+    inset 8px -6px 14px -11px rgba(72,140,255,.45),
+    inset -8px 6px 14px -11px rgba(104,120,255,.45),
+    inset 0 0 26px rgba(80,120,255,.15) !important;
+}
+
+/* ── 3. Cabeceras ── */
+html[data-neon] .nx-card > .nx-head {
+  background: linear-gradient(180deg, rgba(4,9,30,.26), rgba(4,9,30,.08)) !important;
+}
+html[data-neon] .nx-head::after {
+  content: "";
+  height: 1px !important;
+  left: 14px !important;
+  right: 14px !important;
+  background: linear-gradient(90deg, rgba(98,220,255,.75), rgba(122,140,255,.42) 46%, rgba(170,120,255,.3) 74%, transparent) !important;
+  opacity: 1 !important;
+}
+html[data-neon] .nx-title {
+  font-weight: 640;
+  letter-spacing: .002em;
+}
+html[data-neon] .nx-mark-box {
+  background: var(--ng-lente) !important;
+  box-shadow: var(--ng-lente-b) !important;
+}
+html[data-neon] .nx-mark-box svg,
+html[data-neon] .nx-mark {
+  color: #eefcff !important;
+}
+html[data-neon] .nx-head-actions,
+html[data-neon] .nx-organizer > .nx-head .nx-tool {
+  background: rgba(3,8,28,.42) !important;
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.22), inset 0 1px 0 rgba(0,0,0,.3) !important;
+}
+html[data-neon] .nx-head-actions .nx-tool {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ── 4. Elementos: gotas de vidrio ── */
+html[data-neon] .nx-tile > .nx-art {
+  background: 
+    radial-gradient(120% 62% at 50% 0, rgba(220,238,255,.34), rgba(200,226,255,0) 66%),
+    linear-gradient(180deg, rgba(120,168,255,.2), rgba(90,90,220,.12)) !important;
+  box-shadow: 
+    inset 0 0 0 1px rgba(160,200,255,.22),
+    inset 0 1px 0 rgba(236,246,255,.5),
+    inset 0 -1px 0 rgba(150,120,255,.35),
+    0 5px 10px -4px rgba(0,2,16,.6) !important;
+}
+html[data-neon] .nx-tile:hover:not(:disabled) {
+  background: rgba(130,176,255,.1) !important;
+  box-shadow: inset 0 0 0 1px rgba(150,196,255,.2) !important;
+}
+html[data-neon].nx-app .nx-row.selected {
+  background: var(--ng-lente) !important;
+  box-shadow: var(--ng-lente-b) !important;
+}
+html[data-neon] .nx-link-badge {
+  background: #0c1638 !important;
+  box-shadow: 0 0 0 1px rgba(98,220,255,.7) !important;
+  color: #bff3ff !important;
+}
+html[data-neon] .nx-grip {
+  color: rgba(200,180,255,.95) !important;
+}
+html[data-neon] .nx-dot[aria-current="page"]::before {
+  background: linear-gradient(90deg,#62dcff,#9a7bff) !important;
+}
+
+/* ── 5. La lente: todo lo elegido se enciende desde abajo ── */
+html[data-neon].nx-app .nx-tab[aria-selected="true"],
+html[data-neon].nx-app .nx-look-nav button[aria-current="page"],
+html[data-neon].nx-app .nx-seg > button[aria-checked="true"],
+html[data-neon].nx-app .nx-dock-btn.selected,
+html[data-neon].nx-app .nx-seg > button[aria-pressed="true"] {
+  background: var(--ng-lente) !important;
+  box-shadow: var(--ng-lente-b) !important;
+  color: #fff !important;
+}
+html[data-neon].nx-app .nx-tab {
+  border-radius: 999px;
+}
+html[data-neon] .nx-tab[aria-selected="true"]::after {
+  display: none !important;
+}
+html[data-neon].nx-app .nx-tab[aria-selected="true"] svg {
+  color: #bff3ff;
+}
+html[data-neon] .nx-seg {
+  background: rgba(3,8,28,.46) !important;
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.18) !important;
+  border-radius: 999px;
+}
+html[data-neon].nx-app .nx-seg > button {
+  border-radius: 999px;
+}
+html[data-neon] .nx-look-nav {
+  background: linear-gradient(90deg, rgba(3,8,28,.3), rgba(3,8,28,.12));
+  border-right-color: rgba(140,178,255,.16);
+}
+html[data-neon].nx-app .nx-look-nav button {
+  border-radius: 10px;
+}
+
+/* ── 6. Botones ── */
+html[data-neon].nx-app .nx-btn.primary {
+  color: #04101f !important;
+  font-weight: 640;
+  background: 
+    linear-gradient(180deg, rgba(255,255,255,.5), rgba(255,255,255,0) 48%),
+    linear-gradient(100deg,#55e0ff 0,#6fa4ff 52%,#b48bff 100%) !important;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.45), 0 3px 8px -2px rgba(0,4,24,.6) !important;
+  border-radius: 999px !important;
+  border: 0 !important;
+}
+html[data-neon].nx-app .nx-btn.primary:disabled {
+  opacity: 1 !important;
+  color: rgba(214,226,255,.62) !important;
+  background: rgba(120,160,255,.12) !important;
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.2) !important;
+}
+html[data-neon].nx-app .nx-btn:not(.primary) {
+  border-radius: 999px;
+}
+html[data-neon].nx-app .nx-btn:not(.primary):not(.danger):not(:disabled) {
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.26), inset 0 1px 0 rgba(230,242,255,.16);
+  background: rgba(120,164,255,.1);
+}
+html[data-neon].nx-app .nx-btn.danger {
+  color: #ffb3c4 !important;
+}
+
+/* ── 7. Listas, tarjetas y campos ── */
+html[data-neon] .nx-cl-list,
+html[data-neon] .nx-hits,
+html[data-neon] .nx-choice {
+  background: rgba(3,8,28,.36) !important;
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.16) !important;
+  border-radius: 14px;
+}
+html[data-neon] .nx-cl-row[data-selected] {
+  background: linear-gradient(90deg, rgba(88,200,255,.26), rgba(130,120,255,.12)) !important;
+  box-shadow: inset 0 0 0 1px rgba(104,214,255,.4) !important;
+}
+html[data-neon].nx-app .nx-choice {
+  padding: 3px;
+}
+html[data-neon].nx-app .nx-choice > button {
+  border-radius: 11px;
+}
+html[data-neon].nx-app .nx-choice > button[aria-checked="true"],
+html[data-neon].nx-app .nx-mode[aria-checked="true"] {
+  background: var(--ng-lente) !important;
+  box-shadow: var(--ng-lente-b) !important;
+}
+html[data-neon].nx-app .nx-preset {
+  border-color: transparent !important;
+  background: rgba(3,8,28,.36) !important;
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.18) !important;
+  border-radius: 16px;
+}
+html[data-neon].nx-app .nx-preset[aria-checked="true"] {
+  background: 
+    radial-gradient(90% 70% at 50% 112%, rgba(96,200,255,.4), rgba(80,110,255,.1) 70%, transparent),
+    rgba(10,22,60,.6) !important;
+  box-shadow: inset 0 0 0 1.5px #6fe2ff, inset 0 -2px 0 #b9f5ff !important;
+}
+html[data-neon].nx-app .nx-field,
+html[data-neon].nx-app select,
+html[data-neon].nx-app .nx-search,
+html[data-neon].nx-app .nx-dp-field {
+  background-color: rgba(3,8,28,.5) !important;
+  border-color: rgba(150,190,255,.22) !important;
+}
+html[data-neon].nx-app .nx-search,
+html[data-neon].nx-app .nx-dp-field {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.24), inset 0 2px 4px rgba(0,2,14,.5) !important;
+}
+html[data-neon].nx-app .nx-search:focus-within,
+html[data-neon].nx-app .nx-dp-field:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--accent), inset 0 -1.5px 0 #b9f5ff !important;
+}
+html[data-neon] .nx-arrange-map {
+  background: rgba(3,8,28,.5) !important;
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.16);
+  border-radius: 14px;
+}
+html[data-neon] .nx-arrange-map .after rect {
+  fill: rgba(98,200,255,.2);
+  stroke: var(--accent);
+}
+html[data-neon] .nx-preview-stage,
+html[data-neon] .nx-preview {
+  border-radius: 16px;
+}
+html[data-neon] .nx-cal-grid td.today {
+  background: linear-gradient(135deg,#62e2ff,#8f93ff) !important;
+  color: #04101f !important;
+}
+html[data-neon] .nx-cal-time {
+  font-size: 30px;
+  letter-spacing: -.01em;
+}
+html[data-neon].nx-app .nx-dp-list li.active,
+html[data-neon].nx-app .nx-dp-item[aria-selected="true"] {
+  background: linear-gradient(90deg, rgba(88,200,255,.28), rgba(130,120,255,.14)) !important;
+  box-shadow: inset 0 0 0 1px rgba(104,214,255,.4);
+}
+html[data-neon] .nx-dp-group h3,
+html[data-neon] .nx-group > h3,
+html[data-neon] .nx-cl-head > h3 {
+  color: #9fdcff !important;
+}
+html[data-neon] input[type=range],
+html[data-neon] input[type=checkbox],
+html[data-neon] input[type=radio] {
+  accent-color: var(--accent);
+}
+html[data-neon] .nx-foot,
+html[data-neon] .nx-look-bar {
+  background: rgba(3,8,28,.28);
+}
+
+/* ── 8. Menús, hojas y avisos: el mismo vidrio, casi opaco ── */
+html[data-neon] .nx-app aside.choices,
+html[data-neon].nx-app aside.choices,
+html[data-neon] .nx-sheet,
+html[data-neon] form.editor,
+html[data-neon] .nx-folder-copy,
+html[data-neon] .nx-toast {
+  border-color: transparent !important;
+  background: 
+    radial-gradient(70% 60px at 24% -22px, rgba(200,230,255,.26), transparent),
+    radial-gradient(80% 90% at 100% 100%, rgba(130,70,240,.34), transparent 72%),
+    linear-gradient(158deg, rgba(15,32,78,.965), rgba(8,13,38,.97) 50%, rgba(24,14,64,.97)) !important;
+  box-shadow: 
+    inset 0 0 0 1px rgba(120,200,255,.5),
+    inset 0 1px 0 rgba(220,244,255,.6),
+    inset 0 0 14px rgba(86,140,255,.24),
+    0 10px 22px rgba(0,2,18,.5) !important;
+}
+html[data-neon].nx-app.role-menu aside.choices {
+  border-radius: 16px;
+  box-shadow: 
+    inset 0 0 0 1.5px rgba(110,206,255,.75),
+    inset 0 1px 0 rgba(224,246,255,.8),
+    inset 0 0 16px rgba(96,140,255,.34),
+    0 3px 8px rgba(0,2,18,.5) !important;
+}
+html[data-neon].nx-app aside.choices button:hover,
+html[data-neon].nx-app aside.choices button:focus-visible {
+  background: linear-gradient(90deg, rgba(88,200,255,.3), rgba(130,120,255,.16)) !important;
+  box-shadow: inset 0 0 0 1px rgba(104,214,255,.42);
+  outline: 0 !important;
+}
+html[data-neon].nx-app aside.choices button svg {
+  color: #a9e8ff;
+}
+html[data-neon] .nx-sep {
+  background: linear-gradient(90deg, transparent, rgba(140,180,255,.3) 20% 80%, transparent) !important;
+}
+
+/* ── 9. Detalles del sistema ── */
+html[data-neon].nx-app ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(98,220,255,.75), rgba(150,110,255,.75)) padding-box !important;
+}
+html[data-neon] ::selection {
+  background: rgba(98,220,255,.4);
+  color: #fff;
+}
+html[data-neon].nx-app :focus-visible {
+  outline-color: #bff3ff;
+}
+html[data-neon] .nx-steps [aria-current] {
+  border-color: var(--accent) !important;
+}
+
+/* Espacio de trabajo: el pliegue, más pequeño y tenue, para no competir con el texto */
+html[data-neon].role-organize .nx-card.glass {
+  background-size: 100% 100%, 470px auto, 100% 100%, 100% 100%, 100% 100% !important;
+  background-position: 0 0, calc(100% + 30px) calc(100% + 120px), 0 0, 0 0, 0 0 !important;
+}
+html[data-neon].role-organize .nx-panelbody {
+  background: linear-gradient(90deg, rgba(5,9,30,.16), rgba(5,9,30,.3));
+}
+html[data-neon] .nx-note,
+html[data-neon] .nx-facts dt {
+  color: rgba(214,226,252,.84) !important;
+}
+html[data-neon].nx-app .nx-btn:disabled:not(.primary) {
+  opacity: 1 !important;
+  color: rgba(206,218,250,.62) !important;
+  box-shadow: inset 0 0 0 1px rgba(150,190,255,.16);
+}
+
+/* Casillas, vista previa y grupos */
+html[data-neon].nx-app input[type=checkbox] {
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 0;
+  flex: none;
+  border-radius: 6px;
+  background: rgba(3,8,28,.6);
+  border: 0;
+  box-shadow: inset 0 0 0 1.25px rgba(160,200,255,.6);
+}
+html[data-neon].nx-app input[type=checkbox]:checked {
+  background: 
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2304101f' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.6 8.4l3 3 5.8-6.4'/%3E%3C/svg%3E") center/13px no-repeat,
+    linear-gradient(135deg,#62e2ff,#8f93ff);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.35);
+}
+html[data-neon].nx-app .nx-btn {
+  border-color: transparent !important;
+}
+html[data-neon] .nx-group.nx-immediate,
+html[data-neon] .nx-group.nx-eq {
+  border-left-width: 1px !important;
+  border-color: rgba(150,190,255,.18) !important;
+  box-shadow: none !important;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(60,110,220,.14), rgba(6,10,34,.2) 60%) !important;
+}
+.nx-preview-scope[data-neon] .nx-preview-card,
+.nx-preview-scope[data-neon] .nx-preview-dock {
+  border-color: transparent !important;
+  background: 
+    radial-gradient(62% 60px at 24% -22px, rgba(214,236,255,.34), transparent),
+    radial-gradient(70% 80% at 100% 100%, rgba(142,76,255,.4), transparent 70%),
+    var(--ng-cuerpo) !important;
+  box-shadow: 
+    inset 0 0 0 1.5px rgba(110,206,255,.7),
+    inset -8px -6px 14px -8px rgba(176,100,255,.8),
+    inset 8px 6px 14px -8px rgba(88,225,255,.7) !important;
+}
+.nx-preview-scope[data-neon] .nx-preview-dock .nx-dock-btn.selected::after {
+  background: #a9f2ff !important;
+}
+
+/* Neon Aurora: la cinta de aurora cruza detrás de la cabecera (en lugar del pliegue azul) y el resplandor interior es
+   verde arriba a la izquierda y magenta abajo a la derecha. */
+html[data-neon="aurora"] .nx-card.glass:not(.nx-taskbar) {
+  background-image:
+    var(--ng-aurora),
+    radial-gradient(60% 60% at 0% 0%, rgba(80, 255, 190, 0.12), transparent 70%),
+    radial-gradient(70% 80% at 100% 100%, rgba(200, 90, 255, 0.22), transparent 70%),
+    var(--ng-cuerpo) !important;
+  background-size: 100% 230px, 100% 100%, 100% 100%, 100% 100% !important;
+  background-position: 0 -18px, 0 0, 0 0, 0 0 !important;
+}
+html[data-neon="aurora"] .nx-card.glass:not(.nx-taskbar):not(.nx-popup)::after {
+  box-shadow: inset 10px 8px 18px -10px rgba(109, 255, 191, 0.55), inset -10px -8px 18px -10px rgba(255, 127, 216, 0.5) !important;
+}
+.nx-preview-scope[data-neon="aurora"] .nx-preview-card,
+.nx-preview-scope[data-neon="aurora"] .nx-preview-dock {
+  background:
+    url("../assets/neon/aurora.svg") 0 -10px / 100% 70% no-repeat,
+    radial-gradient(70% 80% at 100% 100%, rgba(200, 90, 255, 0.3), transparent 70%),
+    linear-gradient(172deg, rgba(5, 28, 38, 0.86), rgba(5, 13, 30, 0.86) 52%, rgba(24, 9, 44, 0.86)) !important;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(109, 255, 191, 0.7),
+    inset -8px -6px 14px -8px rgba(255, 127, 216, 0.7),
+    inset 8px 6px 14px -8px rgba(109, 255, 191, 0.7) !important;
+}
+.nx-preview-scope[data-neon="aurora"] .nx-preview-dock .nx-dock-btn.selected::after {
+  background: #b9ffe0 !important;
+}
+
+/* Ventana de categoría: conserva su cola hacia NexDock */
+html[data-neon] .nx-card.nx-popup {
+  box-shadow: 
+    inset 9px 7px 16px -9px rgba(88,225,255,.75),
+    inset -9px -7px 18px -9px rgba(176,100,255,.85),
+    inset 0 0 22px rgba(80,120,255,.2) !important;
+}
+html[data-neon] .nx-popup > .nx-head {
+  border-radius: 19px 19px 0 0;
+}
+html[data-neon] .nx-card.nx-popup::after {
+  content: "" !important;
+  position: absolute !important;
+  inset: auto auto -7px calc(var(--tail, 50%) - 7px) !important;
+  width: 13px !important;
+  height: 13px !important;
+  transform: rotate(45deg) !important;
+  background: linear-gradient(135deg,#141a48,#1c1450) !important;
+  border-color: #6f9bff !important;
+  border-right-width: 1.75px !important;
+  border-bottom-width: 1.75px !important;
+  opacity: 1 !important;
+  border-radius: 0 0 4px 0;
+}
+
+/* Deslizadores */
+html[data-neon].nx-app input[type=range] {
+  appearance: none;
+  height: 22px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html[data-neon].nx-app input[type=range]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 99px;
+  background: 
+    linear-gradient(90deg,var(--accent),#8f8bff) 0 0/var(--v,100%) 100% no-repeat,
+    rgba(3,8,28,.6);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 2px rgba(0,0,20,.4);
+}
+html[data-neon].nx-app input[type=range]::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 28%,#fff,#d6f4ff 46%,#8fbcff);
+  box-shadow: 0 0 0 1px rgba(8,16,50,.55), 0 2px 5px rgba(0,2,20,.6);
+}
+html[data-neon].nx-app input[type=range]:focus-visible {
+  outline: 0;
+}
+html[data-neon].nx-app input[type=range]:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px #0a1238, 0 0 0 4px #bff3ff;
+}
+html[data-neon] .nx-dockpanel h3,
+html[data-neon] .nx-dockpanel h4 {
+  color: #9fdcff !important;
+}
+html[data-neon] .nx-dockpanel small,
+html[data-neon] .nx-dockpanel p,
+html[data-neon] .nx-dp-item span:last-child {
+  color: rgba(220,230,253,.9) !important;
+}
+html[data-neon].nx-app .nx-tile.selected {
+  background: linear-gradient(180deg, rgba(96,190,255,.26), rgba(70,96,220,.26)) !important;
+  box-shadow: 0 0 0 3px rgba(80,140,255,.24) !important;
+  outline: 1.5px solid rgba(132,228,255,.85) !important;
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+/* Bienvenida y recorrido */
+html[data-neon] .nx-welcome {
+  background: transparent !important;
+}
+html[data-neon].nx-app ::placeholder {
+  color: rgba(206,220,250,.86) !important;
+  opacity: 1 !important;
+}
+
+/* El pie de página queda sobre el pliegue, la zona más clara del vidrio. */
+html[data-neon] .nx-pager {
+  background: linear-gradient(180deg, rgba(4, 8, 28, 0.1), rgba(4, 8, 28, 0.5));
+}
+html[data-neon] .nx-pagelabel {
+  color: var(--nx-ink);
+  background: rgba(4, 8, 28, 0.5);
+}
+html[data-neon].nx-app .nx-look-nav button {
+  height: auto;
+  padding-block: 4px;
+}
+
+/* Muestras de los acabados en Apariencia › Estilos */
+.nx-app .nx-glasses [data-glass-option="neon"] .nx-preset-glass,
+.nx-app .nx-glasses [data-glass-option="aurora"] .nx-preset-glass {
+  border: 1.5px solid transparent;
+  background:
+    radial-gradient(70% 90% at 100% 100%, rgba(142, 76, 255, 0.45), transparent 70%) padding-box,
+    linear-gradient(158deg, rgba(14, 36, 86, 0.86), rgba(8, 15, 44, 0.86) 46%, rgba(26, 14, 70, 0.86)) padding-box,
+    linear-gradient(120deg, #8ff0ff, #4c8dff 45%, #9a6bff 72%, #ff8fd6) border-box;
+}
+.nx-app .nx-glasses [data-glass-option="aurora"] .nx-preset-glass {
+  background:
+    url("../assets/neon/aurora.svg") 0 -6px / 100% 72% no-repeat padding-box,
+    radial-gradient(70% 90% at 100% 100%, rgba(200, 90, 255, 0.4), transparent 70%) padding-box,
+    linear-gradient(172deg, #05202a, #050d1e 52%, #180930) padding-box,
+    linear-gradient(120deg, #d6fff0, #6dffbf 30%, #2bb8e8 55%, #b47bff 78%, #ff7fd8) border-box;
+}
+@media (forced-colors: active) {
+  .nx-app .nx-glasses [data-glass-option] .nx-preset-glass {
+    border-color: CanvasText;
+    background: none;
+  }
+}

@@ -16,6 +16,12 @@ import { regressions } from "./liquid-glass-regressions.mjs";
 import { glass2 } from "./liquid-glass-2-regressions.mjs";
 import { taskbar } from "./nexdock-taskbar-regressions.mjs";
 import { beta2 } from "./beta2-regressions.mjs";
+import { beta2Uso } from "./beta2-uso-regressions.mjs";
+import { menusBuscador } from "./menus-buscador-regressions.mjs";
+import { seleccionFilas } from "./seleccion-filas-regressions.mjs";
+import { bienvenida } from "./bienvenida-regressions.mjs";
+import { neon } from "./neon-regressions.mjs";
+import { liquido } from "./liquido-regressions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const shotsDir = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
@@ -36,7 +42,7 @@ function check(name, condition, detail = "") {
 }
 
 async function run(edge) {
-  const server = await createServer({ root, configFile: false, server: { host: "127.0.0.1", port: 0 }, optimizeDeps: { entries: ["bench/liquid-glass.html"] } });
+  const server = await createServer({ root, configFile: false, server: { host: "127.0.0.1", port: 0 }, optimizeDeps: { entries: ["bench/liquid-glass.html"], include: ["react-dom"] } });
   await server.listen();
   const { port } = server.httpServer.address();
   const profile = await mkdtemp(join(tmpdir(), "NexSpace-liquid-glass-"));
@@ -170,7 +176,8 @@ async function run(edge) {
     await key("f", "KeyF", 70, 2);
     await type("presentacion");
     check("la búsqueda ignora acentos", (await count(".nx-result [data-tile]")) > 0);
-    await click(".nx-result [data-tile]");
+    await read(`document.querySelector(".nx-result [data-tile]").focus()`);
+    await key("Enter", "Enter", 13);
     check("abrir un resultado lo abre directamente", (await calls()).some((c) => c.startsWith("open:Presentación")));
 
     // ───────── 5. Organizar con vista previa, cancelar y deshacer ─────────
@@ -356,6 +363,12 @@ async function run(edge) {
     // ───────── NexDock Taskbar 1.0 ─────────
     await taskbar({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     // ───────── 0.3.0-beta.2 ─────────
+    await beta2Uso({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    await menusBuscador({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G, names, type });
+    await seleccionFilas({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G, names });
+    await bienvenida({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G });
+    await neon({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });
+    await liquido({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });
     await beta2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
   } finally {
     if (page) { await page.send("Browser.close").catch(() => undefined); page.close(); } else browser.kill();

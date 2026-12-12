@@ -37,6 +37,14 @@ public static class ReferenceImportRules
     }
 
     public static bool IsShortcut(string target) => ShortcutExtensions.Contains(Path.GetExtension(target));
+
+    /// <summary>
+    /// Whether adding <paramref name="path"/> to a container or category keeps NexSpace's own copy right away
+    /// (0.3.0-beta.2 fix): only local shortcut files. Their value is what they point to, so the copy keeps working
+    /// after the original is removed from the desktop. Folders, programs, documents and network paths stay references.
+    /// </summary>
+    public static bool ImportOnAdd(bool isFolder, string path) =>
+        !isFolder && IsShortcut(path) && Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal);
 }
 
 /// <summary>0.3.0-beta.2 · Friendly name of a program from its version resource (shown instead of «setup.exe»).</summary>

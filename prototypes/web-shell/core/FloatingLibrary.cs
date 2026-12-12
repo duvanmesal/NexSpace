@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using NexSpace.Application;
@@ -18,14 +19,30 @@ internal sealed class FloatingLibrary
     readonly WindowsContainerItemPlatformService shell = new();
     readonly ShellIcons icons = new();
     readonly ManagedReferenceStore imported;
+    /// <summary>0.3.0-beta.2 · Folder copy running in the background (one at a time; polled by the panel).</summary>
+    sealed class FolderJob(string id, FolderImportPlan plan, Guid? group, Guid target, Guid item)
+    {
+        public string Id { get; } = id;
+        public FolderImportPlan Plan { get; } = plan;
+        public Guid? Group { get; } = group;
+        public Guid Target { get; } = target;
+        public Guid Item { get; } = item;
+        public FolderImportProgress Progress { get; } = new();
+        public CancellationTokenSource Cancel { get; } = new();
+        public Task<ImportedCopy>? Work { get; set; }
+        public object? Final { get; set; }
+    }
+    FolderJob? folderJob;
+    readonly SystemSearch systemSearch = new();
     readonly Dictionary<string, (string Stamp, string? Value)> friendly = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<string, (string Stamp, bool Broken)> links = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (string Stamp, ShortcutTarget? Link)> links = new(StringComparer.OrdinalIgnoreCase);
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
     FloatingLibrary(string db, string? logDirectory = null)
     {
         database = db;
         imported = new(Path.GetDirectoryName(Path.GetFullPath(db))!);
+        ManagedFolderImport.CleanStaging(imported);
         containers = new(new SqliteContainerRepository(db));
         Environment.SetEnvironmentVariable("NEXSPACE_DATA_DIR", Path.GetDirectoryName(db));
         workspace = new(new SqliteWorkspaceRepository(db), containers, new JsonEventLog(logDirectory));
@@ -133,7 +150,13 @@ internal sealed class FloatingLibrary
             var category = Value(workspace.AddCategory(name, group.Id)).Categories.Last();
             Value(workspace.EditCategory(category.Id, name, glyph, group.Id));
         }
-        Value(workspace.Change(w => w with { Session = w.Session with { OpenContainers = open } }));
+        // Only a library created from nothing is greeted: an existing one, updated or not, has no mark. The manager window
+        // removes it when the welcome is completed or skipped (src/engine/look.ts).
+        Value(workspace.Change(w => w with
+        {
+            Session = w.Session with { OpenContainers = open },
+            Ui = w.Ui with { Look = """{"welcome":"pending"}""" },
+        }));
     }
 
     object Row(ContainerItemReference i, int index, int? iconPixels, Dictionary<string, string?> art)
@@ -183,11 +206,17 @@ internal sealed class FloatingLibrary
     {
         if (!ReferenceImportRules.IsShortcut(target)) return false;
         var stamp = Stamp(target);
-        if (links.TryGetValue(target, out var hit) && hit.Stamp == stamp) return hit.Broken;
-        var broken = ShortcutInspector.Inspect(target)?.Broken == true;
-        if (links.Count > 512) links.Clear();
-        links[target] = (stamp, broken);
-        return broken;
+        // The cache keeps what the shortcut says (it only changes with the shortcut file); whether its destination
+        // still exists is checked every time, so uninstalling a program is noticed without touching the shortcut.
+        ShortcutTarget? link;
+        if (links.TryGetValue(target, out var hit) && hit.Stamp == stamp) link = hit.Link;
+        else
+        {
+            link = ShortcutInspector.Inspect(target);
+            if (links.Count > 512) links.Clear();
+            links[target] = (stamp, link);
+        }
+        return link is { Local: true, Path: { } path } && !File.Exists(path) && !Directory.Exists(path);
     }
 
     /// <summary>«Importar a NexSpace»: copy a small resource into the managed folder and point this reference at the copy.</summary>
@@ -206,6 +235,52 @@ internal sealed class FloatingLibrary
         catch (UnauthorizedAccessException) { throw new Fault("access-denied"); }
         try { Retarget(group, target, reference.Id, reference.Kind, copy.Path); }
         catch { imported.Discard(copy); throw; }
+    }
+
+    /// <summary>
+    /// Progress of the folder copy, or its outcome. The finished, verified copy is applied here (on the request
+    /// thread): the reference then points at NexSpace's copy. A failure, a cancellation or a reference that changed in
+    /// the meantime leaves the reference as it was and removes the copy.
+    /// </summary>
+    object FolderStatus(string op, string? id)
+    {
+        var job = folderJob is { } j && j.Id == id ? j : throw new Fault("unknown-job");
+        if (job.Final is { } final) return final;
+        if (op == "folderCancel") job.Cancel.Cancel();
+        var work = job.Work!;
+        if (!work.IsCompleted)
+        {
+            // Wait for the copy to notice the cancellation (it checks between buffers); Wait() would throw for it.
+            if (op == "folderCancel") ((IAsyncResult)work).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(3));
+            if (!work.IsCompleted)
+                return new { state = "copying", copied = job.Progress.Files, total = job.Plan.Files.Count, bytes = job.Progress.Bytes, totalBytes = job.Plan.Bytes };
+        }
+        if (work.IsCanceled || work.Exception?.InnerException is OperationCanceledException)
+            job.Final = new { state = "cancelled" };
+        else if (work.Exception?.InnerException is FolderImportException f)
+            job.Final = new { state = "failed", code = f.Code, file = f.File };
+        else if (work.IsFaulted)
+            job.Final = new { state = "failed", code = "import-failed", file = (string?)null };
+        else
+        {
+            var copy = work.Result;
+            try
+            {
+                var group = job.Group is Guid g ? containers.Get(g) : null;
+                var owner = group?.Items ?? workspace.Resolve(workspace.Load().Categories.FirstOrDefault(c => c.Id == job.Target) ?? throw new Fault("unknown-reference"));
+                var current = owner.FirstOrDefault(i => i.Id == job.Item);
+                // The reference was removed or relinked while copying: keep it as it is and drop the copy.
+                if (current is null || !string.Equals(current.Target, job.Plan.Source, StringComparison.OrdinalIgnoreCase)) throw new Fault("unknown-reference");
+                Retarget(group, job.Target, job.Item, ContainerItemKind.Folder, copy.Path);
+                job.Final = new { state = "done", files = job.Plan.Files.Count, folders = job.Plan.Folders.Count, bytes = copy.Bytes, skipped = job.Plan.Skipped.Count, path = copy.Path };
+            }
+            catch (Exception e)
+            {
+                imported.Discard(copy);
+                job.Final = new { state = "failed", code = e is Fault fault ? fault.Message : "import-failed", file = (string?)null };
+            }
+        }
+        return job.Final;
     }
 
     void Retarget(NexContainer? group, Guid target, Guid item, ContainerItemKind kind, string path)
@@ -292,6 +367,15 @@ internal sealed class FloatingLibrary
             corePid = Environment.ProcessId,
             session = Environment.GetEnvironmentVariable("NEXSPACE_PILOT_SESSION_ID")
         };
+        // 0.3.0-beta.2 · Search outside NexSpace (Start apps, Windows Search index) does not read any profile.
+        if (r.Op == "findSystem") return systemSearch.Find(r.Query);
+        if (r.Op == "findIcons") return systemSearch.Icons(r.Query);
+        if (r.Op == "openFound")
+        {
+            try { systemSearch.Open(r.Name, r.Mode); return new { opened = true }; }
+            catch (InvalidOperationException e) { throw new Fault(e.Message); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { throw new Fault("open-failed"); }
+        }
         if (r.Profile != ps.ActiveId) throw new Fault("stale-profile");
         var target = r.Target.GetValueOrDefault();
         var item = r.Item.GetValueOrDefault();
@@ -321,6 +405,19 @@ internal sealed class FloatingLibrary
             case "lock": Value(containers.UpdatePresentation(target, positionLocked: r.Flag)); break;
             case "collapse": Value(containers.UpdatePresentation(target, collapsed: r.Flag)); break;
             case "listView": Value(containers.UpdatePresentation(target, viewMode: r.Flag == true ? ContainerViewMode.List : ContainerViewMode.Grid)); break;
+            // Rows of one adaptive container before it uses pages. Kept in the appearance document (as the window sizing
+            // is), so no change to the database; only this value is touched, on the document as it is saved now.
+            case "rows":
+                _ = Group();
+                var rowLimit = r.Index is >= 2 and <= 8 ? r.Index.Value : throw new Fault("invalid-index");
+                Value(workspace.Change(w =>
+                {
+                    var document = string.IsNullOrWhiteSpace(w.Ui.Look) ? new JsonObject() : JsonNode.Parse(w.Ui.Look) as JsonObject ?? new JsonObject();
+                    if (document["rows"] is not JsonObject perGroup) document["rows"] = perGroup = new JsonObject();
+                    perGroup[target.ToString()] = rowLimit;
+                    return w with { Ui = w.Ui with { Look = document.ToJsonString() } };
+                }));
+                break;
             case "placement": Value(containers.SavePlacement(target, r.Placement ?? throw new Fault("invalid-placement"), recoverPosition: r.Flag == true)); break;
             case "createCategory": Value(workspace.AddCategory(Name(), r.Link)); break;
             case "editCategory": var c = Category(); Value(workspace.EditCategory(target, Name(), c.Glyph, r.Link)); break;
@@ -400,19 +497,84 @@ internal sealed class FloatingLibrary
                     var folder = Directory.Exists(path);
                     if (!folder && !File.Exists(path)) throw new Fault("missing");
                     var label = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
-                    var entry = new ReferenceDropEntry(path, label, folder);
-                    if (group != null)
+                    // A shortcut (.lnk, .url…) is kept as NexSpace's own verified copy right away, so the original can
+                    // be tidied off the desktop. The original is only read. Programs, folders and documents stay
+                    // references (documents can still be imported explicitly). A shortcut whose destination is gone,
+                    // or one that cannot be copied, is added as a plain reference, as before.
+                    ImportedCopy? copy = null;
+                    if (folder)
                     {
-                        var result = new ReferenceDropProcessor(containers).Process(group.Id, [entry]);
-                        if (result.Added != 1) throw new Fault(result.Errors.First());
+                        // A folder already linked here is not an error: the panel offers to turn that link into a copy.
+                        var linked = items.FirstOrDefault(i => i.Kind == ContainerItemKind.Folder && string.Equals(
+                            Path.TrimEndingDirectorySeparator(i.Target), Path.TrimEndingDirectorySeparator(path), StringComparison.OrdinalIgnoreCase));
+                        if (linked is not null && !imported.IsManaged(linked.Target))
+                            return new { folder = true, item = linked.Id, name = linked.DisplayName, existing = true };
+                        if (imported.HasCopyOf(items.Select(i => i.Target), path)) throw new Fault("already-copied");
                     }
-                    else Value(workspace.AddReference(target, ReferenceDropProcessor.Kind(entry), path, label));
+                    if (ReferenceImportRules.ImportOnAdd(folder, path))
+                    {
+                        if (imported.HasCopyOf(items.Select(i => i.Target), path)) throw new Fault("duplicate-reference");
+                        var shortcut = ShortcutInspector.Inspect(path);
+                        if (shortcut?.Broken != true)
+                        {
+                            try { copy = imported.Import(path, shortcut?.Path); }
+                            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { copy = null; }
+                        }
+                    }
+                    var entry = new ReferenceDropEntry(copy?.Path ?? path, label, folder);
+                    try
+                    {
+                        if (group != null)
+                        {
+                            var result = new ReferenceDropProcessor(containers).Process(group.Id, [entry]);
+                            if (result.Added != 1) throw new Fault(result.Errors.First());
+                        }
+                        else Value(workspace.AddReference(target, ReferenceDropProcessor.Kind(entry), entry.Path, label));
+                    }
+                    catch { if (copy != null) imported.Discard(copy); throw; }
+                    if (folder)
+                    {
+                        // The link is saved first (nothing is lost if the panel closes); the panel then asks whether to
+                        // keep NexSpace's own copy, which needs the user's confirmation (size, destination).
+                        var known = items.Select(i => i.Id).ToHashSet();
+                        var now = cat == null ? containers.Get(target)!.Items : workspace.Resolve(workspace.Load().Categories.First(x => x.Id == target));
+                        var created = now.FirstOrDefault(i => !known.Contains(i.Id));
+                        if (created is not null) return new { folder = true, item = created.Id, name = created.DisplayName, existing = false };
+                    }
                     break;
                 }
+                if (r.Op == "removeItems")
+                {
+                    // Only the references: the originals and NexSpace's own copies stay where they are.
+                    var ids = (r.Items ?? throw new Fault("unknown-reference")).Distinct().Where(id => items.Any(i => i.Id == id)).ToArray();
+                    foreach (var id in ids)
+                        if (group != null) Value(containers.RemoveReference(group.Id, id)); else Value(workspace.RemoveReference(target, id));
+                    return new { removed = ids.Length };
+                }
+                if (r.Op is "folderJob" or "folderCancel") return FolderStatus(r.Op, r.Query);
                 var reference = items.FirstOrDefault(i => i.Id == item) ?? throw new Fault("unknown-reference");
                 switch (r.Op)
                 {
                     case "import": Import(reference, group, target); break;
+                    case "folderPlan":
+                    case "folderImport":
+                        {
+                            if (reference.Kind != ContainerItemKind.Folder) throw new Fault("import-not-folder");
+                            var plan = ManagedFolderImport.Plan(imported, reference.Target);
+                            var summary = new
+                            {
+                                name = plan.Name, refusal = plan.Refusal, files = plan.Files.Count, folders = plan.Folders.Count, bytes = plan.Bytes,
+                                skipped = plan.Skipped.Count, skippedSample = plan.Skipped.Take(8).Select(k => new { path = k.RelativePath, reason = k.Reason }),
+                                destination = imported.Root, maxBytes = ManagedFolderImport.MaxBytes, maxFiles = ManagedFolderImport.MaxFiles,
+                            };
+                            if (r.Op == "folderPlan") return summary;
+                            if (plan.Refusal is { } refusal) throw new Fault(refusal);
+                            if (folderJob is { Final: null }) throw new Fault("import-busy");
+                            var job = new FolderJob(Guid.NewGuid().ToString("N"), plan, group?.Id, target, reference.Id);
+                            job.Work = Task.Run(() => ManagedFolderImport.Copy(imported, plan, job.Progress, job.Cancel.Token));
+                            folderJob = job;
+                            return new { job = job.Id, summary };
+                        }
                     case "relink":
                         {
                             // «Localizar»: the user picked the new location of a moved original. Only this reference changes.
@@ -424,7 +586,11 @@ internal sealed class FloatingLibrary
                             Retarget(group, target, item, ReferenceDropProcessor.Kind(entry), path);
                             break;
                         }
-                    case "open": var opened = shell.Open(reference); if (!opened.Succeeded) throw new Fault(opened.Code); break;
+                    case "open":
+                        // A shortcut whose program or file is gone is not handed to Windows (which would show its own
+                        // «problem with shortcut» dialog or search for a replacement): the panel explains it instead.
+                        if (shell.Inspect(reference).Exists && LinkBroken(reference.Target)) throw new Fault("target-missing");
+                        var opened = shell.Open(reference); if (!opened.Succeeded) throw new Fault(opened.Code); break;
                     case "remove": if (group != null) Value(containers.RemoveReference(group.Id, item)); else Value(workspace.RemoveReference(target, item)); break;
                     case "rename": if (group != null) Value(containers.UpdateItemReference(group.Id, reference with { DisplayName = Name() })); else Value(workspace.RenameReference(target, item, Name())); break;
                     case "moveItem": if (group != null) Value(containers.MoveReference(group.Id, item, r.Offset)); else Value(workspace.MoveReference(target, item, r.Offset)); break;
@@ -437,5 +603,5 @@ internal sealed class FloatingLibrary
     [DllImport("ole32.dll")] private static extern int CoInitializeEx(nint reserved, uint mode);
     [DllImport("ole32.dll")] private static extern void CoUninitialize();
 
-    sealed record Command(int V, long Id, string Op, Guid? Profile, Guid? Target, Guid? Item, bool Category, Guid? Link, string? Name, bool? Flag, int Offset, string? Path, ContainerPlacement? Placement, int? IconPixels, string? Source, string? Query, int? Limit, string? Mode, int? Index, int? Capacity, JsonElement? Ui);
+    sealed record Command(int V, long Id, string Op, Guid? Profile, Guid? Target, Guid? Item, Guid[]? Items, bool Category, Guid? Link, string? Name, bool? Flag, int Offset, string? Path, ContainerPlacement? Placement, int? IconPixels, string? Source, string? Query, int? Limit, string? Mode, int? Index, int? Capacity, JsonElement? Ui);
 }

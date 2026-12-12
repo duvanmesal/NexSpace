@@ -1,15 +1,17 @@
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, CalendarDays, ChevronLeft, ChevronRight, Globe, LayoutGrid, Music,
-  Network, Pause, Play, Plug, Search, Settings2, SkipBack, SkipForward, Volume1, Volume2, VolumeX, Wifi, WifiOff,
+  BatteryCharging, BatteryFull, BatteryLow, BatteryMedium, BatteryWarning, CalendarDays, ChevronLeft, ChevronRight, ChevronUp, Cpu, Globe, House, LayoutGrid, MemoryStick, Music,
+  Network, Pause, Play, Search, Settings2, SkipBack, SkipForward, Volume1, Volume2, VolumeX, Wifi, WifiOff,
 } from "lucide-react";
 import { native, type Manifest } from "../bridge";
 import { openOrganizer } from "../Dock";
 import {
-  MODULES, appPitch, clickAction, clockParts, groupWindows, nextTick, planDock,
+  MODULES, type MediaArt, effectiveModules, appPitch, batteryView, clickAction, clockParts, groupWindows, keepOrder, nextTick, planDock,
   type AppEntry, type ModuleId, type TaskbarConfig, type Variant,
 } from "../engine/taskbar";
-import { openPanel, taskbarCall, useTaskbar, type MediaState, type SystemState, type TaskbarData } from "./useTaskbar";
+import { ObsidianSkin, useCoverTone, type ObsidianTone } from "./Obsidian";
+import type { GlassId } from "../engine/look";
+import { openPanel, taskbarCall, useTaskbar, type MediaState, type StatsState, type SystemState, type TaskbarData } from "./useTaskbar";
 
 type Run = (fn: () => Promise<unknown>) => void;
 
@@ -25,8 +27,9 @@ const anchorOf = (el: Element, vertical: boolean) => {
  * window has. Every value shown comes from the system through the native agent; when a provider is missing the
  * module says so instead of inventing data.
  */
-export function Taskbar({ data, config, run }: { data: Manifest; config: TaskbarConfig; run: Run }) {
-  const live = useTaskbar(true);
+export function Taskbar({ data, config, run, sample, tone = "neon", neon = false, finish }: { data: Manifest; config: TaskbarConfig; run: Run; /** Which Neon glass. */ tone?: ObsidianTone; /** The style chosen in «Estilos y materiales» is Neon. */ neon?: boolean; /** The style is a minimal finish (its lit edge). */ finish?: GlassId; /** Preview in the welcome: the same bar with example data; it talks to nobody. */ sample?: TaskbarData }) {
+  const agent = useTaskbar(!sample);
+  const live = sample ?? agent;
   const vertical = !!data.vertical;
   // «centered» and «compact» hug their content: modules are planned for the largest bar allowed (width % of the
   // screen) and the host sizes the window to the natural length reported below. «extended» fills the window.
@@ -40,19 +43,23 @@ export function Taskbar({ data, config, run }: { data: Manifest; config: Taskbar
     addEventListener("resize", measure);
     return () => removeEventListener("resize", measure);
   }, [vertical, hug, config.width]);
-  const entries = useMemo(() => groupWindows(live.windows, config.pinned, config.grouping), [live.windows, config.pinned, config.grouping]);
+  const order = useRef<string[]>([]);
+  const entries = useMemo(() => {
+    const next = keepOrder(groupWindows(live.windows, config.pinned, config.grouping), order.current);
+    order.current = next.map((e) => e.key);
+    return next;
+  }, [live.windows, config.pinned, config.grouping]);
   // 0.3.0-beta.2 · pinned programs without an open window: ask the agent once for their own icon (no letter tile).
   const askedIcons = useRef(new Set<string>());
   useEffect(() => {
-    if (live.agent !== "running") return;
+    if (sample || live.agent !== "running") return;
     for (const e of entries) {
       if (!e.pinned || !e.path || !e.icon || live.images["icon:" + e.icon] || askedIcons.current.has(e.icon)) continue;
       askedIcons.current.add(e.icon);
       void taskbarCall("icon", { path: e.path }).catch(() => {});
     }
   }, [entries, live.agent, live.images]);
-  const compactAll = config.layout === "compact";
-  const effective = compactAll ? { ...config, modules: config.modules.map((m) => ({ ...m, variant: "compact" as Variant })) } : config;
+  const effective = { ...config, modules: effectiveModules(config) };
   const plan = planDock(effective, length, { vertical, categories: data.categories.length, apps: entries.length });
   const shown = new Set(data.groups.filter((g) => g.shown).map((g) => g.id));
 
@@ -62,12 +69,12 @@ export function Taskbar({ data, config, run }: { data: Manifest; config: Taskbar
   const sent = useRef(0);
   useLayoutEffect(() => {
     const nav = bar.current;
-    if (!hug || !nav) return;
+    if (sample || !hug || !nav) return;
     const cs = getComputedStyle(nav);
     const pad = vertical
       ? parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth)
       : parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
-    const kids = Array.from(nav.children);
+    const kids = Array.from(nav.children).filter((k) => !k.matches(".nx-ob, .nx-ob-probe, .nx-lq")); // the drawing is not content
     if (!kids.length) return;
     const first = kids[0].getBoundingClientRect();
     const last = kids[kids.length - 1].getBoundingClientRect();
@@ -91,7 +98,9 @@ export function Taskbar({ data, config, run }: { data: Manifest; config: Taskbar
       case "apps":
         return <AppsModule entries={entries} live={live} config={config} vertical={vertical} run={run} />;
       case "media":
-        return <MediaModule media={live.media} images={live.images} variant={variant} vertical={vertical} run={run} />;
+        return <MediaModule media={live.media} images={live.images} art={config.mediaArt} variant={variant} vertical={vertical} run={run} />;
+      case "stats":
+        return <StatsModule stats={live.stats} running={!sample && live.agent === "running"} variant={variant} vertical={vertical} />;
       case "system":
         return <SystemModule system={live.system} agent={live.agent} variant={variant} vertical={vertical} run={run} />;
       case "clock":
@@ -99,11 +108,17 @@ export function Taskbar({ data, config, run }: { data: Manifest; config: Taskbar
     }
   };
 
+  // Form and style are independent: the shape is chosen here and the style in «Estilos y materiales».
+  const obsidian = config.shape === "obsidian";
+  const cover = live.media.state === "session" && live.media.art ? live.images["art:" + live.media.art] : undefined;
   return (
     <nav
       ref={bar}
       className="nx-card glass nx-dock nx-taskbar"
       data-orientation={vertical ? "vertical" : "horizontal"}
+      data-shape={config.shape}
+      data-skin={neon ? "neon" : undefined}
+      data-tone={neon ? tone : undefined}
       data-layout={config.layout}
       data-position={config.position}
       data-agent={live.agent}
@@ -136,6 +151,7 @@ export function Taskbar({ data, config, run }: { data: Manifest; config: Taskbar
           </section>
         </React.Fragment>
       ))}
+      {(obsidian || neon) && <ObsidianSkin neon={neon} finish={finish} sculpted={obsidian} tone={tone} cover={cover} vertical={vertical} modules={plan.modules.map((m) => m.id + m.variant).join()} />}
     </nav>
   );
 }
@@ -173,7 +189,7 @@ function StartModule({ config, variant, vertical, run }: { config: TaskbarConfig
   return (
     <div className="nx-tb-row">
       <button type="button" className="nx-tb-btn nx-tb-start" aria-label={startName} title={startName} onClick={start}>
-        <LayoutGrid />
+        {config.startAction === "windows" ? <LayoutGrid /> : <House />}
       </button>
       {variant === "full" && !vertical ? (
         <button type="button" className="nx-tb-search" aria-label="Buscar en NexSpace y en las ventanas abiertas" onClick={search}>
@@ -300,8 +316,9 @@ function AppsModule({ entries, live, config, vertical, run }: { entries: AppEntr
           const icon = e.icon ? live.images["icon:" + e.icon] : undefined;
           const label = `${e.name}, ${stateText(e)}`;
           return (
+            <React.Fragment key={e.key}>
+            {config.separators && i > 0 && !e.pinned && entries[i - 1].pinned && <i className="nx-tb-sep" aria-hidden="true" />}
             <button
-              key={e.key}
               type="button"
               data-key={e.key}
               className="nx-tb-app"
@@ -313,6 +330,7 @@ function AppsModule({ entries, live, config, vertical, run }: { entries: AppEntr
               title={e.windows.length === 1 ? `${e.name} — ${e.windows[0].title}` : label}
               tabIndex={i === 0 ? 0 : -1}
               onClick={(ev) => onClick(e, ev.currentTarget)}
+              onAuxClick={(ev) => ev.button === 1 && e.path && run(() => taskbarCall("launch", { path: e.path! }))}
               onContextMenu={(ev) => {
                 ev.preventDefault();
                 menu(e, ev.currentTarget);
@@ -328,6 +346,7 @@ function AppsModule({ entries, live, config, vertical, run }: { entries: AppEntr
               {config.labels && !vertical && <span className="nx-tb-applabel">{e.name}</span>}
               <span className="nx-tb-ind" aria-hidden="true" />
             </button>
+            </React.Fragment>
           );
         })}
       </div>
@@ -342,7 +361,15 @@ function AppsModule({ entries, live, config, vertical, run }: { entries: AppEntr
 
 // ───────── Now playing ─────────
 
-function MediaModule({ media, images, variant, vertical, run }: { media: MediaState; images: Record<string, string>; variant: Variant; vertical: boolean; run: Run }) {
+/**
+ * «thumbnail»: square cover, text and controls in line. «cover»: the cover fills the module behind a dark veil, with
+ * light text and controls on it. Without a cover both use a plain panel with a note icon; long titles end in an
+ * ellipsis and keep the whole text in the tooltip and the accessible name.
+ */
+export function MediaModule({ media, images, art: mode, variant, vertical, run }: { media: MediaState; images: Record<string, string>; art: MediaArt; variant: Variant; vertical: boolean; run: Run }) {
+  const art = media.state === "session" && media.art ? images["art:" + media.art] : undefined;
+  // The track is tinted with the colour of its cover, mixed with the style's own colours (ui/liquid.css).
+  const tone = useCoverTone(art);
   if (media.state !== "session")
     return (
       <div className="nx-tb-row nx-tb-media" data-empty="true" role="status" title={media.state === "unavailable" ? "Las sesiones multimedia de Windows no están disponibles" : "No hay ninguna reproducción activa"}>
@@ -350,14 +377,19 @@ function MediaModule({ media, images, variant, vertical, run }: { media: MediaSt
         {variant === "full" && !vertical && <span className="nx-tb-meta"><b>{media.state === "unavailable" ? "Multimedia no disponible" : media.state === "loading" ? "Multimedia…" : "Sin reproducción"}</b></span>}
       </div>
     );
-  const art = media.art ? images["art:" + media.art] : undefined;
+  const cover = mode === "cover" && !vertical;
+  const full = `${media.title || "Sin título"}${media.artist ? " — " + media.artist : ""} (${media.source})`;
   const playing = media.status === "playing";
   const canToggle = media.can.toggle || (playing ? media.can.pause : media.can.play);
   return (
-    <div className="nx-tb-row nx-tb-media" data-status={media.status}>
-      <span className="nx-tb-art" title={media.source}>{art ? <img src={art} alt="" /> : <Music />}</span>
+    <div className="nx-tb-row nx-tb-media" data-status={media.status} data-art={cover ? "cover" : "thumbnail"} data-image={!!art} data-tone={tone ? "cover" : "style"} style={tone ? ({ ["--tb-tone" as string]: tone } as React.CSSProperties) : undefined} role="group" aria-label={"Reproducción: " + full}>
+      {cover && art ? (
+        <span className="nx-tb-cover" aria-hidden="true"><img key={media.art} src={art} alt="" draggable={false} /></span>
+      ) : (
+        <span className="nx-tb-art" title={media.source}>{art ? <img key={media.art} src={art} alt="" draggable={false} /> : <Music />}</span>
+      )}
       {variant === "full" && !vertical && (
-        <span className="nx-tb-meta" title={`${media.title} — ${media.artist} (${media.source})`}>
+        <span className="nx-tb-meta" title={full}>
           <b>{media.title || "Sin título"}</b>
           <small>{media.artist || media.source}</small>
         </span>
@@ -394,17 +426,17 @@ function SystemModule({ system, agent, variant, vertical, run }: { system: Syste
   const netName =
     n.state === "disconnected" ? "Sin conexión" : n.state === "unknown" ? "Red desconocida" : `${n.kind === "wifi" ? "Wi-Fi" : n.kind === "cellular" ? "Red móvil" : "Ethernet"}: ${n.state === "internet" ? "con acceso a Internet" : n.state === "constrained" ? "acceso limitado" : "solo red local"}`;
   const NetIcon = n.state === "disconnected" ? WifiOff : n.kind === "wifi" ? Wifi : n.kind === "cellular" ? Globe : Network;
-  const BatIcon = !b.present ? Plug : b.charging ? BatteryCharging : (b.percent ?? 0) < 20 ? BatteryLow : (b.percent ?? 0) < 60 ? BatteryMedium : BatteryFull;
-  const batName = !b.present ? "Sin batería · conectado a la corriente" : `Batería ${b.percent} %${b.charging ? ", cargando" : b.plugged ? ", conectada" : ""}`;
+  const bat = batteryView(b);
+  const BatIcon = bat.kind !== "battery" ? BatteryWarning : bat.charging ? BatteryCharging : bat.level === "low" ? BatteryLow : bat.level === "medium" ? BatteryMedium : BatteryFull;
   const VolIcon = !v.available ? VolumeX : v.muted || v.level === 0 ? VolumeX : v.level < 50 ? Volume1 : Volume2;
   const volName = !v.available ? "Sonido no disponible" : v.muted ? "Sonido silenciado" : `Volumen ${v.level} %`;
   const full = variant === "full" && !vertical;
   return (
     <div className="nx-tb-row nx-tb-system">
-      {(b.present || full) && (
-        <button type="button" className="nx-tb-btn nx-tb-stat" aria-label={batName} title={batName} onClick={() => run(() => taskbarCall("settings", { action: "power" }))}>
+      {bat.kind !== "hidden" && (
+        <button type="button" className="nx-tb-btn nx-tb-stat" aria-label={bat.label} title={bat.label} data-state={bat.kind} onClick={() => run(() => taskbarCall("settings", { action: "power" }))}>
           <BatIcon />
-          {b.present && full && <span>{b.percent} %</span>}
+          {bat.kind === "battery" && full && <span>{bat.percent} %</span>}
         </button>
       )}
       <button type="button" className="nx-tb-btn nx-tb-stat" aria-label={netName} title={netName} data-state={n.state} onClick={() => run(() => taskbarCall("settings", { action: "network" }))}>
@@ -422,6 +454,29 @@ function SystemModule({ system, agent, variant, vertical, run }: { system: Syste
         <VolIcon />
         {full && v.available && <span>{v.muted ? "—" : v.level + " %"}</span>}
       </button>
+      <button type="button" className="nx-tb-btn nx-tb-more" aria-label="Más controles del sistema: volumen, ajustes rápidos, notificaciones y bandeja" title="Más controles del sistema" aria-haspopup="dialog" onClick={(e) => { const a = anchorOf(e.currentTarget, vertical); run(() => openPanel({ kind: "system" }, a)); }}>
+        <ChevronUp />
+      </button>
+    </div>
+  );
+}
+
+// ───────── Widget: use of the computer ─────────
+
+function StatsModule({ stats, running, variant, vertical }: { stats: StatsState | null; running: boolean; variant: Variant; vertical: boolean }) {
+  // The agent measures only while this widget is on the bar.
+  useEffect(() => {
+    if (!running) return;
+    void taskbarCall("stats", { value: 1 }).catch(() => {});
+    return () => void taskbarCall("stats", { value: 0 }).catch(() => {});
+  }, [running]);
+  if (!stats) return <span className="nx-tb-empty" role="status">Equipo…</span>;
+  const label = `Procesador ${stats.cpu} %, memoria ${stats.memory} % (${stats.usedGb} de ${stats.totalGb} GB)`;
+  const named = variant === "full" && !vertical;
+  return (
+    <div className="nx-tb-row nx-tb-stats" role="img" aria-label={label} title={label}>
+      <span><Cpu />{named && <small>CPU</small>}<b>{stats.cpu} %</b></span>
+      <span><MemoryStick />{named && <small>RAM</small>}<b>{stats.memory} %</b></span>
     </div>
   );
 }

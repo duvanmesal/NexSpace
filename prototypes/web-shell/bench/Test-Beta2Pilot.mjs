@@ -137,7 +137,8 @@ try {
   const lnkRow = byFile("Roblox Studio.lnk");
   const lnkHash = sha(join(F, "Roblox Studio.lnk"));
   const lnkTime = statSync(join(F, "Roblox Studio.lnk")).mtimeMs;
-  check("R11", "importar un acceso directo", (await call("import", { item: lnkRow.id })) === "ok");
+  // Since the beta.2 fix, adding a shortcut already keeps NexSpace's own copy: importing it again is refused as such.
+  check("R11", "un acceso directo añadido queda importado al añadirlo", lnkRow.origin === "imported" && (await call("import", { item: lnkRow.id })) === "already-imported", `origen ${lnkRow.origin}`);
   check("R12", "el original no cambió (hash y fecha)", sha(join(F, "Roblox Studio.lnk")) === lnkHash && statSync(join(F, "Roblox Studio.lnk")).mtimeMs === lnkTime);
   check("R13", "importar un documento pequeño", (await call("import", { item: byFile("Notas.txt").id })) === "ok");
   const dirsAfterOk = importedDirs();

@@ -29,18 +29,6 @@
   flex-direction: column;
   padding: calc(var(--tb-pad) + 6px) 0;
 }
-/* Liquid: banda de luz cenital a lo largo de toda la barra y un brillo especular a la izquierda (la referencia
-   ilumina el canto superior); en la barra todo el texto está bajo esa luz, así que se limita al 60 % de la
-   reflexión de los tokens y a la mitad superior. */
-[data-preset="liquid"] .nx-taskbar.nx-card::after {
-  background:
-    radial-gradient(38% 70% at 18% 0%, var(--nx-glass-reflection), transparent 70%),
-    linear-gradient(180deg, color-mix(in srgb, var(--nx-glass-reflection) 60%, transparent), transparent 55%);
-}
-[data-preset="liquid"] .nx-taskbar[data-orientation="vertical"].nx-card::after {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--nx-glass-reflection) 60%, transparent), transparent 55%);
-}
-
 /* ───────── Módulos y separadores ───────── */
 .nx-tb-module {
   position: relative;
@@ -720,4 +708,290 @@
 .nx-taskbar[data-orientation="vertical"]:not([data-layout="extended"]) .nx-tb-apps {
   height: auto;
   max-height: 100%;
+}
+
+/* ───────── Vidrio de NexDock y composición ─────────
+   Sobre los tres acabados (materials.css): un velo del propio tinte para no ensuciarse de gris sobre fondos opuestos,
+   un canto azulado fino y un reflejo fijo arriba. Todo estático: en reposo no pinta nada. */
+[data-preset="liquid"] .nx-card.nx-taskbar.nx-dock.glass {
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 46%),
+    var(--nx-mat-gloss, none),
+    linear-gradient(var(--nx-dock-veil, transparent), var(--nx-dock-veil, transparent));
+  background-origin: border-box;
+  border-color: rgba(158, 192, 255, 0.36);
+  box-shadow: inset 0 1px 0 rgba(214, 230, 255, 0.2), inset 0 0 0 1px rgba(120, 165, 255, 0.07);
+}
+[data-preset="liquid"][data-theme="light"] .nx-card.nx-taskbar.nx-dock.glass {
+  border-color: rgba(255, 255, 255, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(120, 165, 225, 0.16), 0 0 0 1px rgba(38, 66, 110, 0.14);
+}
+[data-preset="liquid"][data-material="solid"] .nx-card.nx-taskbar.nx-dock.glass {
+  background-image: none;
+}
+.nx-tb-start {
+  border-radius: 50%;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.nx-app .nx-tb-clock {
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.nx-tb-strip > .nx-tb-sep {
+  margin: 0 5px;
+}
+.nx-taskbar[data-orientation="vertical"] .nx-tb-strip > .nx-tb-sep {
+  margin: 5px 0;
+}
+.nx-tb-app[data-state="active"] {
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.nx-app .nx-tb-more {
+  min-width: 26px;
+  padding: 0 3px;
+}
+.nx-tb-more svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Widget de equipo */
+.nx-tb-stats {
+  gap: 10px;
+  padding: 0 4px;
+}
+.nx-tb-stats > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.nx-tb-stats svg {
+  width: 15px;
+  height: 15px;
+  color: var(--nx-ink-2);
+}
+.nx-tb-stats small {
+  font-size: 11px;
+  color: var(--nx-ink-2);
+}
+.nx-tb-stats b {
+  min-width: 34px;
+  font-weight: 600;
+}
+.nx-tb-module[data-module="stats"][data-variant="compact"] small,
+.nx-taskbar[data-orientation="vertical"] .nx-tb-stats svg {
+  display: none;
+}
+
+/* ───────── Portada como fondo del reproductor ─────────
+   La imagen llena el módulo recortada al centro; un velo oscuro fijo (no depende de la portada) deja el texto y los
+   controles en blanco con contraste suficiente incluso sobre una portada blanca. Sin portada: panel liso con nota. */
+.nx-tb-media[data-art="cover"] {
+  position: relative;
+  isolation: isolate;
+  height: calc(100% - 10px);
+  padding: 0 10px 0 16px;
+  border-radius: clamp(10px, calc(var(--tb-radius) - 6px), 26px);
+  overflow: hidden;
+}
+.nx-tb-media[data-art="cover"][data-image="false"] {
+  padding-left: 9px;
+  background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 5%, transparent));
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+}
+.nx-tb-module[data-variant="compact"] .nx-tb-media[data-art="cover"] {
+  justify-content: center;
+  padding: 0 9px;
+}
+.nx-tb-cover {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.nx-tb-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 42%;
+  -webkit-user-drag: none;
+}
+.nx-tb-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(7, 10, 18, 0.7) 0%, rgba(7, 10, 18, 0.58) 60%, rgba(7, 10, 18, 0.46) 100%);
+}
+.nx-tb-media[data-art="cover"][data-image="true"] {
+  --nx-focus: #fff;
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-meta b {
+  font-size: 13.5px;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+.nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-meta small {
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+.nx-app .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-btn {
+  color: #fff;
+}
+.nx-app .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.nx-app .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-play {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.6);
+}
+@media (forced-colors: active) {
+  .nx-tb-cover {
+    display: none;
+  }
+  .nx-app .nx-tb-media[data-art="cover"][data-image="true"] :is(b, small, .nx-tb-btn) {
+    color: CanvasText;
+    text-shadow: none;
+  }
+}
+
+/* Elección de portada en Apariencia: cada modo con el módulo real y datos de ejemplo. */
+.nx-mediaart {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 10px;
+}
+.nx-mediaart > div {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--nx-rule);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.nx-mediaart > div[data-picked="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.nx-mediashot {
+  padding: 14px;
+  background: linear-gradient(100deg, #10203c 0%, #2c5d8f 40%, #8ab6e6 72%, #eef5ff 100%);
+}
+.nx-app .nx-mediashot .nx-taskbar {
+  width: min(100%, 400px);
+  height: var(--tb-h);
+  margin: 0 auto;
+}
+.nx-app .nx-mediashot .nx-tb-module {
+  flex: 1 1 auto;
+}
+.nx-app .nx-mediaart button[role="radio"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1;
+  width: 100%;
+  height: auto;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 0;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+.nx-mediaart button[role="radio"] svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+.nx-mediaart button[role="radio"] small {
+  display: block;
+}
+
+/* Reemplazo: explicación y práctica */
+.nx-practice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--nx-rule);
+  border-radius: 14px;
+}
+.nx-practice ul,
+.nx-practice ol {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--nx-ink-2);
+}
+.nx-practice ul {
+  list-style: disc;
+}
+.nx-practice ol {
+  list-style: decimal;
+}
+.nx-practice .nx-note svg {
+  display: inline;
+}
+.nx-practice kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--nx-rule);
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.nx-more > summary {
+  padding: 8px 2px;
+  font-weight: 600;
+  cursor: default;
+}
+
+/* Panel «Sistema» */
+.nx-dp-system {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow: auto;
+}
+.nx-dp-system .nx-dp-list {
+  flex: none;
+  overflow: visible;
+}
+.nx-dp-system .nx-dp-item small {
+  max-width: 62%;
+}
+.nx-dp-system .nx-dp-note {
+  padding: 4px 10px 0;
+}
+.nx-dp-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 6px 2px;
+}
+.nx-dp-volume input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.nx-dp-volume output {
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.nx-dp-sub {
+  margin: 6px 10px 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nx-ink-3);
 }

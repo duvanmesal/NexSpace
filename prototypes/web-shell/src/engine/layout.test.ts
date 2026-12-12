@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DENSITY, MIN_FIT_HEIGHT, PAGER_HEIGHT, STANDARD_SIZE, fitHeight, clampPage, dropIndex, gridCapacity, pageAfterChange, pageCount,
+  DENSITY, MIN_FIT_HEIGHT, PAGER_HEIGHT, STANDARD_SIZE, fitArea, fitHeight, fitRows, rowPitch, clampPage, dropIndex, gridCapacity, pageAfterChange, pageCount,
   pageLabel, pageOfIndex, pageStart, planPages, rebasePage, wheelStep,
 } from "./layout.ts";
 
@@ -182,15 +182,50 @@ test("3.2 frame classes: two full rows fit with and without the pager; the 3.1 s
   assert.equal(planPages(100, { width: 386 - 26, height: 272 - CHROME }, "grid", "comfortable").cols, 4);
 });
 
-test("adaptive height: rows in use, a stable frame while paging, a minimum and never above the frame", () => {
+test("adaptive height: every item on one page, asked to the host without a limit of its own", () => {
   const spec = DENSITY.comfortable;
-  const area = { width: 400 - 26, height: 288 - CHROME };
-  const three = planPages(3, area, "grid", spec);
-  assert.equal(fitHeight(3, three, "grid", spec, CHROME, 288), CHROME + spec.tileH);
-  const five = planPages(5, area, "grid", spec);
-  assert.equal(fitHeight(5, five, "grid", spec, CHROME, 288), CHROME + 2 * spec.tileH + spec.gap);
-  assert.equal(fitHeight(40, planPages(40, area, "grid", spec), "grid", spec, CHROME, 288), null, "several pages keep the frame");
-  assert.equal(fitHeight(0, planPages(0, area, "grid", spec), "grid", spec, CHROME, 288), null, "the empty state keeps the frame");
-  assert.equal(fitHeight(1, planPages(1, area, "list", spec), "list", spec, CHROME, 288), MIN_FIT_HEIGHT);
-  assert.ok((fitHeight(8, planPages(8, area, "grid", spec), "grid", spec, CHROME, 200) ?? 0) <= 200);
+  const width = 400 - 26;
+  const cols = gridCapacity({ width, height: 0 }, "grid", spec).cols;
+  assert.equal(cols, 4);
+  const one = CHROME + spec.tileH;
+  const two = one + rowPitch("grid", spec);
+  assert.equal(fitHeight(4, width, "grid", spec, CHROME), Math.max(MIN_FIT_HEIGHT, one));
+  assert.equal(fitHeight(5, width, "grid", spec, CHROME), two);
+  assert.equal(fitHeight(40, width, "grid", spec, CHROME), one + 9 * rowPitch("grid", spec));
+  assert.equal(fitHeight(0, width, "grid", spec, CHROME), null, "the empty state keeps the frame");
+  assert.equal(fitHeight(1, width, "list", spec, CHROME), MIN_FIT_HEIGHT);
+});
+
+test("adaptive pages: the fifth item opens a row, not a page; pages only when the screen has no more room", () => {
+  const spec = DENSITY.comfortable;
+  const width = 400 - 26;
+  const plan = (total: number, grant?: { wanted: number; granted: number }) =>
+    planPages(total, { width, height: fitArea(fitHeight(total, width, "grid", spec, CHROME)!, grant, CHROME) }, "grid", spec);
+  const ask = (n: number) => fitHeight(n, width, "grid", spec, CHROME)!;
+  assert.deepEqual([plan(4).pages, plan(4).showPager], [1, false]);
+  // Just added: the last answer (four items, all granted) must not open a page while the host answers.
+  assert.deepEqual([plan(5, { wanted: ask(4), granted: ask(4) }).pages, plan(5, { wanted: ask(4), granted: ask(4) }).rows], [1, 2]);
+  // Room for three rows and the pager: 40 items need pages, whole rows.
+  const limit = CHROME + 3 * rowPitch("grid", spec) - spec.gap + PAGER_HEIGHT;
+  const limited = plan(40, { wanted: ask(40), granted: limit });
+  assert.deepEqual([limited.rows, limited.pages, limited.showPager], [3, 4, true]);
+  // Removing items until they fit: the pager goes away at once.
+  assert.equal(plan(8, { wanted: ask(40), granted: limit }).showPager, false);
+});
+
+test("rows before paging: the container stops at the chosen rows and the rest goes to pages", () => {
+  const spec = DENSITY.comfortable;
+  const width = 400 - 26;
+  for (const mode of ["grid", "list"] as const)
+    for (const rows of [2, 4, 8]) {
+      const cols = mode === "list" ? 1 : 4;
+      const at = (n: number) => {
+        const wanted = fitHeight(n, width, mode, spec, CHROME, rows)!;
+        return planPages(n, { width, height: fitArea(wanted, undefined, CHROME) }, mode, spec, rows);
+      };
+      assert.deepEqual([at(rows * cols).pages, at(rows * cols).rows], [1, rows], `${mode} ${rows}: full`);
+      assert.deepEqual([at(rows * cols + 1).pages, at(rows * cols + 1).rows, at(rows * cols + 1).showPager], [2, rows, true], `${mode} ${rows}: one more`);
+      assert.equal(fitRows(rows * cols + 1, width, mode, spec), rows + 1);
+      assert.equal(fitHeight(500, width, mode, spec, CHROME, rows), Math.max(MIN_FIT_HEIGHT, CHROME + rows * rowPitch(mode, spec) - spec.gap + PAGER_HEIGHT));
+    }
 });

@@ -7,11 +7,11 @@
 const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 const ratio = (a, b) => { const [hi, lo] = lum(a) > lum(b) ? [lum(a), lum(b)] : [lum(b), lum(a)]; return (hi + 0.05) / (lo + 0.05); };
-const parse = (text) => { const m = /rgba?\(([^)]+)\)/.exec(text); if (!m) { const n = parseInt(text.trim().slice(1), 16); return { rgb: [(n >> 16) & 255, (n >> 8) & 255, n & 255], a: 1 }; } const p = m[1].split(",").map(Number); return { rgb: [p[0], p[1], p[2]], a: p[3] ?? 1 }; };
+const parse = (text) => { const m = /rgba?\(([^)]+)\)/.exec(text); if (!m) { let h = text.trim().slice(1); if (h.length === 3) h = [...h].map((c) => c + c).join(""); const n = parseInt(h, 16); return { rgb: [(n >> 16) & 255, (n >> 8) & 255, n & 255], a: 1 }; } const p = m[1].split(",").map(Number); return { rgb: [p[0], p[1], p[2]], a: p[3] ?? 1 }; };
 const mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 export async function glass3(t) {
-  const { read, click, count, open, check, delay, until, calls, key, shot, G } = t;
+  const { page, read, click, count, open, check, delay, until, calls, key, shot, G } = t;
   const look = (o) => JSON.stringify({ v: 1, ...o });
   const ui = (o, l) => "ui=" + encodeURIComponent(JSON.stringify({ ...o, ...(l ? { look: look(l) } : {}) }));
   const v = (name, sel = ":root") => read(`getComputedStyle(document.querySelector(${JSON.stringify(sel)})).getPropertyValue(${JSON.stringify(name)}).trim()`);
@@ -37,7 +37,18 @@ export async function glass3(t) {
       const wash = parse(await v("--nx-wash"));
       const ink = parse(await v("--nx-ink"));
       const surface = mixc(theme === "dark" ? [255, 255, 255] : [0, 0, 0], wash.rgb, wash.a);
-      const weak = ratio(mixc(surface, ink.rgb, parse(await v("--nx-ink-3")).a), surface);
+      let weak = ratio(mixc(surface, ink.rgb, parse(await v("--nx-ink-3")).a), surface);
+      // Los acabados minerales (ADR-027) pintan su propio vidrio con una opacidad mínima: se mide la ventana real,
+      // con un fondo blanco detrás, en la caja de la etiqueta (el píxel más claro manda).
+      if (await data("min")) {
+        const box = await read(`(() => { document.documentElement.style.background = "#fff"; const n = document.querySelector(".nx-name"); n.style.setProperty("color", "transparent", "important"); const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+        const png = await page.send("Page.captureScreenshot", { format: "png", clip: { x: box.x, y: box.y, width: Math.max(1, box.w), height: Math.max(1, box.h), scale: 1 } });
+        const ink3 = parse(await v("--nx-ink-3"));
+        weak = await read(`new Promise(ok => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const x = c.getContext("2d"); x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data;
+          const lin = v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4, L = (r, g, b) => .2126 * lin(r) + .7152 * lin(g) + .0722 * lin(b); const ink = ${JSON.stringify(ink3.rgb)}, a = ${ink3.a}; let worst = 99;
+          for (let p = 0; p < d.length; p += 4) { const bg = [d[p], d[p + 1], d[p + 2]], fg = bg.map((v, k) => v + (ink[k] - v) * a), hi = Math.max(L(...fg), L(...bg)), lo = Math.min(L(...fg), L(...bg)); worst = Math.min(worst, (hi + .05) / (lo + .05)); } ok(worst); }; i.src = "data:image/png;base64,${png.data}"; })`);
+        await read(`(() => { document.documentElement.style.background = ""; document.querySelector(".nx-name").style.removeProperty("color"); })()`);
+      }
       const label = await read(`(() => { const n = document.querySelector(".nx-name"); return getComputedStyle(n).color; })()`);
       check(`L2 ${theme} · ${preset}: texto secundario ≥ 4,5:1 aun con opacidad 20 % (compensada)`, weak >= 4.5, weak.toFixed(2) + " · " + label);
     }

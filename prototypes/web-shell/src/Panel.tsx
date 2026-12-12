@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { equalizeMessage } from "./engine/equalize";
+import { folderPlanFacts, folderProgressText, folderResultText, type FolderJobStatus, type FolderPlan } from "./engine/folderImport";
 import {
   ArrowDownAZ,
   ArrowUpAZ,
@@ -12,6 +14,10 @@ import {
   FileText,
   Folder,
   Import,
+  FolderInput,
+  FolderOpen,
+  Link2,
+  MoveHorizontal,
   FolderPlus,
   Gamepad2,
   Grip,
@@ -38,6 +44,7 @@ import {
   Palette,
 } from "lucide-react";
 import {
+  describe,
   native,
   surfaceKey,
   profile,
@@ -52,11 +59,13 @@ import {
 } from "./bridge";
 import { DEFAULT_UI } from "./bridge";
 import { useAppearance } from "./ui/appearance";
-import { effectiveLook, normalizeLook, tileSpec } from "./engine/look";
+import { DEFAULT_ROWS, ROW_CHOICES, effectiveLook, normalizeLook, tileSpec } from "./engine/look";
 import { presentName } from "./engine/labels";
 import { openOrganizer } from "./Dock";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
+import { CONTROLS, describeMenu, ownLook, type MenuEvent } from "./ui/menuMirror";
 import { useReorder } from "./ui/useReorder";
+import { useTourSpot } from "./ui/tour";
 import {
   clampPage,
   fitHeight,
@@ -64,24 +73,25 @@ import {
   pageOfIndex,
   pageStart,
   planPages,
-  wheelStep,
-} from "./engine/layout";
+  wheelStep, fitArea, fitRows, rowPitch, type Grant } from "./engine/layout";
 import { matchesShortcut } from "./engine/text";
 import { placeMenu, type Box } from "./engine/placement";
 
 type MenuView = "main" | "organize" | "view" | "manage";
 type PanelMenu =
   | { kind: "options"; trigger: HTMLButtonElement; view: MenuView }
-  | { kind: "entry"; trigger: HTMLButtonElement; row: Row; located?: boolean; point?: { x: number; y: number } };
+  | { kind: "entry"; trigger: HTMLButtonElement; row: Row; view: "main" | "order"; located?: boolean; point?: { x: number; y: number } };
 
-const ORGANIZE_MODES: Array<{ mode: string; label: string; icon: React.ReactNode }> = [
-  { mode: "name-asc", label: "Nombre (A–Z)", icon: <ArrowDownAZ /> },
-  { mode: "name-desc", label: "Nombre (Z–A)", icon: <ArrowUpAZ /> },
-  { mode: "type", label: "Por tipo", icon: <Shapes /> },
-  { mode: "added", label: "Por fecha de incorporación", icon: <Calendar /> },
-  { mode: "category", label: "Por categoría", icon: <Tags /> },
-  { mode: "smart", label: "Organización inteligente", icon: <Sparkles /> },
+const ORGANIZE_MODES: Array<{ mode: string; short: string; label: string; icon: React.ReactNode }> = [
+  { mode: "name-asc", short: "Nombre (A–Z)", label: "Nombre (A–Z)", icon: <ArrowDownAZ /> },
+  { mode: "name-desc", short: "Nombre (Z–A)", label: "Nombre (Z–A)", icon: <ArrowUpAZ /> },
+  { mode: "type", short: "Por tipo", label: "Por tipo", icon: <Shapes /> },
+  { mode: "added", short: "Por fecha", label: "Por fecha de incorporación", icon: <Calendar /> },
+  { mode: "category", short: "Por categoría", label: "Por categoría", icon: <Tags /> },
+  { mode: "smart", short: "Inteligente", label: "Organización inteligente", icon: <Sparkles /> },
 ];
+
+let menuSerial = Date.now();
 
 const PAD_X = 12;
 const PAD_Y = 8;
@@ -99,6 +109,21 @@ function Art({ row, art }: { row: Row; art: Record<string, string | null> }) {
   ) : (
     <FileText className="nx-art" />
   );
+}
+
+/** What an element is and what happens if its original goes away: one line in its menu, the rest in the tooltip. */
+function entryNote(row: Row): { short: string; long: string } {
+  const gone = row.status !== "available";
+  if (row.kind === "SystemResource") return { short: "Recurso de Windows", long: "Recurso de Windows." };
+  if (row.origin === "imported")
+    return row.status === "target-missing"
+      ? { short: "Copia de NexSpace · falta el destino", long: "Administrado por NexSpace, pero el programa o archivo al que apunta ya no está." }
+      : { short: "Copia guardada en NexSpace", long: "Administrado por NexSpace: guarda su propia copia; puedes quitar el original del escritorio." };
+  if (row.status === "target-missing") return { short: "El destino ya no existe", long: "El destino de este acceso directo ya no existe." };
+  if (gone) return { short: "No se encuentra el original", long: "No se encuentra el original y NexSpace no tiene una copia. Usa «Localizar…» si lo moviste." };
+  return row.kind === "Folder"
+    ? { short: "Vínculo a la carpeta original", long: "Vínculo: si borras la carpeta original, este elemento dejará de abrir. «Importar carpeta» guarda una copia en NexSpace." }
+    : { short: "Referencia al original", long: "Referencia: depende del original." };
 }
 
 /**
@@ -125,8 +150,8 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
   const [pageNo, setPageNo] = useState(() => Number(sessionStorage.getItem("nx-page:" + surfaceKey())) || 0);
   const [direction, setDirection] = useState<"" | "next" | "prev">("");
   const [area, setArea] = useState({ width: 0, height: 0, chrome: 0 });
-  /** Logical frame height reported by the host while the adaptive mode fits the window (undefined otherwise). */
-  const [frameH, setFrameH] = useState<number>();
+  /** Adaptive mode: the host's last answer about the height (undefined in the other modes). */
+  const [grant, setGrant] = useState<Grant>();
   const [menu, setMenu] = useState<PanelMenu>();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -137,6 +162,10 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
 
   const main = useRef<HTMLDivElement>(null);
   const menuSurface = useRef<HTMLElement>(null);
+  const [inlineMenu, setInlineMenu] = useState(false);
+  const menuSent = useRef<{ serial: number; text: string; trigger: HTMLElement; point?: { x: number; y: number }; anchor: Box } | null>(null);
+  const menuClosed = useRef<{ at: number; trigger?: HTMLElement }>({ at: -1e9 });
+  const onMenuEvent = useRef<(e: MenuEvent) => void>(() => {});
   const inputRef = useRef<HTMLInputElement>(null);
   const ready = useRef(false);
   const focusAfter = useRef<"first" | "last" | { id: string } | null>(null);
@@ -150,9 +179,16 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
   const sizing = popup ? "custom" : doc.sizing;
   const listMode = popup || !!page?.list;
   const collapsed = !popup && !!page?.collapsed;
-  const searching = searchOpen && query.trim().length > 0;
+  // A collapsed container has no search: it closes with the container and stays closed until it is opened again.
+  useLayoutEffect(() => {
+    if (!collapsed) return;
+    clearSearch(true);
+    setMenu(undefined);
+  }, [collapsed]);
+  const searching = searchOpen && !collapsed && query.trim().length > 0;
 
   const look = useAppearance(page?.ui, scope);
+  useTourSpot("group", role === "group");
 
   // Measure the area the items may use. Capacity comes from this, never from a constant.
   useLayoutEffect(() => {
@@ -168,13 +204,18 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     return () => observer.disconnect();
   }, [collapsed]);
 
-  // In the adaptive mode the capacity comes from the frame (the size the user gave the container), never from the
-  // fitted window: otherwise shrinking the window would shrink the capacity and create pages.
-  const fitting = sizing === "adaptive" && !collapsed && !page?.locked;
-  const planArea = fitting && frameH ? { width: area.width, height: frameH - area.chrome } : area;
+  // Adaptive mode: the container grows until the host says that the screen has no more room, and only then there are
+  // pages. The capacity comes from that answer, never from the current window (or shrinking it would create pages).
+  const fitting = sizing === "adaptive" && !collapsed && !!page && !page.locked;
+  const mode = listMode ? "list" : "grid";
+  const measured = area.width > 0 && area.chrome > 0;
+  const maxRows = doc.rows[target] ?? DEFAULT_ROWS;
+  const wanted = fitting && measured ? fitHeight(total, area.width, mode, spec, area.chrome, maxRows) : null;
+  const paged = wanted !== null && fitRows(total, area.width, mode, spec) > maxRows;
+  const planArea = wanted === null ? area : { width: area.width, height: fitArea(wanted, grant, area.chrome) };
   const plan = useMemo(
-    () => planPages(total, planArea, listMode ? "list" : "grid", spec),
-    [total, planArea.width, planArea.height, listMode, spec],
+    () => planPages(total, planArea, listMode ? "list" : "grid", spec, wanted === null ? undefined : maxRows),
+    [total, planArea.width, planArea.height, listMode, spec, wanted === null, maxRows],
   );
   const current = clampPage(pageNo, plan.pages);
 
@@ -192,34 +233,40 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     sessionStorage.setItem("nx-page:" + surfaceKey(), String(current));
   }, [current, pageNo]);
 
-  // Adaptive height: ask the host for the height of the rows in use (null → the frame height). The host keeps the
-  // top-left corner, never touches locked containers and answers with the frame height used for the capacity.
-  const sentFit = useRef<number | null>(null);
+  // Adaptive height: one request for every way the content or the size may change (items added or removed, manual
+  // resize, mode, profile, a neighbour that grew or left). The host answers with the height the screen gives.
+  const fitAsked = useRef(false);
+  const fitSerial = useRef(0);
+  const searchingFit = searchOpen && query.trim().length > 0;
   useEffect(() => {
-    if (popup || role !== "group") return;
+    if (popup || role !== "group" || collapsed || !page) return;
+    const serial = ++fitSerial.current;
+    const ask = (dy: number, resize = false) => invoke<Grant | null>("frame", { phase: paged ? "fit-paged" : "fit", resize, dx: rowPitch(mode, spec), dy });
     if (!fitting) {
-      if (sentFit.current !== null) {
-        sentFit.current = null;
-        setFrameH(undefined);
-        void invoke("frame", { phase: "fit", resize: false, dx: 0, dy: 0 }).catch(() => {});
+      if (fitAsked.current) {
+        fitAsked.current = false;
+        setGrant(undefined);
+        void ask(0).catch(() => {});
       }
       return;
     }
-    if (!page || area.height <= 0) {
-      if (sentFit.current === null) {
-        sentFit.current = -1;
-        void invoke<{ frame: number }>("frame", { phase: "fit", resize: false, dx: 0, dy: -1 }).then((r) => setFrameH(r?.frame)).catch(() => {});
-      }
-      return;
-    }
-    const wanted = searchOpen ? null : fitHeight(total, plan, listMode ? "list" : "grid", spec, area.chrome, frameH ?? window.innerHeight);
-    const value = wanted ?? 0;
-    if (sentFit.current === value) return;
-    sentFit.current = value;
-    void invoke<{ frame: number }>("frame", { phase: "fit", resize: false, dx: 0, dy: value })
-      .then((r) => r?.frame && setFrameH(r.frame))
+    if (!measured) return;
+    fitAsked.current = true;
+    void ask(wanted ?? 0, searchingFit)
+      .then((r) => {
+        if (serial === fitSerial.current && r && wanted !== null) setGrant((g) => (g?.wanted === wanted && g.granted === r.granted ? g : { wanted, granted: r.granted }));
+      })
       .catch(() => {});
-  }, [fitting, page, total, plan.pages, plan.cols, listMode, spec, area.chrome, area.height > 0, frameH, searchOpen]);
+  }, [fitting, measured, wanted, paged, mode, spec, collapsed, searchingFit, page]);
+  const crowded = !!page?.crowded;
+  useEffect(() => {
+    if (crowded) sh.toast("No hay espacio suficiente en esta pantalla para separar los contenedores.");
+  }, [crowded]);
+
+  // What is no longer in the container stops counting as selected (it may be on another page: that stays).
+  useEffect(() => {
+    if (page && page.total < selection.size) clearSelection();
+  }, [page]);
 
   // Load the visible page. Re-runs when the capacity, the page or the library changes.
   useEffect(() => {
@@ -299,6 +346,81 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     }
   }, [page, current]);
 
+  // ───────── Importar carpeta (0.3.0-beta.2) ─────────
+  const [folderCopy, setFolderCopy] = useState<{ name: string; job: string; text: string; percent: number } | null>(null);
+  /** `fresh`: the folder has just been added by drag-and-drop or the picker, so «Cancelar» also takes the link back. */
+  type FolderAsk = { id: string; name: string; fresh: boolean; plan: FolderPlan };
+  const [folderAsk, setFolderAsk] = useState<FolderAsk | null>(null);
+  const [folderQueue, setFolderQueue] = useState<{ item: string; name: string; existing: boolean }[]>([]);
+  const folderBusy = useRef(false);
+  async function importFolder(entry: { id: string; name: string }, fresh = false) {
+    const plan = await request<FolderPlan>("folderPlan", { ...ownerFields, item: entry.id });
+    if (plan.refusal && !fresh) throw plan.refusal;
+    setMenu(undefined);
+    setFolderAsk({ id: entry.id, name: plan.name, fresh, plan });
+  }
+  async function copyFolder(a: FolderAsk) {
+    if (folderBusy.current) return;
+    folderBusy.current = true;
+    try {
+      const started = await request<{ job: string }>("folderImport", { ...ownerFields, item: a.id });
+      setFolderAsk(null);
+      setFolderCopy({ name: a.name, job: started.job, text: "Preparando la copia…", percent: 0 });
+      void followFolder(a.name, started.job);
+    } finally {
+      folderBusy.current = false;
+    }
+  }
+  /** Drops the question. A folder that has just been added leaves with it; its original is never touched. */
+  function cancelFolderAsk() {
+    const a = folderAsk;
+    setFolderAsk(null);
+    if (a?.fresh) sh.run(() => act("remove", { item: a.id }));
+  }
+  useEffect(() => {
+    const added = (e: Event) => {
+      const list = (e as CustomEvent).detail;
+      if (!Array.isArray(list)) return;
+      setFolderQueue((q) => [...q, ...list.filter((f) => typeof f?.item === "string")]);
+    };
+    window.addEventListener("folders-added", added);
+    return () => window.removeEventListener("folders-added", added);
+  }, []);
+  // Several folders dropped at once are asked about one at a time, after the running copy ends.
+  useEffect(() => {
+    if (!folderQueue.length || folderAsk || folderCopy) return;
+    const [next, ...rest] = folderQueue;
+    setFolderQueue(rest);
+    sh.run(async () => {
+      if (collapsed && !popup) await act("collapse", { flag: false });
+      await importFolder({ id: next.item, name: next.name }, !next.existing);
+    });
+  }, [folderQueue, folderAsk, folderCopy, collapsed]);
+  async function followFolder(name: string, job: string) {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 350));
+      let status: FolderJobStatus;
+      try {
+        status = await request<FolderJobStatus>("folderJob", { ...ownerFields, query: job });
+      } catch (e) {
+        setFolderCopy(null);
+        sh.fail(e);
+        return;
+      }
+      if (status.state === "copying") {
+        const p = folderProgressText(status);
+        setFolderCopy((c) => (c && c.job === job ? { ...c, ...p } : c));
+        continue;
+      }
+      setFolderCopy(null);
+      const r = folderResultText(status, (code) => describe(code));
+      sh.toast(r.text, { kind: r.ok ? "info" : "error", ms: 9000 });
+      if (status.state === "done") sh.setError("");
+      return;
+    }
+  }
+  const cancelFolder = () => folderCopy && sh.run(() => request("folderCancel", { ...ownerFields, query: folderCopy.job }));
+
   function act(op: string, fields: Fields = {}) {
     return request(op, { ...ownerFields, ...fields }).then(() => sh.setError(""));
   }
@@ -306,7 +428,50 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     sh.ask({ title, value: currentName, confirm: "Guardar", apply: (name) => act(op, { ...fields, name }) });
   }
   function remove(title: string, op: string, fields: Fields) {
-    sh.ask({ title, confirm: "Quitar", apply: () => act(op, fields) });
+    sh.ask({
+      title,
+      confirm: "Quitar",
+      apply: async () => {
+        await act(op, fields);
+        const gone = op === "remove" ? (fields as { item?: string }).item : undefined;
+        if (gone) setSelection((now) => new Map([...now].filter(([id]) => id !== gone)));
+      },
+    });
+  }
+
+  // ───────── Selección (contenedores) ─────────
+  // A click selects and a double click opens. The categories of NexDock keep opening with one click, like the dock.
+  const selectable = !popup;
+  const [selection, setSelection] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const picked = selection.size;
+  const several = picked > 1;
+  const clearSelection = () => setSelection((now) => (now.size ? new Map() : now));
+  function select(row: Row, toggle: boolean) {
+    setSelection((now) => {
+      const next = new Map(toggle ? now : []);
+      if (toggle && now.has(row.id)) next.delete(row.id);
+      else next.set(row.id, presentName(row, doc.extensions).text);
+      return next;
+    });
+  }
+  /** Asks before taking references out of the container; the files are never touched. */
+  function askRemove(list: ReadonlyMap<string, string>) {
+    if (!list.size) return;
+    setMenu(undefined);
+    const names = [...list.values()];
+    const rest = names.length - 3;
+    sh.ask({
+      title: list.size === 1 ? `¿Quitar «${names[0]}» del contenedor?` : `¿Quitar ${list.size} elementos del contenedor?`,
+      text:
+        (list.size === 1 ? "" : names.slice(0, 3).map((n) => `«${n}»`).join(", ") + (rest > 0 ? ` y ${rest} más. ` : ". ")) +
+        "Los archivos originales y las copias de NexSpace se conservan; no se desinstala nada.",
+      confirm: list.size === 1 ? "Quitar" : `Quitar ${list.size}`,
+      apply: async () => {
+        const { removed } = await request<{ removed: number }>("removeItems", { ...ownerFields, items: [...list.keys()] });
+        clearSelection();
+        sh.toast(removed === 1 ? "1 elemento quitado del contenedor." : `${removed} elementos quitados del contenedor.`);
+      },
+    });
   }
   const picker = (folder: boolean) => sh.run(() => invoke("pick", { folder }));
 
@@ -408,27 +573,35 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
         : { x: rect.left - frame.left, y: rect.top - frame.top, width: rect.width, height: rect.height };
     surface.style.maxHeight = "none";
     surface.style.maxWidth = bounds.width - 16 + "px";
-    const size = { width: surface.offsetWidth, height: surface.scrollHeight + (surface.offsetHeight - surface.clientHeight) };
+    delete surface.dataset.tight;
+    const measure = () => ({ width: surface.offsetWidth, height: surface.scrollHeight + (surface.offsetHeight - surface.clientHeight) });
+    let size = measure();
+    if (size.height > bounds.height - 16) {
+      surface.dataset.tight = "";
+      size = measure();
+    }
     const spot = placeMenu(anchor, bounds, size);
     surface.style.right = "auto";
     surface.style.left = spot.left + "px";
     surface.style.top = spot.top + "px";
     surface.style.maxHeight = spot.maxHeight + "px";
     surface.style.maxWidth = spot.maxWidth + "px";
-    surface.style.transformOrigin = (spot.side === "below" ? "top" : "bottom") + " right";
+    surface.style.transformOrigin = (spot.side === "below" ? "top" : "bottom") + (anchor.width === 0 ? " left" : " right");
     surface.dataset.side = spot.side;
     surface.dataset.scrolls = size.height > spot.maxHeight + 1 ? "true" : "false";
   }
   useLayoutEffect(() => {
     const surface = menuSurface.current;
     if (!menu || !surface) return;
-    placeSurface(surface, menu);
+    if (inlineMenu) placeSurface(surface, menu);
     const dismissOutside = (event: Event) => {
       const t = event.target;
       if (t instanceof Node && !surface.contains(t) && !menu.trigger.contains(t)) setMenu(undefined);
     };
     const dismiss = () => setMenu(undefined);
     document.addEventListener("pointerdown", dismissOutside, true);
+    // In its own window the menu takes the focus, and the host says when it is lost.
+    if (!inlineMenu) return () => document.removeEventListener("pointerdown", dismissOutside, true);
     document.addEventListener("focusin", dismissOutside);
     window.addEventListener("blur", dismiss);
     window.addEventListener("panel-focus-lost", dismiss);
@@ -439,17 +612,70 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
       window.removeEventListener("blur", dismiss);
       window.removeEventListener("panel-focus-lost", dismiss);
     };
-  }, [menu]);
+  }, [menu, inlineMenu]);
+
+  // The menu window: one description per change; the same serial while it is the same menu (submenus included).
+  useLayoutEffect(() => {
+    const sent = menuSent.current;
+    const surface = menuSurface.current;
+    if (!menu || inlineMenu || !surface) {
+      menuSent.current = null;
+      if (sent) void invoke("menu", { op: "hide", serial: sent.serial, payload: null }).catch(() => {});
+      if (!menu && inlineMenu) setInlineMenu(false);
+      return;
+    }
+    const point = menu.kind === "entry" ? menu.point : undefined;
+    const same = sent && sent.trigger === menu.trigger && sent.point === point;
+    const rect = menu.trigger.getBoundingClientRect();
+    const anchor = same ? sent.anchor : point ? { x: point.x, y: point.y, width: 0, height: 0 } : { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    const body = { label: surface.getAttribute("aria-label") ?? "", look: ownLook(), nodes: describeMenu(surface) };
+    const text = JSON.stringify(body);
+    if (same && sent.text === text) return;
+    const serial = same ? sent.serial : ++menuSerial;
+    menuSent.current = { serial, text, trigger: menu.trigger, point, anchor };
+    // Without the menu window (or if it fails) the menu is drawn inside the panel, as before.
+    const inside = () => menuSent.current?.serial === serial && setInlineMenu(true);
+    invoke("menu", { op: "show", serial, payload: { ...body, anchor } }).catch(inside);
+  });
+  useEffect(
+    () => () => {
+      const sent = menuSent.current;
+      if (sent) void invoke("menu", { op: "hide", serial: sent.serial, payload: null }).catch(() => {});
+    },
+    [],
+  );
+  onMenuEvent.current = (e) => {
+    if (!menu || e.serial !== menuSent.current?.serial) return;
+    const control = e.n === undefined ? undefined : menuSurface.current?.querySelectorAll<HTMLElement>(CONTROLS)[e.n];
+    if (e.type === "click") control?.click();
+    else if (e.type === "change" && control instanceof HTMLSelectElement) {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(control, e.value ?? "");
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    } else if (e.type === "escape") escape();
+    else if (e.type === "back" && menu.view !== "main") setMenu({ ...menu, view: "main" });
+    else if (e.type === "closed") {
+      menuClosed.current = { at: performance.now(), trigger: menu.trigger };
+      setMenu(undefined);
+    }
+  };
+  useEffect(() => {
+    const heard = (e: Event) => onMenuEvent.current((e as CustomEvent<MenuEvent>).detail);
+    window.addEventListener("menu-event", heard);
+    return () => window.removeEventListener("menu-event", heard);
+  }, []);
 
   function escape() {
     if (sh.form) sh.setForm(undefined);
+    else if (folderAsk) cancelFolderAsk();
     else if (sheet) setSheet(undefined);
-    else if (menu?.kind === "options" && menu.view !== "main") setMenu({ ...menu, view: "main" });
+    else if (menu && menu.view !== "main") setMenu({ ...menu, view: "main" });
     else if (menu) closeMenuAndRestoreFocus();
     else if (searchOpen) {
-      if (query) clearSearch(false);
+      if (picked) clearSelection();
+      else if (query) clearSearch(false);
       else clearSearch(true);
-    } else if (popup) sh.run(() => native("dismiss"));
+    } else if (picked) clearSelection();
+    else if (popup) sh.run(() => native("dismiss"));
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -459,6 +685,11 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
       } else if (matchesShortcut(e, ui.searchShortcut)) {
         e.preventDefault();
         openSearch();
+      } else if (e.key === "Delete" && selectable && !menu && !sheet && !sh.form && !folderAsk && !(e.target instanceof Element && e.target.closest("input, select, textarea"))) {
+        const tile = document.activeElement?.closest<HTMLElement>("[data-tile]");
+        if (!picked && !tile) return;
+        e.preventDefault();
+        askRemove(picked ? selection : new Map([[tile!.dataset.id!, tile!.title]]));
       } else if ((e.key === "PageDown" || e.key === "PageUp") && !searching && !menu && !sheet && !sh.form && !(e.target instanceof HTMLInputElement)) {
         e.preventDefault();
         go(e.key === "PageDown" ? "next" : "prev", "first");
@@ -466,7 +697,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [sh.form, menu, sheet, searchOpen, searching, query, ui.searchShortcut, collapsed, current, plan.pages]);
+  }, [sh.form, folderAsk, menu, sheet, searchOpen, searching, query, ui.searchShortcut, collapsed, current, plan.pages, selection]);
 
   // ───────── Arrastre de la ventana y del tirador ─────────
   const drag = useRef<number | null>(null);
@@ -535,11 +766,14 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
   function tile(row: Row, art: Record<string, string | null>, opts: { result?: boolean; hit?: string } = {}) {
     const unavailable = row.status !== "available";
     const shown = presentName(row, doc.extensions);
+    const linked = row.kind === "Folder" && row.origin !== "imported";
+    const open = () => sh.run(() => act("open", { item: row.id }));
     const classes = [
       listMode || opts.result ? "nx-row" : "nx-tile",
       unavailable ? "nx-unavailable" : "",
       reorder.dragging?.id === row.id ? "dragging" : "",
       located === row.id ? "located" : "",
+      selection.has(row.id) ? "selected" : "",
       mark && !opts.result && mark.index === row.index ? (mark.after ? "drop-after" : "drop-before") : "",
     ].join(" ");
     return (
@@ -555,25 +789,37 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
         draggable={false}
         onDragStart={(e) => e.preventDefault()}
         onPointerDown={opts.result ? undefined : (e) => reorder.onPointerDown(e, row)}
-        onClick={() => {
+        aria-pressed={selectable ? selection.has(row.id) : undefined}
+        onClick={(e) => {
           if (reorder.swallowClick()) return;
-          sh.run(() => act("open", { item: row.id }));
+          if (selectable) select(row, e.ctrlKey);
+          else open();
+        }}
+        onDoubleClick={(e) => {
+          if (selectable && !e.ctrlKey && !reorder.swallowClick()) open();
         }}
         onContextMenu={(e) => {
           e.preventDefault();
-          setMenu({ kind: "entry", row, trigger: e.currentTarget, located: !!opts.result, point: { x: e.clientX, y: e.clientY } });
+          if (selectable && !selection.has(row.id)) select(row, false);
+          setMenu({ kind: "entry", view: "main", row, trigger: e.currentTarget, located: !!opts.result, point: { x: e.clientX, y: e.clientY } });
         }}
         onKeyDown={(e) => {
-          if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+          if (selectable && e.key === "Enter") {
             e.preventDefault();
-            setMenu({ kind: "entry", row, trigger: e.currentTarget, located: !!opts.result });
+            if (!e.repeat) open();
+          } else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+            e.preventDefault();
+            if (selectable && !selection.has(row.id)) select(row, false);
+            setMenu({ kind: "entry", view: "main", row, trigger: e.currentTarget, located: !!opts.result });
           }
         }}
       >
         <Art row={row} art={art} />
+        {linked && <Link2 className="nx-link-badge" aria-hidden="true" />}
         <span className="nx-name">
           <Highlighted text={shown.text} query={opts.hit ?? ""} />
           {shown.full && <span className="nx-sr"> · {shown.full}</span>}
+          {linked && <span className="nx-sr"> · Vínculo a la carpeta original</span>}
           {unavailable && <span className="nx-sr"> · {row.status === "target-missing" ? "Destino no encontrado" : "No disponible"}</span>}
         </span>
         {opts.result && <span className="nx-meta">{row.category}</span>}
@@ -583,7 +829,13 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
   }
 
   const body = !collapsed && (
-    <div className="nx-body" onWheel={onWheel}>
+    <div
+      className="nx-body"
+      onWheel={onWheel}
+      onClick={(e) => {
+        if (!reorder.swallowClick() && !(e.target as Element).closest("button, select, input, label")) clearSelection();
+      }}
+    >
       <div className="nx-main" ref={main} style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         {page && total === 0 ? (
           <EmptyState
@@ -720,10 +972,12 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
   const entry = menu?.kind === "entry" ? menu.row : undefined;
   const optionsMenu = menu?.kind === "options" ? menu : undefined;
 
-  function item(text: string, icon: React.ReactNode, action: () => void, extra: { hint?: string; danger?: boolean; checked?: boolean; disabled?: boolean } = {}) {
+  function item(text: string, icon: React.ReactNode, action: () => void, extra: { hint?: string; danger?: boolean; checked?: boolean; disabled?: boolean; key?: string; title?: string } = {}) {
     return (
       <button
         type="button"
+        key={extra.key}
+        title={extra.title}
         role={extra.checked === undefined ? "menuitem" : "menuitemradio"}
         aria-checked={extra.checked}
         className={extra.danger ? "danger" : ""}
@@ -737,9 +991,9 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     );
   }
 
-  function submenu(text: string, icon: React.ReactNode, view: MenuView, disabled = false) {
+  function submenu(text: string, icon: React.ReactNode, view: MenuView | "order", disabled = false) {
     return (
-      <button type="button" data-keep-open="" data-submenu="" role="menuitem" aria-haspopup="menu" disabled={disabled} onClick={() => optionsMenu && setMenu({ ...optionsMenu, view })}>
+      <button type="button" data-keep-open="" data-submenu="" role="menuitem" aria-haspopup="menu" disabled={disabled} onClick={() => menu && setMenu({ ...menu, view } as PanelMenu)}>
         {icon}
         <span>{text}</span>
         <ChevronRight className="hint" />
@@ -748,7 +1002,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
   }
   function back(text: string) {
     return (
-      <button type="button" data-keep-open="" role="menuitem" onClick={() => optionsMenu && setMenu({ ...optionsMenu, view: "main" })}>
+      <button type="button" data-keep-open="" role="menuitem" onClick={() => menu && setMenu({ ...menu, view: "main" })}>
         <ChevronLeft />
         <span>{text}</span>
       </button>
@@ -764,7 +1018,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
         <span className="nx-mark-box" aria-hidden="true">
           <Mark name={page?.name || ""} />
         </span>
-        {searchOpen ? (
+        {searchOpen && !collapsed ? (
           <div className="nx-search" role="search">
             <Search aria-hidden="true" />
             <input
@@ -786,8 +1040,19 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
           </div>
         ) : (
           <h1 className="nx-title" title={page?.name}>
-            {page?.name || "Cargando…"}
+            {several ? <span className="nx-picked">{picked} seleccionados</span> : page?.name || "Cargando…"}
           </h1>
+        )}
+        <span className="nx-sr" role="status">{picked ? `${picked} ${picked === 1 ? "seleccionado" : "seleccionados"}` : ""}</span>
+        {several && !collapsed && (
+          <div className="nx-pick-actions">
+            <button type="button" className="nx-btn" title={`Quitar ${picked} elementos del contenedor (Supr)`} onClick={() => askRemove(selection)}>
+              <Trash2 size={14} /> Quitar {picked}
+            </button>
+            <button type="button" className="nx-tool" aria-label="Quitar la selección" title="Dejar de seleccionar (Esc)" onClick={clearSelection}>
+              <X />
+            </button>
+          </div>
         )}
         <div className="nx-head-actions">
         {!searchOpen && !collapsed && (
@@ -802,6 +1067,8 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
             expanded={menu?.kind === "options"}
             action={(event) => {
               const trigger = event.currentTarget;
+              // The press that took the focus from the menu already closed it.
+              if (menuClosed.current.trigger === trigger && performance.now() - menuClosed.current.at < 350) return;
               setMenu((c) => (c?.kind === "options" ? undefined : { kind: "options", trigger, view: "main" }));
             }}
           >
@@ -828,11 +1095,12 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
 
       {menu && (
         <aside
-          className="choices"
+          className={"choices" + (inlineMenu ? "" : " mirrored")}
           role="menu"
           ref={menuSurface}
-          aria-label={entry ? "Acciones de " + entry.name : optionsMenu?.view === "organize" ? "Organizar elementos" : optionsMenu?.view === "view" ? "Vista y tamaño" : optionsMenu?.view === "manage" ? "Contenedor" : "Opciones del panel"}
+          aria-label={entry ? (menu.view === "order" ? "Mover " : "Acciones de ") + entry.name : optionsMenu?.view === "organize" ? "Organizar elementos" : optionsMenu?.view === "view" ? "Vista y tamaño" : optionsMenu?.view === "manage" ? "Contenedor" : "Opciones del panel"}
           onKeyDown={(e) => {
+            if (e.target instanceof HTMLSelectElement && e.key !== "Escape") return; // the arrows choose the value
             const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
             const at = items.indexOf(document.activeElement as HTMLButtonElement);
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -844,9 +1112,9 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
             } else if (e.key === "ArrowRight" && (document.activeElement as HTMLElement | null)?.dataset.submenu !== undefined) {
               e.preventDefault();
               (document.activeElement as HTMLButtonElement).click();
-            } else if ((e.key === "ArrowLeft" || e.key === "Backspace") && optionsMenu && optionsMenu.view !== "main") {
+            } else if ((e.key === "ArrowLeft" || e.key === "Backspace") && menu.view !== "main") {
               e.preventDefault();
-              setMenu({ ...optionsMenu, view: "main" });
+              setMenu({ ...menu, view: "main" });
             }
           }}
           onClick={(event) => {
@@ -855,20 +1123,23 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
               closeMenuAndRestoreFocus();
           }}
         >
-          {entry ? (
+          {entry && menu.view === "order" ? (
             <>
-              <strong title={presentName(entry, doc.extensions).full ?? undefined}>{presentName(entry, doc.extensions).text}</strong>
-              <span className="nx-menu-note">
-                {entry.origin === "imported"
-                  ? "Importado: NexSpace guarda su propia copia."
-                  : entry.status === "target-missing"
-                    ? "El destino de este acceso directo ya no existe."
-                    : entry.status !== "available"
-                      ? "No se encuentra el original."
-                      : entry.kind === "SystemResource"
-                        ? "Recurso de Windows."
-                        : "Referencia: depende del original."}
+              {back("Mover «" + presentName(entry, doc.extensions).text + "»")}
+              <div className="nx-sep" />
+              {item("Mover antes", <ChevronLeft />, () => sh.run(() => act("moveItem", { item: entry.id, offset: -1 })))}
+              {item("Mover después", <ChevronRight />, () => sh.run(() => act("moveItem", { item: entry.id, offset: 1 })))}
+            </>
+          ) : entry ? (
+            <>
+              <strong className="nx-menu-title" title={presentName(entry, doc.extensions).full ?? undefined}>{presentName(entry, doc.extensions).text}</strong>
+              <span className="nx-menu-note" title={entryNote(entry).long}>
+                {entry.kind === "Folder" && entry.origin !== "imported" && <Link2 aria-hidden="true" />}
+                <span aria-hidden="true">{entryNote(entry).short}</span>
+                <span className="nx-sr">{entryNote(entry).long}</span>
               </span>
+              <div className="nx-sep" />
+              {item(entry.kind === "Folder" ? "Abrir carpeta" : "Abrir", <FolderOpen />, () => sh.run(() => act("open", { item: entry.id })), { disabled: entry.status !== "available" })}
               {menu?.kind === "entry" && menu.located && item("Mostrar en su posición", <LocateFixed />, () => locate(entry))}
               {entry.status !== "available" && entry.kind !== "SystemResource" &&
                 item("Localizar…", <FileSearch />, () => sh.run(() => invoke("pick", { folder: entry.kind === "Folder", item: entry.id })))}
@@ -884,18 +1155,21 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
                     apply: () => act("import", { item: entry.id }),
                   }),
                 )}
+              {entry.status === "available" && entry.origin !== "imported" && entry.kind === "Folder" && !folderCopy &&
+                item("Importar carpeta a NexSpace…", <FolderInput />, () => sh.run(() => importFolder(entry)))}
               {item("Renombrar", <Pencil />, () => rename("Nombre visible (el archivo no cambia)", presentName(entry, doc.extensions).text, "rename", { item: entry.id }))}
-              {!searching && item("Mover antes", <ChevronLeft />, () => sh.run(() => act("moveItem", { item: entry.id, offset: -1 })))}
-              {!searching && item("Mover después", <ChevronRight />, () => sh.run(() => act("moveItem", { item: entry.id, offset: 1 })))}
+              {!searching && submenu("Mover", <MoveHorizontal />, "order")}
               <div className="nx-sep" />
-              {item("Quitar referencia", <Trash2 />, () => remove("¿Quitar la referencia? El original se conserva.", "remove", { item: entry.id }), { danger: true })}
+              {several && selection.has(entry.id) && item(`Quitar los ${picked} seleccionados…`, <Trash2 />, () => askRemove(selection), { danger: true })}
+              {item(several && selection.has(entry.id) ? "Quitar solo esta referencia" : "Quitar referencia", <Trash2 />, () => remove("¿Quitar la referencia? El original se conserva.", "remove", { item: entry.id }), { danger: true })}
             </>
           ) : optionsMenu?.view === "organize" ? (
             <>
               {back("Organizar")}
               <div className="nx-sep" />
               {item("Manual (tu orden)", <Rows3 />, () => {}, { checked: true, hint: "arrastra para ordenar" })}
-              {ORGANIZE_MODES.map((m) => item(m.label, m.icon, () => sh.run(() => preview(m.mode, m.label))))}
+              <div className="nx-menu-pair" role="none">{ORGANIZE_MODES.slice(0, 4).map((m) => item(m.short, m.icon, () => sh.run(() => preview(m.mode, m.label)), { key: m.mode, title: m.label }))}</div>
+              {ORGANIZE_MODES.slice(4).map((m) => item(m.label, m.icon, () => sh.run(() => preview(m.mode, m.label)), { key: m.mode }))}
               {page?.canUndo && (
                 <>
                   <div className="nx-sep" />
@@ -908,12 +1182,25 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
               {back("Vista y tamaño")}
               <div className="nx-sep" />
               {item(page?.list ? "Mostrar cuadrícula" : "Mostrar lista", page?.list ? <LayoutGrid /> : <List />, () => sh.run(() => act("listView", { flag: !page?.list })))}
+              {!popup && (
+                <label className="nx-menu-select" title={fitting ? "Filas que puede mostrar este contenedor antes de usar páginas, si caben en la pantalla" : page?.locked ? "Desbloquea el contenedor para cambiarlo" : "Solo en modo Adaptativo (Organizar › Contenedores)"}>
+                  <Rows3 aria-hidden="true" />
+                  <span>Filas antes de paginar</span>
+                  <select value={maxRows} disabled={!fitting} onChange={(e) => { const index = Number(e.target.value); sh.run(() => act("rows", { index })); }}>
+                    {ROW_CHOICES.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {sizing === "uniform" ? (
                 item("Tamaño uniforme (Organizar › Contenedores)", <Ruler />, () => {}, { disabled: true })
               ) : (
                 <>
-                  {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke("layout", { op: "reset" }).then(() => sh.toast("Tamaño estándar restablecido."))))}
-                  {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke("layout", { op: "match-this" }).then(() => sh.toast("Contenedores igualados a este tamaño."))))}
+                  {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke<{ resized?: number } | null>("layout", { op: "reset" }).then((r) => { const m = equalizeMessage("standard", r?.resized); sh.toast(m.text, m.changed ? {} : { kind: "error" }); })))}
+                  {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke<{ resized?: number } | null>("layout", { op: "match-this" }).then((r) => { const m = equalizeMessage("match", r?.resized); sh.toast(m.text, m.changed ? {} : { kind: "error" }); })))}
                 </>
               )}
               {!popup && item("Apariencia de este contenedor…", <Palette />, () => { openOrganizer("look:" + target); sh.run(() => native("organize")); })}
@@ -1016,6 +1303,68 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
       )}
 
       {sh.dialog}
+      {folderAsk && (
+        <div
+          className="nx-sheet nx-folder-ask"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="nx-folder-title"
+          aria-describedby="nx-folder-why"
+          onKeyDown={(e) => {
+            if (e.key !== "Tab") return;
+            const all = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), [tabindex='0']"));
+            const at = all.indexOf(document.activeElement as HTMLElement);
+            e.preventDefault();
+            all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length]?.focus();
+          }}
+        >
+          <h2 id="nx-folder-title">
+            <FolderInput aria-hidden="true" />
+            <span>{folderAsk.plan.refusal ? `«${folderAsk.name}» no se puede copiar` : `¿Copiar «${folderAsk.name}» a NexSpace?`}</span>
+          </h2>
+          <div className="nx-folder-info" tabIndex={0}>
+            {folderAsk.plan.refusal ? (
+              <p id="nx-folder-why">{describe(folderAsk.plan.refusal)}</p>
+            ) : (
+              <>
+                <p id="nx-folder-why">
+                  NexSpace guardará su propia copia verificada: seguirá abriendo aunque borres la carpeta del escritorio. El original no se mueve ni se borra.
+                </p>
+                <dl>
+                  {folderPlanFacts(folderAsk.plan).map((f) => (
+                    <React.Fragment key={f.label}>
+                      <dt>{f.label}</dt>
+                      <dd title={f.value}>{f.value}</dd>
+                    </React.Fragment>
+                  ))}
+                </dl>
+              </>
+            )}
+            {folderAsk.fresh && (
+              <p className="nx-folder-link">
+                <Link2 aria-hidden="true" /> Un vínculo no es una copia: si borras o mueves el original, dejará de abrir.
+              </p>
+            )}
+          </div>
+          <div className="nx-actions">
+            <button type="button" className="nx-btn" onClick={cancelFolderAsk}>Cancelar</button>
+            {folderAsk.fresh && (
+              <button type="button" className="nx-btn" onClick={() => setFolderAsk(null)}>Solo vínculo</button>
+            )}
+            {!folderAsk.plan.refusal && (
+              <button type="button" className="nx-btn primary" autoFocus onClick={() => sh.run(() => copyFolder(folderAsk))}>Copiar a NexSpace</button>
+            )}
+          </div>
+        </div>
+      )}
+      {folderCopy && (
+        <div className="nx-folder-copy" role="status" aria-live="polite">
+          <strong>Copiando «{folderCopy.name}» a NexSpace</strong>
+          <span>{folderCopy.text}</span>
+          <progress max={100} value={folderCopy.percent} aria-label="Progreso de la copia" />
+          <button type="button" className="nx-btn" onClick={cancelFolder}>Cancelar</button>
+        </div>
+      )}
       {sh.toasts}
       {sh.error && (
         <output role="alert">

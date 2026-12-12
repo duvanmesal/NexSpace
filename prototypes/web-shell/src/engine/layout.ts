@@ -56,12 +56,14 @@ export function gridCapacity(area: Area, mode: ViewMode, density: Density | Dens
 /**
  * The page plan for `total` items. If everything fits there is a single page and no pager. Otherwise the
  * pager steals `PAGER_HEIGHT` and the capacity is recomputed, so the visible grid never overflows.
+ * `maxRows` is the limit the user chose for an adaptive container.
  */
-export function planPages(total: number, area: Area, mode: ViewMode, density: Density | DensitySpec): PagePlan {
+export function planPages(total: number, area: Area, mode: ViewMode, density: Density | DensitySpec, maxRows = Infinity): PagePlan {
   const count = whole(total);
-  const full = gridCapacity(area, mode, density);
+  const capped = (c: Capacity): Capacity => (c.rows > maxRows ? { cols: c.cols, rows: maxRows, perPage: c.cols * maxRows } : c);
+  const full = capped(gridCapacity(area, mode, density));
   if (count <= full.perPage) return { ...full, pages: 1, showPager: false };
-  const reduced = gridCapacity({ width: area.width, height: whole(area.height) - PAGER_HEIGHT }, mode, density);
+  const reduced = capped(gridCapacity({ width: area.width, height: whole(area.height) - PAGER_HEIGHT }, mode, density));
   return { ...reduced, pages: Math.ceil(count / reduced.perPage), showPager: true };
 }
 
@@ -102,19 +104,36 @@ export const STANDARD_SIZE = { width: 400, height: 288 } as const;
 /** Smallest height an adaptive container may take (header, one row and its margins stay usable). */
 export const MIN_FIT_HEIGHT = 132;
 
+/** Height of one more row (physical scale is applied by the host). */
+export const rowPitch = (mode: ViewMode, spec: DensitySpec) => (mode === "list" ? spec.rowH : spec.tileH) + spec.gap;
+
 /**
- * Liquid Glass 3.2 · adaptive height. Returns the logical window height that shows exactly the rows in use, or
- * `null` when the container keeps its frame height:
- * - more than one page: every page but the last is full, so the frame height is kept and paging never jumps;
- * - empty container: the empty state needs the room.
- * `chrome` is everything that is not the item area (header, borders, paddings), measured by the panel.
+ * Adaptive height: the logical window height that shows every item on one page, or `maxRows` rows and the pager
+ * when they need more, whatever the current size is. `null` for an empty container (its empty state uses the frame). Whether the screen has that room is the
+ * host's answer, never a limit assumed here. `chrome` is everything that is not the item area, measured.
  */
-export function fitHeight(total: number, plan: PagePlan, mode: ViewMode, spec: DensitySpec, chrome: number, frame: number): number | null {
-  const count = whole(total);
-  if (count === 0 || plan.pages > 1) return null;
-  const rows = mode === "list" ? count : Math.ceil(count / Math.max(1, plan.cols));
-  const cell = mode === "list" ? spec.rowH : spec.tileH;
-  const content = rows * cell + Math.max(0, rows - 1) * spec.gap;
-  const wanted = Math.ceil(chrome + content);
-  return Math.min(whole(frame) || wanted, Math.max(MIN_FIT_HEIGHT, wanted));
+export function fitHeight(total: number, width: number, mode: ViewMode, spec: DensitySpec, chrome: number, maxRows = Infinity): number | null {
+  const rows = fitRows(total, width, mode, spec);
+  if (rows === 0) return null;
+  const pager = rows > maxRows ? PAGER_HEIGHT : 0;
+  return Math.max(MIN_FIT_HEIGHT, Math.ceil(chrome + Math.min(rows, maxRows) * rowPitch(mode, spec) - spec.gap + pager));
+}
+/** Rows that all the items take at this width. */
+export const fitRows = (total: number, width: number, mode: ViewMode, spec: DensitySpec) =>
+  Math.ceil(whole(total) / gridCapacity({ width, height: 0 }, mode, spec).cols);
+
+/** Answer of the host to a height: less than `wanted` means that the screen has no more room. */
+export interface Grant {
+  wanted: number;
+  granted: number;
+}
+/**
+ * Height the pages of an adaptive container are computed from. Until the host answers, everything is expected to
+ * fit on one page, unless the last answer already was "no more room" for less than this.
+ */
+export function fitArea(wanted: number, grant: Grant | undefined, chrome: number): number {
+  if (!grant) return wanted - chrome;
+  const full = grant.granted >= grant.wanted - 0.5;
+  if (full) return wanted - chrome; // it all fitted: whatever comes next is asked to the host first
+  return Math.min(wanted, grant.granted) - chrome;
 }

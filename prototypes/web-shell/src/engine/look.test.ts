@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { contrast, mix, parseHex, type Rgb } from "./color.ts";
 import {
-  BUILTIN_PROFILES, DEFAULT_LOOK, LEGACY_DENSITY, PRESETS, PRESET_IDS, diffOverride, effectiveLook, lookTokens,
+  BUILTIN_PROFILES, DEFAULT_LOOK, GLASSES, GLASS_IDS, LEGACY_DENSITY, PRESETS, PRESET_IDS, diffOverride, effectiveLook, isMinimal, isNeon, lookTokens, minimalBar, minimalVars,
   minimumAlpha, normalizeLook, platePad, profileBody, serializeLook, tileSpec, type Look,
 } from "./look.ts";
 
@@ -53,7 +53,7 @@ test("normalise → serialise → normalise is stable", () => {
 test("profiles cannot shadow built-ins and invalid ids are dropped", () => {
   const look = normalizeLook({ v: 1, profiles: [{ id: "liquid", name: "x", body: {} }, { id: "../bad", name: "y", body: {} }, { id: "ok", name: "", body: {} }] });
   assert.equal(look.profiles.length, 0);
-  assert.equal(BUILTIN_PROFILES.length, 5);
+  assert.equal(BUILTIN_PROFILES.length, 6);
 });
 
 test("inheritance: global → container → effective; reset to global", () => {
@@ -91,10 +91,10 @@ test("the five presets are visibly different (surface, opacity, reflections, bor
 for (const dark of [true, false])
   for (const dense of [true, false])
     test(`text stays legible on the worst backdrop at any opacity (${dark ? "dark" : "light"}, ${dense ? "organizer" : "container"})`, () => {
-      for (const id of PRESET_IDS)
+      for (const [id, glass] of [...PRESET_IDS.map((p) => [p, "clear"] as const), ["liquid", "frost"] as const, ["liquid", "reflect"] as const, ["liquid", "neon"] as const, ["liquid", "aurora"] as const])
         for (const opacity of [20, 40, 60, 95])
           for (const intensity of [0, 60, 100]) {
-            const t = lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset: id, opacity, intensity }), { dark, material: "glass", dense }, "#7fd1c2");
+            const t = lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset: id, glass, opacity, intensity }), { dark, material: "glass", dense }, "#7fd1c2");
             const wash = rgba(t.vars["--nx-wash"]);
             const r = rgba(t.vars["--nx-glass-reflection"]).a;
             const ink = parseHex(t.vars["--nx-ink"])!;
@@ -120,8 +120,9 @@ for (const dark of [true, false])
     });
 
 test("containers are more translucent than the organizer, never below the measured floor", () => {
-  const c = lookTokens(effectiveLook(DEFAULT_LOOK), { dark: true, material: "glass" }, "#7fd1c2");
-  const o = lookTokens(effectiveLook(DEFAULT_LOOK), { dark: true, material: "glass", dense: true }, "#7fd1c2");
+  const clear: Look = { ...DEFAULT_LOOK, glass: "clear" };
+  const c = lookTokens(effectiveLook(clear), { dark: true, material: "glass" }, "#7fd1c2");
+  const o = lookTokens(effectiveLook(clear), { dark: true, material: "glass", dense: true }, "#7fd1c2");
   assert.ok(c.alpha < o.alpha && c.alpha <= 0.75, `${c.alpha} < ${o.alpha}`);
   assert.equal(rgba(c.vars["--nx-ink-3"]).a, 0.78);
   assert.equal(rgba(o.vars["--nx-ink-3"]).a, 0.66);
@@ -189,8 +190,9 @@ test("tile geometry: auto keeps one footprint per density for every icon style; 
   }
 });
 
-test("built-in profiles cover the five presets and do not carry container overrides", () => {
-  assert.deepEqual(BUILTIN_PROFILES.map((p) => p.body.preset), [...PRESET_IDS]);
+test("built-in profiles cover Neon and the five presets, and do not carry container overrides", () => {
+  assert.deepEqual(BUILTIN_PROFILES.map((p) => p.body.preset), ["liquid", ...PRESET_IDS]);
+  assert.deepEqual(BUILTIN_PROFILES.map((p) => p.body.glass), ["neon", ...PRESET_IDS.map(() => "clear")]);
   for (const p of BUILTIN_PROFILES) assert.ok(!("containers" in p.body) && !("profiles" in p.body));
 });
 
@@ -208,4 +210,96 @@ test("3.2 sizing: validated, global only and never carried by a visual profile",
   const body = profileBody(normalizeLook({ v: 1, sizing: "uniform" })) as Record<string, unknown>;
   assert.ok(!("sizing" in body) && !("frame" in body));
   for (const p of BUILTIN_PROFILES) assert.ok(!("sizing" in p.body));
+});
+
+test("the Liquid Glass finishes have the agreed names, are saved, and are clearly different in both themes", () => {
+  assert.deepEqual(GLASS_IDS.map((g) => GLASSES[g].name), ["Diamante Nítido", "Selenita Bruma", "Zafiro Marea", "Neon Eléctrico", "Neon Aurora", "Cuarzo Rocío", "Ónix Eclipse", "Ópalo Prisma", "Ágata Tinta"]);
+  assert.equal(new Set(GLASS_IDS.map((g) => GLASSES[g].name)).size, GLASS_IDS.length);
+  for (const g of GLASS_IDS) assert.equal(normalizeLook(serializeLook({ ...DEFAULT_LOOK, glass: g })).glass, g);
+  assert.equal(normalizeLook({ v: 1, glass: "lava" }).glass, "clear");
+  for (const dark of [true, false]) {
+    // Neon and the minimal finishes are dark glass painted by their own sheets: see the next tests.
+    const ids = GLASS_IDS.filter((g) => !isMinimal(g) && (dark || !isNeon(g)));
+    const t = ids.map((glass) => lookTokens(effectiveLook({ ...DEFAULT_LOOK, glass }), { dark, material: "glass" }, "#7fd1c2"));
+    assert.equal(new Set(t.map((x) => x.vars["--nx-wash"])).size, ids.length);
+    // Dark: the three basic ones, Neon Eléctrico and Neon Aurora (its own aurora layers, ADR-027).
+    assert.equal(new Set(t.map((x) => x.vars["--nx-mat-gloss"])).size, dark ? 5 : 3);
+    assert.deepEqual(t.map((x) => x.data.glass), [...ids]);
+    assert.ok(t[1].alpha >= 0.9 && t[0].alpha < t[2].alpha, t.map((x) => x.alpha).join(" "));
+  }
+});
+
+test("Neon paints only with a dark theme; a light one keeps the clean crystal, and older documents keep what they had", () => {
+  for (const glass of ["neon", "aurora"] as const) {
+    const tokens = (dark: boolean, g: "neon" | "aurora" | "clear", preset: "liquid" | "fluent" = "liquid") => lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset, glass: g }), { dark, material: "glass" }, "#7fd1c2");
+    assert.equal(tokens(true, glass).data.neon, glass);
+    assert.deepEqual(tokens(false, glass), tokens(false, "clear"));
+    assert.ok(!("neon" in tokens(true, glass, "fluent").data) && !("neon" in tokens(true, "clear").data));
+  }
+  assert.equal(normalizeLook(undefined).glass, "neon");
+  assert.equal(normalizeLook({ v: 1, preset: "liquid" }).glass, "clear");
+  // The default accent becomes the cyan of the edge; one the person chose is never replaced.
+  const accent = (chosen: string) => lookTokens(effectiveLook(DEFAULT_LOOK), { dark: true, material: "glass" }, chosen).vars["--accent"];
+  assert.equal(accent("#7fd1c2"), "#62dcff");
+  assert.equal(accent("#e0a07e"), "#e0a07e");
+  // «Reflejos» and «Intensidad» dim the neon; «Opacidad» still rules the glass.
+  const light = (patch: Partial<Look>) => +lookTokens(effectiveLook({ ...DEFAULT_LOOK, ...patch }), { dark: true, material: "glass" }, "#7fd1c2").vars["--nx-neon-glow"];
+  assert.ok(light({}) === 1 && light({ reflections: 0 }) === 0 && light({ intensity: 30 }) === 0.5);
+  assert.equal(lookTokens(effectiveLook({ ...DEFAULT_LOOK, opacity: 95 }), { dark: true, material: "glass" }, "#7fd1c2").alpha, 0.95);
+});
+
+test("the minimal finishes paint only with a dark theme, and Ágata Tinta keeps white text legible with any accent", () => {
+  for (const glass of ["dew", "onyx", "opal", "agate"] as const) {
+    const tokens = (dark: boolean, g: Look["glass"]) => lookTokens(effectiveLook({ ...DEFAULT_LOOK, glass: g }), { dark, material: "glass" }, "#7fd1c2");
+    assert.equal(tokens(true, glass).data.min, glass);
+    assert.ok(!("neon" in tokens(true, glass).data));
+    assert.deepEqual(tokens(false, glass), tokens(false, "clear"));
+    assert.equal(minimalBar({ preset: "liquid", glass, theme: "dark" }), glass);
+    assert.equal(minimalBar({ preset: "liquid", glass, theme: "light" }), undefined);
+    assert.equal(minimalBar({ preset: "fluent", glass, theme: "dark" }), undefined);
+  }
+  for (const accent of ["#7fd1c2", "#ffffff", "#ffe14d", "#4a7fd6", "#000000"]) {
+    const v = minimalVars(accent, 1);
+    for (const key of ["--m-c-top", "--m-c-bot"]) {
+      const over = mix([255, 255, 255], parseHex(v[key])!, 0.84);
+      assert.ok(contrast(mix(over, [255, 255, 255], 0.84), over) >= 4.5, `${accent} ${key}`);
+    }
+  }
+});
+
+test("a finish only changes the material: geometry, and the other styles, stay as they were", () => {
+  const geometry = (glass: Look["glass"]) => {
+    const look = { ...DEFAULT_LOOK, glass };
+    const v = lookTokens(effectiveLook(look), { dark: true, material: "glass" }, "#7fd1c2").vars;
+    return JSON.stringify([tileSpec(effectiveLook(look)), v["--nx-surface-radius"], v["--nx-dock-gap"], look.sizing, look.frame]);
+  };
+  assert.equal(new Set(GLASS_IDS.map(geometry)).size, 1);
+  const solid = (glass: "clear" | "reflect") => JSON.stringify(lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset: "solid", glass }), { dark: true, material: "solid" }, "#7fd1c2").vars);
+  assert.equal(solid("clear"), solid("reflect"));
+});
+
+test("the light of each finish (sheens and colour glows) keeps the text legible over any backdrop", () => {
+  for (const dark of [true, false])
+    for (const glass of GLASS_IDS) {
+      const t = lookTokens(effectiveLook({ ...DEFAULT_LOOK, glass }), { dark, material: "glass" }, "#7fd1c2");
+      const wash = rgba(t.vars["--nx-wash"]), ink = parseHex(t.vars["--nx-ink"])!;
+      for (const backdrop of [[255, 255, 255], [0, 0, 0], [128, 128, 128]] as Rgb[]) {
+        const card = mix(backdrop, wash.rgb, wash.a);
+        for (const m of t.vars["--nx-mat-gloss"].matchAll(/rgba\([^)]+\)/g)) {
+          const c = rgba(m[0]);
+          const s = mix(card, c.rgb, c.a);
+          // Neon has its own, brighter, secondary ink; under its strongest lights (corners) there are only titles and labels.
+          const weak = isNeon(glass) && dark ? ink : mix(s, ink, 0.78);
+          assert.ok(contrast(weak, s) >= 4.5, `${glass} ${dark} ${m[0]} on ${backdrop}`);
+        }
+      }
+    }
+});
+
+test("rows per container: valid values survive, the default and invalid ones are dropped", () => {
+  const id = "11111111-1111-1111-1111-111111111111";
+  assert.deepEqual(normalizeLook({ v: 1, rows: { [id]: 6 } }).rows, { [id]: 6 });
+  assert.deepEqual(normalizeLook(serializeLook(normalizeLook({ v: 1, rows: { [id]: 2 } }))).rows, { [id]: 2 });
+  for (const bad of [1, 9, 2.5, "3", 4]) assert.deepEqual(normalizeLook({ v: 1, rows: { [id]: bad } }).rows, {});
+  assert.deepEqual(normalizeLook({ v: 1 }).rows, {});
 });

@@ -1,0 +1,71 @@
+{
+  "product": "NexSpace",
+  "version": "0.3.0-beta.2",
+  "identifier": "com.duvanmesal.nexspace",
+  "architecture": "x64",
+  "commit": "2f74afb4d5412f412dc0e5c2bcb7853b87dd06ae",
+  "branch": "experiment/tauri-nexcore",
+  "date": "2026-12-11",
+  "candidateBuild": "2f74afb4-1e3e3b86344d42d9b613dafbbdcb28a7",
+  "installer": {
+    "file": "NexSpace_0.3.0-beta.2_x64-setup.exe",
+    "bytes": 48395294,
+    "sha256": "05F453C48D445AD2C3FE57B7F5125D7E9D5A8834D0A7A884A5B95B09C0B580B7",
+    "authenticode": "NotSigned",
+    "updaterSignature": "none (sin firma por decisión del propietario: candidato interno, NO DISTRIBUIR)"
+  },
+  "note": "Build desde HEAD 2f74afb con cambios locales sin confirmar (dirty=true): el payload incluye las correcciones de 0.3.0-beta.2 y los estilos de ADR-025, ADR-026 y ADR-027 que están en el árbol de trabajo. Copia de seguridad previa: artifacts/repository-backup/pre-release-0.3.0-beta.2-20261211-181608.",
+  "suites": [
+    {
+      "name": "TypeScript (tsc --noEmit)",
+      "result": "PASS",
+      "detail": "sin errores"
+    },
+    {
+      "name": "Frontend (npm test)",
+      "result": "PASS",
+      "detail": "125/125"
+    },
+    {
+      "name": "Rust (cargo test --release)",
+      "result": "PASS",
+      "detail": "49/49"
+    },
+    {
+      "name": ".NET UnitTests",
+      "result": "PASS",
+      "detail": "177/177"
+    },
+    {
+      "name": ".NET IntegrationTests",
+      "result": "PASS",
+      "detail": "62/62"
+    },
+    {
+      "name": "Arnés Liquid Glass (bench/Test-LiquidGlass.mjs)",
+      "result": "PASS",
+      "detail": "656/656"
+    },
+    {
+      "name": "Paquete, primer arranque y persistencia del candidato (Test-WindowsBeta persistence, sin instalar)",
+      "result": "PASS",
+      "evidence": "evidence/persistence-windows-beta.json"
+    },
+    {
+      "name": "Nueve estilos y dos formas de la barra en ventanas reales (build de laboratorio del mismo código)",
+      "result": "PASS",
+      "evidence": "docs/reports/NexSpace_Gama_Mineral_y_Neon_Aurora.pdf"
+    }
+  ],
+  "blocked": [
+    "Firma del actualizador y latest.json: no se firma sin autorización del propietario",
+    "Desenfoque del escritorio: efectos de transparencia de Windows desactivados en este equipo (no se cambian)"
+  ],
+  "notTested": [
+    "Instalación, actualización desde 0.3.0-beta.1 y desinstalación del instalador (no se instala en el equipo del propietario)",
+    "Flujo del actualizador con clave de prueba (Release Test)",
+    "Ratón y teclado físicos, varios monitores, escalas 125/150 %, contraste alto real, lector de pantalla",
+    "Portátil con batería real"
+  ],
+  "failed": []
+}

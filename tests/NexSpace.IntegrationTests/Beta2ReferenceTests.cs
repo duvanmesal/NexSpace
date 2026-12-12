@@ -160,4 +160,71 @@ public sealed class Beta2ReferenceTests : IDisposable
         var updated = result.Value!.Categories.Single(c => c.Id == category.Id).Items.Single();
         Assert.Equal((item.Id, item.DisplayName, item.SortOrder, item.AddedUtc, moved), (updated.Id, updated.DisplayName, updated.SortOrder, updated.AddedUtc, updated.Target));
     }
+
+    static (string Target, string Arguments, string Directory, string Icon) ReadShortcut(string path)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        dynamic link = shell.CreateShortcut(path);
+        return ((string)link.TargetPath, (string)link.Arguments, (string)link.WorkingDirectory, (string)link.IconLocation);
+    }
+
+    [Fact]
+    public void Adding_a_shortcut_imports_it_while_programs_documents_folders_and_network_paths_stay_references()
+    {
+        // Regression (beta.2): an app added from the desktop was a reference to the .lnk, so deleting the .lnk broke it.
+        Assert.True(ReferenceImportRules.ImportOnAdd(false, @"C:\Users\x\Desktop\Juego.lnk"));
+        Assert.True(ReferenceImportRules.ImportOnAdd(false, @"C:\Users\x\Desktop\Steam.url"));
+        Assert.True(ReferenceImportRules.ImportOnAdd(false, @"C:\Users\x\Desktop\Web.website"));
+        Assert.False(ReferenceImportRules.ImportOnAdd(true, @"C:\Users\x\Desktop\Carpeta.lnk"));
+        Assert.False(ReferenceImportRules.ImportOnAdd(false, @"C:\Program Files\App\app.exe"));
+        Assert.False(ReferenceImportRules.ImportOnAdd(false, @"C:\Users\x\Desktop\Notas.txt"));
+        Assert.False(ReferenceImportRules.ImportOnAdd(false, @"\\server\share\Juego.lnk"));
+        Assert.False(ReferenceImportRules.ImportOnAdd(false, "Juego.lnk"));
+    }
+
+    [Fact]
+    public void A_managed_shortcut_keeps_target_arguments_directory_and_icon_and_works_after_the_desktop_copy_is_deleted()
+    {
+        var program = File("Programs/App/app.cmd", "@echo off");
+        var icon = File("Programs/App/app.ico", "icon");
+        var desktop = Path.Combine(root, "Desktop");
+        Directory.CreateDirectory(desktop);
+        var lnk = Path.Combine(desktop, "Mi App.lnk");
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        dynamic link = shell.CreateShortcut(lnk);
+        link.TargetPath = program;
+        link.Arguments = "--perfil demo";
+        link.WorkingDirectory = Path.GetDirectoryName(program);
+        link.IconLocation = icon + ",0";
+        link.Save();
+        var original = ReadShortcut(lnk);
+        var store = new ManagedReferenceStore(Path.Combine(root, "data"));
+
+        var copy = store.Import(lnk, ShortcutInspector.Inspect(lnk)!.Path);
+        System.IO.File.Delete(lnk); // the test «desktop» is tidied
+
+        Assert.Equal(original, ReadShortcut(copy.Path));
+        Assert.Equal((program, "--perfil demo", Path.GetDirectoryName(program)!, icon + ",0"), ReadShortcut(copy.Path));
+        Assert.False(ShortcutInspector.Inspect(copy.Path)!.Broken);
+        // Only the shortcut was copied: nothing from the program folder.
+        Assert.Equal(new[] { "Mi App.lnk", "origin.json" }, Directory.GetFiles(Path.GetDirectoryName(copy.Path)!).Select(Path.GetFileName).Order().ToArray());
+        Assert.True(System.IO.File.Exists(program));
+    }
+
+    [Fact]
+    public void Adding_the_same_shortcut_twice_is_a_duplicate_whether_it_was_imported_or_kept_as_a_reference()
+    {
+        var target = File("Programs/Game/game.txt");
+        Directory.CreateDirectory(Path.Combine(root, "Desktop"));
+        var lnk = Shortcut(Path.Combine(root, "Desktop", "Juego.lnk"), target);
+        var other = Shortcut(Path.Combine(root, "Desktop", "Otro.lnk"), target);
+        var store = new ManagedReferenceStore(Path.Combine(root, "data"));
+        var copy = store.Import(lnk, target);
+
+        Assert.True(store.HasCopyOf([copy.Path], lnk));
+        Assert.True(store.HasCopyOf([lnk], lnk));
+        Assert.True(store.HasCopyOf([lnk.ToUpperInvariant()], lnk));
+        Assert.False(store.HasCopyOf([copy.Path], other));
+        Assert.False(store.HasCopyOf([], lnk));
+    }
 }

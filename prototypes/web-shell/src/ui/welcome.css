@@ -1,0 +1,232 @@
+/* NexSpace · Bienvenida inicial y recorrido guiado (ventana «Organizar»). Sin animaciones: nada que reducir. */
+.nx-welcome h2,
+.nx-tour h2 {
+  margin: 0;
+  font-size: var(--nx-fs-title);
+  font-weight: var(--nx-fw-strong);
+  outline: none;
+}
+.nx-welcome h2 {
+  font-size: 19px;
+}
+.nx-welcome p,
+.nx-tour p {
+  margin: 4px 0 0;
+}
+/* `.nx-panelbody` es una columna flexible con desplazamiento: sus hijos no se encogen. */
+.nx-welcome > * {
+  flex: none;
+}
+.nx-welcome .nx-preview-stage {
+  height: 148px;
+  padding: 8px;
+}
+/* Versión breve: el fondo de la muestra y los demás ajustes están en Apariencia. */
+.nx-welcome .nx-preview figcaption,
+.nx-welcome .nx-preview-card .nx-pager,
+.nx-welcome .nx-preview-dock > :last-child {
+  display: none;
+}
+.nx-welcome .nx-preview-grid .nx-tile:nth-child(n + 4) {
+  display: none;
+}
+.nx-welcome .nx-preview-grid.wide .nx-tile:nth-child(n + 3) {
+  display: none;
+}
+.nx-welcome .nx-preview-card {
+  overflow: hidden;
+}
+.nx-welcome .nx-presets {
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+.nx-welcome .nx-preset-swatch {
+  height: 40px;
+}
+.nx-welcome-offer {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.nx-welcome-offer > svg {
+  width: 36px;
+  height: 36px;
+  color: var(--accent);
+}
+.nx-welcome-offer > p {
+  max-width: 42ch;
+}
+.nx-welcome-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--nx-sp-2);
+  padding: var(--nx-sp-2) var(--nx-sp-4);
+  border-top: 1px solid var(--nx-rule);
+}
+.nx-welcome-bar > .nx-note {
+  flex: 1 1 200px;
+}
+.nx-tour {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-2);
+  max-height: 60%;
+  overflow-y: auto;
+  padding: var(--nx-sp-3) var(--nx-sp-4);
+  border-top: 2px solid var(--accent);
+  background: var(--nx-float);
+}
+.nx-tour-text {
+  font-size: var(--nx-fs-md);
+  line-height: 1.45;
+}
+.nx-tour-text > p {
+  max-width: 68ch;
+}
+.nx-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nx-sp-2);
+}
+.nx-tour-gap {
+  flex: 1;
+}
+/* El marco no recibe el puntero: el control destacado se puede usar con normalidad. */
+.nx-tour-ring {
+  position: fixed;
+  z-index: 60;
+  pointer-events: none;
+  border-radius: 10px;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 1px var(--nx-float);
+}
+.nx-tour-spot .nx-card {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+@media (forced-colors: active) {
+  .nx-tour-ring,
+  .nx-tour-spot .nx-card {
+    border-color: Highlight;
+    outline-color: Highlight;
+  }
+}
+/* La franja del recorrido es más gris que la ventana: sus notas llevan tinta secundaria para leerse bien. */
+.nx-tour .nx-note {
+  color: var(--nx-ink-2);
+}
+
+/* ───────── Progreso y modo de NexDock ───────── */
+.nx-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--nx-sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink-2);
+}
+.nx-steps li {
+  padding-bottom: 3px;
+  border-bottom: 2px solid transparent;
+}
+.nx-steps li[data-done] {
+  border-color: var(--nx-rule);
+}
+.nx-steps li[aria-current] {
+  color: var(--nx-ink);
+  font-weight: var(--nx-fw-strong);
+  border-color: var(--accent);
+}
+.nx-welcome-offer .nx-steps {
+  position: absolute;
+  top: 60px;
+  left: var(--nx-sp-4);
+}
+.nx-modes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-3);
+}
+.nx-mode {
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-r-md);
+  overflow: hidden;
+}
+.nx-mode[data-checked] {
+  border-color: var(--nx-sel-edge);
+  background: var(--nx-sel);
+}
+.nx-app .nx-mode > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  padding: var(--nx-sp-3);
+  border-radius: var(--nx-r-md) var(--nx-r-md) 0 0;
+  text-align: left;
+  white-space: normal;
+  color: var(--nx-ink);
+}
+.nx-app .nx-mode > button:focus-visible {
+  outline-offset: -3px;
+}
+.nx-app .nx-mode > button:disabled {
+  opacity: 0.55;
+}
+.nx-mode > button > small {
+  color: var(--nx-ink-2);
+}
+.nx-badge {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: var(--nx-fs-xs);
+}
+.nx-dockshot {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(55% 120% at 18% 25%, #7b5cff, transparent 62%),
+    radial-gradient(50% 110% at 85% 20%, #ff7a59, transparent 62%),
+    linear-gradient(135deg, #1b1f3a, #0d4a4a);
+}
+.nx-dockshot-bar {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max-content;
+}
+/* La ventana del dock da el tamaño a la barra; aquí lo da su contenido. */
+.nx-app .nx-dockshot .nx-dock {
+  width: max-content;
+  height: 70px;
+  animation: none;
+}
+.nx-app .nx-dockshot .nx-taskbar {
+  height: var(--tb-h);
+}
+
+/* Parte del contenedor que explica el recorrido. */
+.nx-tour-spot[data-tour-part="options"] button[aria-label="Opciones"],
+.nx-tour-spot[data-tour-part="items"] .nx-body,
+.nx-tour-spot[data-tour-part="grip"] .nx-grip {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.nx-tour-spot[data-tour-part="grip"] .nx-grip {
+  opacity: 1;
+}
+
+/* El título recibe el foco al cambiar de paso; no es un control. */
+.nx-app .nx-welcome h2:focus-visible {
+  outline: none;
+}

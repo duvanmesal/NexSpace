@@ -10,13 +10,14 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { invoke } from "@tauri-apps/api/core";
 import { FileText, Folder, Gamepad2, Image, LayoutGrid, Music, RotateCcw, Search, Settings2, Zap } from "lucide-react";
 import type { Manifest, Ui } from "../bridge";
-import { DEFAULT_UI } from "../bridge";
+import { DEFAULT_UI, describe } from "../bridge";
 import {
-  BUILTIN_PROFILES, DEFAULT_LOOK, LIMITS, PRESETS, PRESET_IDS, diffOverride, effectiveLook, normalizeLook, profileBody,
-  serializeLook, type ContainerLook, type DockLook, type Look, type PresetId, type ProfileBody,
+  BUILTIN_PROFILES, DEFAULT_LOOK, GLASSES, GLASS_IDS, LIMITS, PRESETS, PRESET_IDS, presetSpec, diffOverride, effectiveLook, darkOnly, normalizeLook, profileBody,
+  serializeLook, type ContainerLook, type DockLook, type GlassId, type Look, type PresetId, type ProfileBody,
 } from "../engine/look";
 import { ACCENTS, globalAccent, nativeReason, paintPreview, previewTokens, type NativeReport, type Scope } from "./appearance";
 import { shortcutFromEvent } from "../engine/text";
+import { fingerprint, withShape, type BarShape } from "../engine/taskbar";
 import { TaskbarSection } from "./TaskbarSection";
 import type { useShell } from "./primitives";
 
@@ -88,7 +89,7 @@ export function Slider({ label, value, fallback, min, max, unit, onChange, onRes
     <div className="nx-field-row">
       <label className="nx-field-label">
         {label}
-        <input type="range" min={min} max={max} step={1} value={shown} aria-label={label} aria-valuetext={shown + unit}
+        <input type="range" min={min} max={max} step={1} value={shown} aria-label={label} aria-valuetext={shown + unit} style={{ ["--v" as string]: ((shown - min) / (max - min)) * 100 + "%" }}
           onChange={(e) => (commit ? setLocal(Number(e.target.value)) : onChange(Number(e.target.value)))}
           onPointerUp={commit ? done : undefined} onKeyUp={commit ? done : undefined} onBlur={commit ? done : undefined} />
       </label>
@@ -114,7 +115,7 @@ const SAMPLE = [
   { name: "Aplicaciones", icon: <LayoutGrid /> },
 ];
 
-function Preview({ ui, look, scope, backdrop, setBackdrop }: { ui: Ui; look: Look; scope: Scope; backdrop: string; setBackdrop: (b: string) => void }) {
+export function Preview({ ui, look, scope, backdrop, setBackdrop }: { ui: Ui; look: Look; scope: Scope; backdrop: string; setBackdrop: (b: string) => void }) {
   const card = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const cardScope = scope.kind === "dock" ? { kind: "global" as const } : scope;
@@ -178,7 +179,7 @@ export interface AppearanceProps {
   saved: Ui;
   /** Draft being edited (undefined = no pending changes). */
   draft: Ui | undefined;
-  setDraft: (ui: Ui | undefined) => void;
+  setDraft: React.Dispatch<React.SetStateAction<Ui | undefined>>;
   act: Act;
   sh: Shell;
   report?: NativeReport;
@@ -191,14 +192,21 @@ export interface AppearanceProps {
   setContainer: (id: string | null) => void;
 }
 
+/** Waits until NexDock is really using this configuration; throws the reason when it is saved but not active. */
+export async function confirmTaskbar(now: Look) {
+  const active = await invoke<{ companion: boolean; hideFullscreen: boolean; stepAside: boolean; reserved: boolean }>("taskbar", { op: "confirm", value: fingerprint(now.taskbar, now.glass) });
+  const t = now.taskbar;
+  if (active && (active.companion !== (t.mode !== "classic") || (active.companion && (active.hideFullscreen !== (t.fullscreen === "hide") || active.stepAside !== (t.overlap === "aside") || active.reserved !== t.reserve)))) throw "taskbar-not-applied";
+}
+
 export const lookOf = (ui: Ui) => normalizeLook(ui.look, ui);
 /** Window sizing lives in the same document but is edited in Organizar › Contenedores and saved at once: a draft
  *  of Appearance always carries the stored value, so applying or resetting it never undoes a sizing change. */
 const sized = (draft: Ui, saved: Ui): Look => {
   const stored = lookOf(saved);
   const look = lookOf(draft);
-  // Pinned apps are edited from the bar itself and saved at once, like window sizing.
-  return { ...look, sizing: stored.sizing, frame: stored.frame, taskbar: { ...look.taskbar, pinned: stored.taskbar.pinned } };
+  // Pinned apps (edited from the bar itself) and the shape of the bar are saved at once, like window sizing.
+  return { ...look, sizing: stored.sizing, frame: stored.frame, rows: stored.rows, welcome: stored.welcome, taskbar: { ...look.taskbar, pinned: stored.taskbar.pinned, shape: stored.taskbar.shape } };
 };
 export const isDirty = (saved: Ui, draft: Ui | undefined) => !!draft && JSON.stringify({ ...draft, look: serializeLook(sized(draft, saved)) }) !== JSON.stringify({ ...saved, look: serializeLook(lookOf(saved)) });
 
@@ -210,6 +218,9 @@ export function AppearancePanel(p: AppearanceProps) {
   const [backdrop, setBackdrop] = useState("photo");
   // Feedback in the action bar's status line (a toast would cover the bar's own buttons).
   const [applied, setApplied] = useState(false);
+  const [applying, setApplying] = useState(false);
+  // Stays in the status line: the error strip is cleared by the library reload that follows every change.
+  const [problem, setProblem] = useState("");
   useEffect(() => {
     if (p.draft) setApplied(false);
   }, [p.draft]);
@@ -248,14 +259,39 @@ export function AppearancePanel(p: AppearanceProps) {
   }, [recording, saved, p.draft]);
 
   const apply = () => sh.run(async () => {
-    if (!p.draft) return;
-    await act("setUi", { ui: { ...p.draft, look: serializeLook(sized(p.draft, saved)) } });
-    p.setDraft(undefined);
-    setApplied(true);
+    const sent = p.draft ?? (problem ? saved : undefined); // after a failure, «Aplicar» tries the saved values again
+    if (!sent) return;
+    const look = sized(sent, saved);
+    setApplying(true);
+    setProblem("");
+    try {
+      await act("setUi", { ui: { ...sent, look: serializeLook(look) } });
+      // Saved. Only what was sent leaves the draft: an option changed meanwhile stays pending (it used to be dropped
+      // in silence while the status said «aplicada»).
+      p.setDraft((now) => (now === sent ? undefined : now));
+      // «Aplicada» is only said once NexDock confirms it is using this configuration.
+      await confirmTaskbar(normalizeLook(serializeLook(look), sent));
+      setApplied(true);
+    } catch (e) {
+      setProblem(describe(e));
+    } finally {
+      setApplying(false);
+    }
+  });
+  /**
+   * Shape of the bar («NexDock Obsidian» or «Taskbar clásica»): one click, saved at once. Only the shape changes (and
+   * the classic dock becomes the bar); the rest of a pending draft stays pending.
+   */
+  const pickShape = (shape: BarShape) => sh.run(async () => {
+    const shaped = (l: Look): Look => ({ ...l, taskbar: withShape(l.taskbar, shape) });
+    const next = { ...saved, look: serializeLook(shaped(lookOf(saved))) };
+    await act("setUi", { ui: next });
+    p.setDraft((d) => d && { ...d, look: serializeLook(shaped(lookOf(d))) });
+    await confirmTaskbar(normalizeLook(next.look, next));
   });
   const reset = () => {
     const stored = lookOf(saved);
-    const fresh: Look = { ...DEFAULT_LOOK, profiles: look.profiles, containers: look.containers, sizing: stored.sizing, frame: stored.frame, taskbar: look.taskbar };
+    const fresh: Look = { ...DEFAULT_LOOK, profiles: look.profiles, containers: look.containers, sizing: stored.sizing, frame: stored.frame, rows: stored.rows, welcome: stored.welcome, taskbar: look.taskbar };
     p.setDraft({ ...DEFAULT_UI, searchShortcut: ui.searchShortcut, globalSearchShortcut: ui.globalSearchShortcut, look: serializeLook(fresh) });
   };
 
@@ -266,7 +302,7 @@ export function AppearancePanel(p: AppearanceProps) {
     containers: <ContainersSection {...p} look={look} edit={edit} containerId={containerId} />,
     icons: <IconsSection look={look} edit={edit} />,
     dock: <DockSection {...p} look={look} edit={edit} />,
-    taskbar: <TaskbarSection saved={saved} look={look} edit={edit} act={act} sh={sh} />,
+    taskbar: <TaskbarSection saved={saved} look={look} edit={edit} pickShape={pickShape} act={act} sh={sh} />,
     motion: <MotionSection ui={ui} look={look} edit={edit} recording={recording} setRecording={setRecording} />,
     profiles: <ProfilesSection {...p} ui={ui} look={look} edit={edit} />,
   };
@@ -296,14 +332,14 @@ export function AppearancePanel(p: AppearanceProps) {
         </div>
       </div>
       <div className="nx-look-bar" role="toolbar" aria-label="Cambios de apariencia">
-        <span className="nx-note" role="status">{dirty ? "Cambios sin aplicar" : applied ? "Apariencia aplicada · sin cambios pendientes" : "Sin cambios pendientes"}</span>
+        <span className="nx-note" role="status">{applying ? "Aplicando…" : problem || (dirty ? "Cambios sin aplicar" : applied ? "Apariencia aplicada · sin cambios pendientes" : "Sin cambios pendientes")}</span>
         <button type="button" className="nx-btn" onClick={reset} title="Carga los valores predeterminados en el borrador (pulsa Aplicar para guardarlos). Se conservan tus perfiles visuales, los ajustes de cada contenedor, la disposición de NexDock, la configuración de NexDock Taskbar y los atajos.">
           Restablecer
         </button>
         <button type="button" className="nx-btn" disabled={!p.draft} onClick={() => p.setDraft(undefined)}>
           Cancelar
         </button>
-        <button type="button" className="nx-btn primary" disabled={!dirty} onClick={apply}>
+        <button type="button" className="nx-btn primary" disabled={(!dirty && !problem) || applying} onClick={apply}>
           Aplicar
         </button>
       </div>
@@ -332,7 +368,7 @@ function containerFloor(ui: Ui, look: Look) {
 }
 
 /** The profile whose body equals the look, if any (so «Liquid Glass» stays marked until something changes). */
-function matchesProfile(look: Look): string | null {
+export function matchesProfile(look: Look): string | null {
   const body = JSON.stringify(profileBody(look));
   return [...BUILTIN_PROFILES, ...look.profiles].find((pr) => JSON.stringify(pr.body) === body)?.id ?? null;
 }
@@ -341,11 +377,11 @@ export type Edit = (patch?: Partial<Look>, uiPatch?: Partial<Ui>) => void;
 
 /* ───────── Sections ───────── */
 
-function PresetCards({ value, onPick, ui, labelId }: { value: PresetId; onPick: (id: PresetId) => void; ui: Ui; labelId: string }) {
+export function PresetCards({ value, onPick, ui, labelId }: { value: PresetId; onPick: (id: PresetId) => void; ui: Ui; labelId: string }) {
   return (
     <div className="nx-presets" role="radiogroup" aria-labelledby={labelId}>
       {PRESET_IDS.map((id) => {
-        const { tokens } = previewTokens(ui, { ...DEFAULT_LOOK, preset: id, theme: lookOf(ui).theme });
+        const { tokens } = previewTokens(ui, { ...DEFAULT_LOOK, preset: id, glass: lookOf(ui).glass, theme: lookOf(ui).theme });
         return (
           <button key={id} type="button" role="radio" aria-checked={value === id} onClick={() => onPick(id)} className="nx-preset">
             <span className="nx-preset-swatch" aria-hidden="true" style={tokens.vars as React.CSSProperties}>
@@ -360,13 +396,45 @@ function PresetCards({ value, onPick, ui, labelId }: { value: PresetId; onPick: 
   );
 }
 
+/** 0.3.0-beta.2 · The three finishes of Liquid Glass. Each sample is painted with the finish's own tokens. */
+function GlassCards({ look, onPick, ui }: { look: Look; onPick: (id: GlassId) => void; ui: Ui }) {
+  return (
+    <div className="nx-presets nx-glasses" role="radiogroup" aria-labelledby="nx-h-glass" aria-describedby="nx-glass-note">
+      {GLASS_IDS.map((id) => {
+        const { tokens } = previewTokens(ui, { ...DEFAULT_LOOK, preset: "liquid", glass: id, theme: darkOnly(id) ? "dark" : look.theme });
+        return (
+          <button key={id} type="button" role="radio" aria-checked={look.preset === "liquid" && look.glass === id && !(darkOnly(id) && look.theme === "light")} data-glass-option={id} onClick={() => onPick(id)} className="nx-preset">
+            <span className="nx-preset-swatch" aria-hidden="true" style={tokens.vars as React.CSSProperties}>
+              <span className="nx-preset-glass">
+                <span className="nx-glass-head"><b /><i /></span>
+                <span className="nx-glass-tiles"><b /><b /><b /></span>
+              </span>
+            </span>
+            <strong>{GLASSES[id].name}</strong>
+            <small>{GLASSES[id].text}</small>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function StylesSection({ ui, look, edit, info, fallback }: AppearanceProps & { ui: Ui; look: Look; edit: Edit; info?: NativeReport }) {
   const pickPreset = (id: PresetId) => {
     const material = presetMaterial(id, ui.material);
     edit({ preset: id, opacity: null, reflections: null, shadow: null, radius: null }, { material });
   };
+  /** Picking a finish also selects Liquid Glass and lets the finish decide opacity, light and shadow. */
+  const pickGlass = (glass: GlassId) =>
+    edit({ preset: "liquid", glass, opacity: null, reflections: null, shadow: null, ...(darkOnly(glass) ? { theme: "dark" as const } : {}) }, { material: presetMaterial("liquid", ui.material) });
   return (
     <>
+      <span className="nx-field-label" id="nx-h-glass">Material Liquid Glass</span>
+      <GlassCards look={look} onPick={pickGlass} ui={ui} />
+      <p className="nx-note" id="nx-glass-note" style={{ margin: 0 }}>
+        Se aplica a todas las ventanas de NexSpace que usan Liquid Glass; solo cambia el acabado, no el tamaño ni la disposición. Los acabados Neon y los cuatro minimalistas son de vidrio oscuro: al elegirlos se usa el tema oscuro.
+        {info?.active ? "" : " Ahora mismo Windows no ofrece desenfoque a estas ventanas, así que el fondo no se difumina: el esmerilado lo sustituye por un velo casi opaco."}
+      </p>
       <span className="nx-field-label" id="nx-h-preset">Estilo visual</span>
       <PresetCards value={look.preset} onPick={pickPreset} ui={ui} labelId="nx-h-preset" />
       <div className="nx-group">
@@ -440,7 +508,7 @@ function ColorsSection({ ui, look, edit, windowsAccent }: { ui: Ui; look: Look; 
 }
 
 function SurfaceSection({ look, edit, compensated, alpha }: { look: Look; edit: Edit; compensated: boolean; alpha: number }) {
-  const spec = PRESETS[look.preset];
+  const spec = presetSpec(look);
   const solid = look.preset === "solid";
   return (
     <>

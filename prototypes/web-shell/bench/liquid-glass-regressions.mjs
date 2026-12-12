@@ -122,10 +122,10 @@ export async function regressions(t) {
   await delay(100);
   check("R3 la vista refleja el nuevo orden tras actualizar", (await read(`[...document.querySelectorAll("[data-tile]")].map(t => t.title).includes(${JSON.stringify(moving)})`)));
 
-  // Clic normal sigue abriendo el archivo.
+  // Un clic selecciona; se abre con doble clic (seleccion-filas-regressions.mjs).
   await open(`floating=${t.G(1)}&n=12`);
   await click("[data-tile]", 2);
-  check("R3 un clic sin arrastrar sigue abriendo el elemento", (await calls()).some((c) => c.startsWith("open:")), JSON.stringify(await calls()));
+  check("R3 un clic sin arrastrar selecciona y no abre", (await count("[data-tile].selected")) === 1 && !(await calls()).some((c) => c.startsWith("open:")), JSON.stringify(await calls()));
 
   // ───────── R4 · Vista previa con altura útil ─────────
   for (const [w, h, minList] of [[386, 272, 80], [320, 220, 48]]) {

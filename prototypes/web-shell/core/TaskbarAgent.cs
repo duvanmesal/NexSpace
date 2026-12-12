@@ -124,6 +124,9 @@ static class TaskbarAgent
     {
         var text = JsonSerializer.Serialize(message, Json);
         lock (Gate) { Console.Out.WriteLine(text); Console.Out.Flush(); }
+        // Visibility trail (stderr: a file in pilot sessions, discarded otherwise): active window, full screen, reveal.
+        if (text.StartsWith("{\"t\":\"foreground\"") || text.StartsWith("{\"t\":\"reveal\"") || text.StartsWith("{\"t\":\"fullscreen\""))
+            Console.Error.WriteLine($"{DateTimeOffset.UtcNow:O} out {text}");
     }
     internal static void Fail(string where, Exception e) =>
         Console.Error.WriteLine($"{DateTimeOffset.UtcNow:O} taskbar {where} {e.GetType().Name} 0x{e.HResult:X8}");
@@ -149,9 +152,12 @@ static class TaskbarAgent
         var list = new List<Win>();
         foreach (var f in found)
         {
-            appOf[f.hwnd] = f.app;
-            var icon = IconFor(f.app, f.hwnd);
-            list.Add(new Win(f.hwnd.ToInt64().ToString(), f.app, f.name, f.title, icon, f.min, f.hwnd == lastActive, f.launchable));
+            // A packaged app is known by its AppUserModelID (its path changes with every version): it can be pinned and started.
+            var aumid = f.launchable ? null : PackagedId(f.hwnd);
+            var app = aumid is null ? f.app : AppsFolder + aumid.ToLowerInvariant();
+            appOf[f.hwnd] = app;
+            var icon = IconFor(app, f.app, f.hwnd);
+            list.Add(new Win(f.hwnd.ToInt64().ToString(), app, f.name, f.title, icon, f.min, f.hwnd == lastActive, f.launchable || aumid is not null));
         }
         var text = JsonSerializer.Serialize(list, Json);
         if (text == lastWindows) return;
@@ -198,6 +204,10 @@ static class TaskbarAgent
         return true;
     }
 
+    /// <summary>Prefix of a packaged app's identity (lower case), and the only such form accepted from the dock.</summary>
+    const string AppsFolder = @"shell:appsfolder\";
+    static bool IsPackaged(string? path) => path is not null && System.Text.RegularExpressions.Regex.IsMatch(path, @"^shell:appsfolder\\[\w.-]+![\w.-]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     static readonly Dictionary<uint, string?> pathCache = new();
     static string? ProcessPath(uint pid)
     {
@@ -227,10 +237,9 @@ static class TaskbarAgent
     /// programs use the Shell icon at 64 px (sharp at 150-200 %), then the executable's icon resource, then the
     /// window's own icon. Nothing is started to get an icon.
     /// </summary>
-    static string? IconFor(string app, IntPtr hwnd)
+    static string? IconFor(string key, string app, IntPtr hwnd)
     {
-        var aumid = hwnd != IntPtr.Zero && app.Contains(@"\windowsapps\", StringComparison.OrdinalIgnoreCase) ? PackagedId(hwnd) : null;
-        var key = aumid is null ? app : "aumid:" + aumid.ToLowerInvariant();
+        var aumid = key.StartsWith(AppsFolder, StringComparison.Ordinal) ? key[AppsFolder.Length..] : null;
         if (!iconCache.TryGetValue(key, out var data))
         {
             data = null;
@@ -301,6 +310,25 @@ static class TaskbarAgent
         }
     }
 
+    /// <summary>Cover for the dock: whole image (proportions kept), at most 512 px on its long side, as JPEG.</summary>
+    internal static string? Cover(Stream source)
+    {
+        using var image = new Bitmap(source);
+        var s = Math.Min(1f, 512f / Math.Max(image.Width, image.Height));
+        using var scaled = new Bitmap(Math.Max(1, (int)(image.Width * s)), Math.Max(1, (int)(image.Height * s)), PixelFormat.Format24bppRgb);
+        using (var g = Graphics.FromImage(scaled))
+        {
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(image, 0, 0, scaled.Width, scaled.Height);
+        }
+        using var quality = new EncoderParameters(1);
+        quality.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 84L);
+        using var buffer = new MemoryStream();
+        scaled.Save(buffer, ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == ImageFormat.Jpeg.Guid), quality);
+        return buffer.Length <= 262144 ? "data:image/jpeg;base64," + Convert.ToBase64String(buffer.ToArray()) : null;
+    }
+
     // ───────── Commands ─────────
 
     static void Command(JsonObject c)
@@ -326,6 +354,7 @@ static class TaskbarAgent
                 case "activate" or "minimize" or "close": error = "unknown-window"; break;
                 case "launch":
                     var path = (string?)c["path"];
+                    if (IsPackaged(path)) { Process.Start(new ProcessStartInfo(path!) { UseShellExecute = true })?.Dispose(); break; }
                     if (path is null || !Path.IsPathFullyQualified(path) || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) { error = "missing"; break; }
                     Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path)! })?.Dispose();
                     break;
@@ -334,6 +363,12 @@ static class TaskbarAgent
                     // The Windows key opens Start through the shell's own handler (documented SendInput path).
                     Native.KeyTap(0x5B);
                     break;
+                case "shell":
+                    // Documented Windows shortcuts: quick settings (Win+A), notifications (Win+N), notification area (Win+B).
+                    var key = (string?)c["target"] switch { "quick" => 0x41, "notifications" => 0x4E, "tray" => 0x42, _ => 0 };
+                    if (key == 0) error = "unsupported-operation"; else Native.KeyTap(0x5B, (ushort)key);
+                    break;
+                case "stats": ui?.Invoke(() => Usage.Run((double?)c["value"] == 1)); break;
                 case "settings":
                     var uri = (string?)c["target"] switch
                     {
@@ -346,11 +381,15 @@ static class TaskbarAgent
                 case "icon":
                     // Icon of a pinned program that has no open window (the dock shows its letter until it arrives).
                     var exe = (string?)c["path"];
+                    if (IsPackaged(exe)) { var id = exe!.ToLowerInvariant(); ui?.Invoke(() => IconFor(id, id, IntPtr.Zero)); break; }
                     if (exe is null || !Path.IsPathFullyQualified(exe) || !exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(exe)) { error = "missing"; break; }
-                    ui?.Invoke(() => IconFor(exe.ToLowerInvariant(), IntPtr.Zero));
+                    ui?.Invoke(() => IconFor(exe.ToLowerInvariant(), exe.ToLowerInvariant(), IntPtr.Zero));
                     break;
                 case "volume": error = SystemStatus.Volume((string?)c["action"], (double?)c["value"]); break;
                 case "appbar": ui?.Invoke(() => AppBar.Apply(c)); break;
+                case "edge": Console.Error.WriteLine($"{DateTimeOffset.UtcNow:O} in {c.ToJsonString()}"); ui?.Invoke(() => Edge.Apply(c)); break;
+                case "ping": ui?.Invoke(() => FullScreen.Check(Native.GetForegroundWindow())); break; // the host confirms «Aplicar» with this answer
+                case "reveal-reset": Console.Error.WriteLine($"{DateTimeOffset.UtcNow:O} in reveal-reset"); ui?.BeginInvoke(Edge.Reset); break;
                 case "refresh": lastWindows = ""; ui?.BeginInvoke(Scan); SystemStatus.Publish(); Media.Republish(); break;
                 default: error = "unsupported-operation"; break;
             }
@@ -371,8 +410,13 @@ static class TaskbarAgent
     internal static class FullScreen
     {
         static string last = "";
-        public static void Check(IntPtr hwnd)
+        public static void Check(IntPtr _)
         {
+            // Always the window that is active NOW: an event can arrive late, about a window already left. The Alt+Tab
+            // switcher covers the whole monitor and is not an application; taking it for a full-screen one left
+            // NexDock hidden over ordinary windows until something else changed.
+            var hwnd = Native.GetForegroundWindow();
+            if (IsSwitcher(hwnd)) return;
             bool full = false;
             int[]? monitor = null;
             try
@@ -390,10 +434,52 @@ static class TaskbarAgent
             }
             catch { }
             var key = full ? string.Join(",", monitor!) : "-";
+            Foreground(hwnd);
             if (key == last) return;
             last = key;
             // The host decides: it only yields when the full-screen window is on NexDock's own monitor.
             Emit(new { t = "fullscreen", value = full, monitor });
+        }
+
+        static bool IsSwitcher(IntPtr hwnd)
+        {
+            var cls = new StringBuilder(64);
+            if (hwnd != IntPtr.Zero) Native.GetClassNameW(hwnd, cls, 64);
+            return IsSwitcher(cls.ToString());
+        }
+        internal static bool IsSwitcher(string className) =>
+            className is "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" or "ForegroundStaging" or "TaskSwitcherWnd";
+
+        static string lastForeground = "";
+        /// <summary>
+        /// 0.3.0-beta.2 · Visible frame (DWM extended frame bounds, physical px, no invisible borders or shadow) of the
+        /// foreground application window, so the host can step NexDock behind a window that would otherwise sit under
+        /// it (WhatsApp maximized, a chat field at the bottom). null: the desktop, the Windows taskbar, NexSpace itself
+        /// or a minimized window, where NexDock covers nothing.
+        /// </summary>
+        static void Foreground(IntPtr _)
+        {
+            int[]? rect = null;
+            try
+            {
+                // Always the window that is active now (the event may be about another one). When a NexSpace window
+                // is active (the dock, its panels) nothing covers the bar: rect stays null and the dock stays on top.
+                var active = Native.GetForegroundWindow();
+                var root = active == IntPtr.Zero ? IntPtr.Zero : Native.GetAncestor(active, 3 /* GA_ROOTOWNER */);
+                if (root == IntPtr.Zero) root = active;
+                Native.GetWindowThreadProcessId(root, out var pid);
+                var cls = new StringBuilder(64);
+                if (root != IntPtr.Zero) Native.GetClassNameW(root, cls, 64);
+                if (root != IntPtr.Zero && pid != hostPid && pid != Environment.ProcessId && Native.IsWindowVisible(root) && !Native.IsIconic(root)
+                    && cls.ToString() is not ("Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+                    && Native.DwmGetWindowAttribute(root, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out Native.Rect r, Marshal.SizeOf<Native.Rect>()) == 0)
+                    rect = [r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top];
+            }
+            catch { }
+            var key = rect is null ? "-" : string.Join(",", rect);
+            if (key == lastForeground) return;
+            lastForeground = key;
+            Emit(new { t = "foreground", rect });
         }
 
         /// <summary>
@@ -406,6 +492,80 @@ static class TaskbarAgent
             && left <= screen.Left && top <= screen.Top && right >= screen.Right && bottom >= screen.Bottom
             && !(zoomed && caption);
     }
+
+    /// <summary>
+    /// 0.3.0-beta.2 · While NexDock steps behind the active window, a 2 px strip along its screen edge brings it back:
+    /// resting the pointer there ~300 ms emits <c>reveal</c>. While revealed, the pointer is followed (only then,
+    /// 150 ms) and leaving NexDock for ~450 ms emits <c>reveal:false</c>. The strip never takes the focus.
+    /// </summary>
+    internal static class Edge
+    {
+        sealed class Strip : Form
+        {
+            public Strip()
+            {
+                ShowInTaskbar = false; FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual;
+                BackColor = System.Drawing.Color.Black; Opacity = 0.01; // fully transparent windows get no mouse input
+                TopMost = true;
+            }
+            protected override bool ShowWithoutActivation => true;
+            protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x80 /* TOOLWINDOW */ | 0x08000000 /* NOACTIVATE */ | 0x08 /* TOPMOST */; return p; } }
+        }
+        static Strip? strip;
+        static System.Windows.Forms.Timer? dwell, follow;
+        static Rectangle dock;
+        static bool revealed;
+        static int outside, dwellTicks;
+
+        public static void Apply(JsonObject c)
+        {
+            if ((bool?)c["enabled"] != true || c["strip"] is not JsonArray s || s.Count != 4 || c["dock"] is not JsonArray d || d.Count != 4)
+            {
+                strip?.Hide();
+                dwell?.Stop();
+                dwellTicks = 0;
+                if (!revealed) follow?.Stop();
+                return;
+            }
+            dock = new Rectangle((int)d[0]!, (int)d[1]!, (int)d[2]!, (int)d[3]!);
+            if (strip is null)
+            {
+                strip = new Strip();
+                // The pointer is read every 100 ms while the strip is shown (a near-transparent window does not get
+                // MouseEnter reliably): 3 consecutive readings on the strip (~300 ms of rest) reveal the bar.
+                dwell = new System.Windows.Forms.Timer { Interval = 100 };
+                dwell.Tick += (_, _) =>
+                {
+                    if (revealed || !strip!.Visible) { dwellTicks = 0; return; }
+                    dwellTicks = strip.Bounds.Contains(Cursor.Position) ? dwellTicks + 1 : 0;
+                    if (dwellTicks >= 3) { dwellTicks = 0; Reveal(true); }
+                };
+                follow = new System.Windows.Forms.Timer { Interval = 150 };
+                follow.Tick += (_, _) =>
+                {
+                    var near = Rectangle.Inflate(dock, 12, 12).Contains(Cursor.Position) || (strip!.Visible && strip.Bounds.Contains(Cursor.Position));
+                    outside = near ? 0 : outside + 1;
+                    if (outside >= 3) Reveal(false);
+                };
+            }
+            strip.Bounds = new Rectangle((int)s[0]!, (int)s[1]!, Math.Max(2, (int)s[2]!), Math.Max(2, (int)s[3]!));
+            if (!strip.Visible) strip.Show();
+            dwell!.Start();
+            Native.SetWindowPos(strip.Handle, new IntPtr(-1) /* HWND_TOPMOST */, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /* NOSIZE|NOMOVE|NOACTIVATE */);
+        }
+
+        static void Reveal(bool value)
+        {
+            if (revealed == value) return;
+            revealed = value;
+            outside = 0;
+            if (value) follow?.Start(); else follow?.Stop();
+            Emit(new { t = "reveal", value });
+        }
+
+        /// <summary>The host ended the reveal itself (another window became active).</summary>
+        public static void Reset() { if (revealed) { revealed = false; follow?.Stop(); } }
+    }
 }
 
 /// <summary>Windows media sessions (GSMTC). Only metadata the session exposes; controls follow its capabilities.</summary>
@@ -413,8 +573,9 @@ static class Media
 {
     static GlobalSystemMediaTransportControlsSessionManager? manager;
     static GlobalSystemMediaTransportControlsSession? session;
-    static string lastArtKey = "";
+    static string? artKey;
     static string last = "";
+    static readonly SemaphoreSlim Reading = new(1, 1);
 
     public static async Task Start()
     {
@@ -449,11 +610,16 @@ static class Media
             var next = Pick();
             if (!ReferenceEquals(next, session))
             {
+                if (session != null)
+                {
+                    session.MediaPropertiesChanged -= OnProperties;
+                    session.PlaybackInfoChanged -= OnPlayback;
+                }
                 session = next;
                 if (session != null)
                 {
-                    session.MediaPropertiesChanged += (_, _) => _ = Publish();
-                    session.PlaybackInfoChanged += (_, _) => _ = Publish();
+                    session.MediaPropertiesChanged += OnProperties;
+                    session.PlaybackInfoChanged += OnPlayback;
                 }
             }
             await Publish();
@@ -461,15 +627,39 @@ static class Media
         catch (Exception e) { TaskbarAgent.Fail("media-attach", e); }
     }
 
-    public static void Republish() { last = ""; _ = Publish(); }
+    static void OnProperties(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => _ = Publish();
+    static void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => _ = Publish();
+
+    public static void Republish() { last = ""; artKey = null; _ = Publish(); }
+
+    /// <summary>
+    /// The cover is known by its own bytes, not by the title: players change the title first and the image a moment
+    /// later, so naming it after the song kept the cover of the previous one. Readings run one at a time, in order.
+    /// </summary>
+    static async Task<(string key, byte[] bytes)?> ReadCover(GlobalSystemMediaTransportControlsSessionMediaProperties props)
+    {
+        if (props.Thumbnail is null) return null;
+        try
+        {
+            using var stream = (await props.Thumbnail.OpenReadAsync()).AsStreamForRead();
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            if (buffer.Length is 0 or >= 8_000_000) return null;
+            var bytes = buffer.ToArray();
+            return (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes), 0, 8), bytes);
+        }
+        catch (Exception e) { TaskbarAgent.Fail("media-art", e); return null; } // the song is shown without it
+    }
 
     static async Task Publish()
     {
+        await Reading.WaitAsync();
         try
         {
             var s = session;
             if (s is null)
             {
+                artKey = null;
                 Send(new { t = "media", state = "none" });
                 return;
             }
@@ -483,29 +673,26 @@ static class Media
                 GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped => "stopped",
                 _ => "other",
             };
-            var artKey = props.Title + "\u0001" + props.Artist + "\u0001" + s.SourceAppUserModelId;
+            var cover = await ReadCover(props);
+            if (cover is null) artKey = null;
+            else if (cover.Value.key != artKey)
+            {
+                string? data = null;
+                try { using var source = new MemoryStream(cover.Value.bytes); data = TaskbarAgent.Cover(source); }
+                catch (Exception e) { TaskbarAgent.Fail("media-art", e); }
+                artKey = data is null ? null : cover.Value.key;
+                if (data != null) TaskbarAgent.Emit(new { t = "art", key = artKey, data }); // before the song that uses it
+            }
             Send(new
             {
                 t = "media", state = "session", status, title = props.Title, artist = props.Artist, album = props.AlbumTitle,
                 source = Source(s.SourceAppUserModelId),
                 can = new { play = c.IsPlayEnabled, pause = c.IsPauseEnabled, toggle = c.IsPlayPauseToggleEnabled, next = c.IsNextEnabled, previous = c.IsPreviousEnabled },
-                art = props.Thumbnail != null ? artKey.GetHashCode().ToString("x8") : null,
+                art = artKey,
             });
-            if (props.Thumbnail != null && artKey != lastArtKey)
-            {
-                lastArtKey = artKey;
-                using var stream = (await props.Thumbnail.OpenReadAsync()).AsStreamForRead();
-                using var buffer = new MemoryStream();
-                await stream.CopyToAsync(buffer);
-                if (buffer.Length is > 0 and < 4_000_000)
-                {
-                    buffer.Position = 0;
-                    using var image = new Bitmap(buffer);
-                    TaskbarAgent.Emit(new { t = "art", key = artKey.GetHashCode().ToString("x8"), data = TaskbarAgent.Png(new Bitmap(image), 96) });
-                }
-            }
         }
         catch (Exception e) { TaskbarAgent.Fail("media-read", e); }
+        finally { Reading.Release(); }
     }
 
     static string Source(string aumid)
@@ -536,6 +723,64 @@ static class Media
             _ => false,
         };
         return ok ? null : "not-supported";
+    }
+}
+
+/// <summary>
+/// What Windows reports about the battery (GetSystemPowerStatus). "none": Windows says there is no system battery
+/// (a desktop PC); "unknown": Windows cannot tell; "present": a battery with a real percentage; "error": the query
+/// itself failed. A desktop is never inferred from the chassis type, only from what Windows reports.
+/// </summary>
+static class Battery
+{
+    public static object Failed => new { state = "error", present = false, plugged = (bool?)null, charging = false, percent = (int?)null, error = true };
+
+    public static object Classify(PowerLineStatus line, BatteryChargeStatus status, float life)
+    {
+        bool? plugged = line switch { PowerLineStatus.Online => true, PowerLineStatus.Offline => false, _ => null };
+        if ((status & BatteryChargeStatus.NoSystemBattery) != 0)
+            return new { state = "none", present = false, plugged, charging = false, percent = (int?)null };
+        // 255 (shown as 2.55) means "unknown percentage"; Unknown status with no usable percentage is not a battery we can describe.
+        bool usable = life is >= 0f and <= 1f;
+        if (status == BatteryChargeStatus.Unknown || !usable)
+            return new { state = "unknown", present = false, plugged, charging = false, percent = (int?)null };
+        return new { state = "present", present = true, plugged, charging = (status & BatteryChargeStatus.Charging) != 0, percent = (int?)Math.Round(life * 100) };
+    }
+}
+
+/// <summary>Use of the processor and memory for the optional widget. Nothing runs while the widget is off.</summary>
+static class Usage
+{
+    static System.Windows.Forms.Timer? timer;
+    static ulong idle, total;
+    static string last = "";
+
+    public static void Run(bool on)
+    {
+        if (!on) { timer?.Stop(); return; }
+        if (timer is null)
+        {
+            timer = new System.Windows.Forms.Timer { Interval = 2000 };
+            timer.Tick += (_, _) => Publish();
+        }
+        last = "";
+        Publish();
+        timer.Start();
+    }
+
+    static void Publish()
+    {
+        if (!Native.GetSystemTimes(out var i, out var k, out var u)) return;
+        var (wasIdle, wasTotal) = (idle, total);
+        idle = (ulong)i; total = (ulong)k + (ulong)u; // kernel time includes the idle time
+        var memory = new Native.MemoryStatus { Length = (uint)Marshal.SizeOf<Native.MemoryStatus>() };
+        if (wasTotal == 0 || total <= wasTotal || !Native.GlobalMemoryStatusEx(ref memory)) return;
+        var cpu = (int)Math.Round(100.0 * (1 - (double)(idle - wasIdle) / (total - wasTotal)));
+        var message = new { t = "stats", cpu = Math.Clamp(cpu, 0, 100), memory = (int)memory.Load, usedGb = Math.Round((memory.Total - memory.Available) / 1073741824.0, 1), totalGb = Math.Round(memory.Total / 1073741824.0, 1) };
+        var text = JsonSerializer.Serialize(message);
+        if (text == last) return;
+        last = text;
+        TaskbarAgent.Emit(message);
     }
 }
 
@@ -580,12 +825,9 @@ static class SystemStatus
         try
         {
             var p = SystemInformation.PowerStatus;
-            var none = (p.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) != 0 || p.BatteryChargeStatus == BatteryChargeStatus.Unknown && p.BatteryLifePercent >= 1f;
-            battery = none
-                ? new { present = false, plugged = p.PowerLineStatus == PowerLineStatus.Online, charging = false, percent = (int?)null }
-                : new { present = true, plugged = p.PowerLineStatus == PowerLineStatus.Online, charging = (p.BatteryChargeStatus & BatteryChargeStatus.Charging) != 0, percent = (int?)Math.Round(p.BatteryLifePercent * 100) };
+            battery = Battery.Classify(p.PowerLineStatus, p.BatteryChargeStatus, p.BatteryLifePercent);
         }
-        catch { battery = new { present = false, plugged = (bool?)null, charging = false, percent = (int?)null, error = true }; }
+        catch (Exception e) { TaskbarAgent.Fail("power", e); battery = Battery.Failed; }
         try
         {
             var profile = NetworkInformation.GetInternetConnectionProfile();
@@ -666,7 +908,7 @@ static class AppBar
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == CallbackMessage && m.WParam == (IntPtr)2 /* ABN_FULLSCREENAPP */)
-                TaskbarAgent.Emit(new { t = "fullscreen", value = m.LParam != IntPtr.Zero, source = "appbar" });
+                TaskbarAgent.FullScreen.Check(IntPtr.Zero); // same rule as every other full-screen change (with its monitor)
             base.WndProc(ref m);
         }
     }
@@ -774,12 +1016,18 @@ static class Native
     [StructLayout(LayoutKind.Sequential)]
     struct KeyboardInput { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
 
-    public static void KeyTap(ushort vk)
+    /// <summary>Presses the keys in order and releases them in the opposite one.</summary>
+    public static void KeyTap(params ushort[] keys)
     {
-        var inputs = new[] { new Input { type = 1, ki = new KeyboardInput { wVk = vk } }, new Input { type = 1, ki = new KeyboardInput { wVk = vk, dwFlags = 2 } } };
-        SendInput(2, inputs, Marshal.SizeOf<Input>());
+        var inputs = keys.Select(vk => new Input { type = 1, ki = new KeyboardInput { wVk = vk } })
+            .Concat(keys.Reverse().Select(vk => new Input { type = 1, ki = new KeyboardInput { wVk = vk, dwFlags = 2 } })).ToArray();
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MemoryStatus { public uint Length, Load; public ulong Total, Available, PageTotal, PageAvailable, VirtualTotal, VirtualAvailable, Extended; }
+    [DllImport("kernel32")] public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+    [DllImport("kernel32")] public static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
     [DllImport("user32")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint thread, uint flags);
     [DllImport("user32")] public static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32")] public static extern bool EnumWindows(EnumProc proc, IntPtr param);
@@ -806,6 +1054,8 @@ static class Native
     [DllImport("user32")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32")] static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("dwmapi")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+    [DllImport("dwmapi")] public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Rect value, int size);
+    [DllImport("user32")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("kernel32")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32")] public static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] public static extern bool QueryFullProcessImageNameW(IntPtr process, uint flags, StringBuilder name, ref int size);
@@ -825,6 +1075,18 @@ static class TestWindow
         ApplicationConfiguration.Initialize();
         using var form = new Form { Text = title, Width = 520, Height = 320, StartPosition = FormStartPosition.Manual, Left = 600, Top = 240 };
         form.Controls.Add(new Label { Text = title + "\n\nVentana de prueba aislada de NexSpace.", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 14) });
+        // 0.3.0-beta.2 · «--chat»: maximized, with a message field and a send button along the bottom edge, like a
+        // chat application (the NexDock Companion test: those controls must not end up under the bar).
+        if (args.Contains("--chat"))
+        {
+            var bar = new Panel { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(12, 10, 12, 10), BackColor = Color.FromArgb(240, 242, 245) };
+            var send = new Button { Text = "Enviar", Dock = DockStyle.Right, Width = 96, Name = "nx-test-send", AccessibleName = "Enviar" };
+            var field = new TextBox { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 12), Name = "nx-test-field", AccessibleName = "Campo de mensaje", PlaceholderText = "Escribe un mensaje" };
+            bar.Controls.Add(field);
+            bar.Controls.Add(send);
+            form.Controls.Add(bar);
+            form.WindowState = FormWindowState.Maximized;
+        }
         Windows.Media.Playback.MediaPlayer? player = null;
         if (args.Contains("--media"))
         {
@@ -833,12 +1095,20 @@ static class TestWindow
             var smtc = player.SystemMediaTransportControls;
             smtc.IsEnabled = smtc.IsPlayEnabled = smtc.IsPauseEnabled = smtc.IsNextEnabled = smtc.IsPreviousEnabled = true;
             var track = 1;
+            // «--covers»: song 1 and 2 have their own cover, 3 a white one with a very long title, 4 has none and no "next".
+            var covers = args.Contains("--covers");
             void Show()
             {
-                smtc.DisplayUpdater.Type = Windows.Media.MediaPlaybackType.Music;
-                smtc.DisplayUpdater.MusicProperties.Title = $"Pista de demostración {track} · DEMO";
-                smtc.DisplayUpdater.MusicProperties.Artist = "NexSpace (sesión de prueba)";
-                smtc.DisplayUpdater.Update();
+                var d = smtc.DisplayUpdater;
+                d.ClearAll();
+                d.Type = Windows.Media.MediaPlaybackType.Music;
+                d.MusicProperties.Title = covers && track == 3 ? "Título de demostración muy largo para comprobar que no se corta ningún control · DEMO" : $"Pista de demostración {track} · DEMO";
+                d.MusicProperties.Artist = "NexSpace (sesión de prueba)";
+                if (covers && track < 4) d.Thumbnail = DemoCover(track);
+                smtc.IsNextEnabled = !covers || track < 4;
+                d.Update();
+                // As real players do: the title first, the image a moment later.
+                if (covers && track == 2) { d.Thumbnail = DemoCover(1); d.Update(); Task.Delay(700).ContinueWith(_ => { if (track == 2) { d.Thumbnail = DemoCover(2); d.Update(); } }); }
             }
             smtc.PlaybackStatus = Windows.Media.MediaPlaybackStatus.Playing;
             Show();
@@ -855,5 +1125,32 @@ static class TestWindow
         }
         Application.Run(form);
         player?.Dispose();
+    }
+
+    /// <summary>Invented cover, drawn here and kept in memory: 1 sunset, 2 green waves, 3 plain white (worst case for light text).</summary>
+    static Windows.Storage.Streams.RandomAccessStreamReference DemoCover(int track)
+    {
+        using var b = new Bitmap(600, 600);
+        using (var g = Graphics.FromImage(b))
+        {
+            var (top, bottom) = track switch { 1 => (Color.FromArgb(76, 38, 130), Color.FromArgb(255, 140, 92)), 2 => (Color.FromArgb(4, 60, 64), Color.FromArgb(96, 214, 150)), _ => (Color.White, Color.White) };
+            using var sky = new LinearGradientBrush(new Rectangle(0, 0, 600, 600), top, bottom, 90f);
+            g.FillRectangle(sky, 0, 0, 600, 600);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (track == 1) { g.FillEllipse(Brushes.PapayaWhip, 250, 270, 110, 110); g.FillPolygon(new SolidBrush(Color.FromArgb(46, 22, 78)), new Point[] { new(0, 600), new(0, 430), new(170, 330), new(330, 440), new(470, 350), new(600, 420), new(600, 600) }); }
+            if (track == 2) for (var i = 0; i < 6; i++) g.DrawBezier(new Pen(Color.FromArgb(120, 220, 255, 235), 14), 0, 120 + i * 80, 200, i * 80, 400, 260 + i * 80, 600, 120 + i * 80);
+        }
+        using var memory = new MemoryStream();
+        b.Save(memory, ImageFormat.Png);
+        // Other processes read it: it has to be a system stream, not a .NET one.
+        var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        using (var output = stream.GetOutputStreamAt(0))
+        using (var writer = new Windows.Storage.Streams.DataWriter(output))
+        {
+            writer.WriteBytes(memory.ToArray());
+            writer.StoreAsync().AsTask().GetAwaiter().GetResult();
+            writer.DetachStream();
+        }
+        return Windows.Storage.Streams.RandomAccessStreamReference.CreateFromStream(stream);
     }
 }

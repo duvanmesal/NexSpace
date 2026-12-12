@@ -1,0 +1,136 @@
+/*
+ * NexSpace · los acabados minerales de Liquid Glass (docs/decisions/ADR-027): los cuatro minimalistas, Cuarzo Rocío
+ * (dew), Ónix Eclipse (onyx), Ópalo Prisma (opal) y Ágata Tinta (agate), y los tres básicos, Diamante Nítido (clear),
+ * Selenita Bruma (frost) y Zafiro Marea (reflect). Llevan a la aplicación los mockups aprobados el 2026-12-11 y el
+ * 2026-12-12; los básicos conservan su vidrio anterior con el tema claro. `data-min` lo pone ui/appearance.ts solo con Liquid Glass, tema oscuro y sin contraste alto; con
+ * cualquier otro estilo esta hoja no hace nada.
+ *
+ * Base común: sin franjas, líneas ni placas; un solo filo de luz por dentro del canto y la luz del acabado detrás del
+ * contenido. Los `!important` están porque la hoja cubre las anteriores sin tocarlas (como ui/neon.css). Contraste
+ * medido sobre fondo blanco y negro: 4.5:1 o más en todo el texto.
+ */
+/* ── Base minimalista común: quitar adorno, conservar todo lo demás ── */
+html[data-min]{--nx-mat-gloss:none!important;--nx-mat-edge:none!important;--nx-mat-head:none!important;--nx-sheen:none!important;--nx-head-scrim:transparent!important;--m-a:.64;
+ --nx-ink:#fff!important;--nx-ink-2:rgba(255,255,255,.9)!important;--nx-ink-3:rgba(255,255,255,.84)!important;--nx-rule:rgba(255,255,255,.1)!important;--nx-hover:rgba(255,255,255,.1)!important;--nx-control-bg:rgba(255,255,255,.07)!important;--nx-control-edge:transparent!important;--nx-control-lift:none!important;--nx-label-shadow:0 1px 3px rgba(0,0,0,.55)!important;--nx-input-bg:rgba(255,255,255,.08)!important;--nx-glass-highlight:transparent!important}
+html[data-min].role-organize,html[data-min].role-dockpanel,html[data-min].role-menu{--m-a:.84}
+html[data-min] .nx-card.glass{border-color:transparent!important;background:var(--m-body)!important;background-origin:border-box!important;box-shadow:none!important;isolation:isolate}
+html[data-min] .nx-card.glass:not(.nx-taskbar){border-radius:var(--m-r)!important}
+html[data-min] .nx-card.glass:not(.nx-taskbar)::before,html[data-min] .nx-taskbar[data-shape=classic].nx-card.glass::before{content:""!important;position:absolute!important;inset:-1px!important;padding:var(--m-w,1.25px)!important;z-index:6!important;pointer-events:none;border-radius:inherit!important;background:var(--m-rim)!important;opacity:var(--m-light,1)!important;height:auto!important;width:auto!important;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0)!important;-webkit-mask-composite:xor!important;mask-composite:exclude!important}
+html[data-min] .nx-taskbar.nx-card.glass{border:0!important}
+html[data-min] .nx-taskbar[data-shape=classic].nx-card.glass::before{inset:0!important}
+html[data-min] .nx-card.glass:not(.nx-taskbar)::after,html[data-min] .nx-taskbar[data-shape=classic].nx-card.glass::after{content:""!important;position:absolute!important;inset:0!important;z-index:-1!important;pointer-events:none;border-radius:inherit!important;background:var(--m-luz,none)!important;box-shadow:var(--m-in,none)!important;opacity:1!important;height:auto!important;width:auto!important}
+/* cabecera: sin franja, sin línea, sin placa */
+html[data-min] .nx-card>.nx-head{background:none!important}
+html[data-min] .nx-head::after{display:none!important}
+html[data-min] .nx-mark-box{background:none!important;box-shadow:none!important;border:0!important}
+html[data-min] .nx-mark-box svg{color:var(--m-marca,#fff)!important}
+html[data-min] .nx-head-actions,html[data-min] .nx-head .nx-tool{background:none!important;box-shadow:none!important;border:0!important}
+html[data-min] .nx-head-actions .nx-tool svg{opacity:.78}
+html[data-min] .nx-title{font-weight:600}
+/* elementos: el icono solo */
+/* Los cuatro minimalistas quitan la placa de los iconos (mockups aprobados); los tres básicos respetan «Iconos: Glass». */
+html[data-min]:not([data-min="clear"],[data-min="frost"],[data-min="reflect"]) .nx-tile>.nx-art{background:none!important;box-shadow:none!important}
+html[data-min] .nx-link-badge{background:rgba(0,0,0,.5)!important;box-shadow:none!important;color:#fff!important}
+html[data-min] .nx-grip{opacity:.5}
+/* barra */
+html[data-min] .nx-tb-sep{opacity:0}
+html[data-min] .nx-tb-app .nx-tb-plate{background:none!important;box-shadow:none!important}
+html[data-min].nx-app .nx-taskbar .nx-tb-start{background:var(--m-inicio,rgba(255,255,255,.1))!important;box-shadow:var(--m-inicio-s,none)!important;color:#fff}
+html[data-min].nx-app .nx-taskbar .nx-tb-search{background:none!important;box-shadow:none!important;color:var(--nx-ink-2)}
+html[data-min].nx-app .nx-taskbar .nx-tb-app[data-state=active]{background:var(--m-sel)!important;box-shadow:var(--m-sel-s,none)!important}
+html[data-min] .nx-taskbar .nx-tb-app[data-state=active] .nx-tb-ind{--ind:var(--m-marca,#fff)}
+/* El botón de reproducir lleva el aro con el degradado de la pista (ui/liquid.css). */
+html[data-min] .nx-taskbar .nx-tb-art{box-shadow:none;background:rgba(255,255,255,.08)}
+html[data-min] .nx-taskbar[data-shape=obsidian] .nx-ob-line{stroke-width:2.6px}
+html[data-min] .nx-taskbar[data-shape=obsidian] .nx-ob-shine{stroke:#fff;opacity:var(--m-banda,.05);stroke-width:14px}
+/* Espacio de trabajo */
+html[data-min] .nx-tabs,html[data-min] .nx-look-nav,html[data-min] .nx-foot,html[data-min] .nx-look-bar,html[data-min] .nx-panelbody{background:none!important;border-color:rgba(255,255,255,.08)!important}
+html[data-min] .nx-look-nav{border-right:0!important}
+html[data-min].nx-app .nx-tab{border-radius:999px;background:none!important;box-shadow:none!important}
+html[data-min] .nx-tab::after{display:none!important}
+html[data-min].nx-app :is(.nx-tab[aria-selected=true],.nx-look-nav button[aria-current=page],.nx-seg>button[aria-checked=true],.nx-choice>button[aria-checked=true],.nx-cl-row[data-selected],.nx-dock-btn.selected){background:var(--m-sel)!important;box-shadow:var(--m-sel-s,none)!important;color:#fff!important;border-color:transparent!important}
+html[data-min].nx-app .nx-look-nav button{border-radius:12px;height:auto;padding-block:6px}
+html[data-min] .nx-seg,html[data-min] .nx-choice{background:rgba(255,255,255,.05)!important;box-shadow:none!important;border:0!important;border-radius:999px}
+html[data-min] .nx-choice{border-radius:16px;padding:3px}
+html[data-min].nx-app .nx-seg>button{border-radius:999px}
+html[data-min].nx-app .nx-btn{border:0!important;border-radius:999px!important;background:rgba(255,255,255,.09)!important;box-shadow:none!important;color:#fff}
+html[data-min].nx-app .nx-btn.primary:not(:disabled){background:var(--m-pri,#fff)!important;color:#0b0e14!important}
+html[data-min].nx-app .nx-btn:disabled{opacity:1!important;color:rgba(255,255,255,.5)!important;background:rgba(255,255,255,.05)!important}
+html[data-min].nx-app .nx-preset{border-color:transparent!important;background:rgba(255,255,255,.05)!important;box-shadow:none!important;border-radius:18px}
+html[data-min].nx-app .nx-preset[aria-checked=true]{background:rgba(255,255,255,.11)!important;box-shadow:inset 0 0 0 1.5px var(--m-marca,#fff)!important}
+html[data-min] .nx-group.nx-immediate,html[data-min] .nx-group.nx-eq{border:0!important;background:rgba(255,255,255,.04)!important;box-shadow:none!important;border-radius:18px}
+html[data-min] .nx-shapes>button{border-color:transparent!important;background:rgba(255,255,255,.05)!important}
+html[data-min].nx-app .nx-shapes>button[aria-checked=true]{box-shadow:inset 0 0 0 1.5px var(--m-marca,#fff)!important}
+html[data-min] .nx-panelbody h3{color:rgba(255,255,255,.86)!important}
+html[data-min] .nx-note{color:rgba(255,255,255,.84)!important}
+html[data-min].nx-app ::-webkit-scrollbar-thumb{background:rgba(255,255,255,.4) padding-box!important}
+
+/* ── 1. Gota: vidrio incoloro; solo la luz de la lente en dos esquinas ── */
+html[data-min="dew"]{--m-r:30px;--m-w:1.6px;--m-a:max(.62,var(--nx-glass-opacity,.62));--m-body:rgba(2,5,12,var(--m-a));--nx-ink-2:#fff!important;--nx-ink-3:#fff!important;
+ --m-rim:conic-gradient(from 296deg at 50% 50%,#fff 0,rgba(255,255,255,.75) 14deg,rgba(255,255,255,.2) 50deg,rgba(255,255,255,.16) 130deg,rgba(255,255,255,.9) 176deg,rgba(255,255,255,.6) 192deg,rgba(255,255,255,.2) 228deg,rgba(255,255,255,.22) 320deg,#fff 360deg);
+ --m-luz:radial-gradient(46% 30px at 20% 0,rgba(255,255,255,.17),transparent),radial-gradient(60% 46px at 78% 100%,rgba(255,255,255,.17),transparent);
+ --m-sel:linear-gradient(180deg,rgba(255,255,255,.24),rgba(255,255,255,.1));--m-sel-s:inset 0 1px 0 rgba(255,255,255,.6);--m-inicio:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.08));--m-inicio-s:inset 0 1px 0 rgba(255,255,255,.75);--m-banda:0}
+html[data-min="dew"].role-organize{--m-a:.8}
+/* ── 2. Eclipse: negro mate y una sola media luna de luz cálida arriba ── */
+html[data-min="onyx"]{--m-r:22px;--m-w:1.5px;--m-a:max(.76,var(--nx-glass-opacity,.76));--m-body:rgba(7,7,9,var(--m-a));
+ --m-rim:radial-gradient(44% 60px at 50% 0,#fff 0,#ffe2b8 34%,rgba(255,196,128,.35) 70%,transparent 100%),linear-gradient(rgba(255,255,255,.07) 0 0);
+ --m-luz:radial-gradient(40% 46px at 50% 0,rgba(255,214,160,.3),rgba(255,190,120,.08) 60%,transparent);
+ --m-sel:radial-gradient(60% 46% at 50% 106%,rgba(255,208,150,.42),transparent),radial-gradient(44% 2px at 50% 100%,#fff3df,transparent);--m-marca:#ffe0b4;--m-inicio:radial-gradient(70% 44% at 50% 0,rgba(255,222,176,.5),transparent 80%),rgba(255,255,255,.06);--m-inicio-s:inset 0 1.25px 0 -.25px #ffe6c6;--m-pri:#ffe6c6;--m-banda:0}
+html[data-min="onyx"].role-organize{--m-a:.88}
+/* ── 3. Prisma: vidrio neutro; la luz se descompone en dos esquinas ── */
+html[data-min="opal"]{--m-r:24px;--m-w:2px;--m-a:max(.64,var(--nx-glass-opacity,.64));--m-body:rgba(8,10,22,var(--m-a));
+ --m-rim:radial-gradient(300px 210px at 100% 0,#ffe0ad 0,#ffb48f 10%,#ff8fc0 26%,#b48cff 46%,#6fd2ff 66%,transparent 100%),radial-gradient(300px 210px at 0 100%,#b4fff0 0,#7fe3ff 12%,#8ea4ff 34%,#c98cff 56%,transparent 100%),linear-gradient(rgba(255,255,255,.2) 0 0);
+ --m-luz:radial-gradient(220px 130px at 100% 0,rgba(206,130,255,.17),transparent),radial-gradient(220px 130px at 0 100%,rgba(96,180,255,.2),transparent);
+ --m-sel:linear-gradient(90deg,#7fdcff,#b79bff 45%,#ff9ec4 75%,#ffd9a0) 50% 100%/46% 2px no-repeat,rgba(255,255,255,.1);--m-marca:#cdbdff;--m-inicio:rgba(255,255,255,.1);--m-inicio-s:inset 0 0 0 1px rgba(255,255,255,.22);--m-pri:linear-gradient(100deg,#bfeeff,#d8ccff 50%,#ffd3e4);--m-banda:.03}
+/* ── 4. Tinta: un solo color para todo, el de «Colores y tema» ── */
+html[data-min="agate"]{--m-r:26px;--m-a:max(.84,var(--nx-glass-opacity,.84));--m-claro:color-mix(in srgb,var(--m-c) 45%,#fff);
+ --m-body:linear-gradient(180deg,color-mix(in srgb,var(--m-c-top) calc(var(--m-a)*100% - 4%),transparent),color-mix(in srgb,var(--m-c-bot) calc(var(--m-a)*100%),transparent));
+ --m-rim:linear-gradient(180deg,color-mix(in srgb,var(--m-c) 40%,#fff),color-mix(in srgb,var(--m-c) 50%,transparent) 26%,color-mix(in srgb,var(--m-c) 24%,transparent));--m-w:1.25px;
+ --m-sel:color-mix(in srgb,var(--m-c) 24%,transparent);--m-marca:var(--m-claro);--m-inicio:color-mix(in srgb,var(--m-c) 46%,transparent);--m-pri:var(--m-claro);--m-banda:.03}
+html[data-min="agate"].role-organize{--m-a:.9}
+html[data-min="agate"] .nx-tab svg,html[data-min="agate"] .nx-tb-btn svg{color:var(--m-claro)}
+/* Con el acrílico de Windows (material nativo) la ventana tiene las esquinas de DWM y el fondo ya llega desenfocado:
+   se respeta su radio y el vidrio deja ver más. */
+html[data-min][data-material="native"]{--m-a:.5!important}
+html[data-min][data-material="native"] .nx-card.glass:not(.nx-taskbar){border-radius:var(--nx-r-card)!important}
+/* ── 5. Diamante Nítido: transparente; un filo de luz blanca y dos cortes como facetas, con un destello en la esquina ── */
+html[data-min="clear"]{--m-r:20px;--m-w:1.25px;--m-a:max(.62,var(--nx-glass-opacity,.62));--nx-ink-2:#fff!important;--nx-ink-3:#fff!important;--m-body:linear-gradient(180deg,rgba(8,14,28,var(--m-a)),rgba(4,8,18,calc(var(--m-a) + .06)));
+ --m-rim:linear-gradient(160deg,#fff 0,rgba(255,255,255,.6) 16%,rgba(200,230,255,.2) 40%,rgba(255,255,255,.16) 70%,rgba(220,240,255,.75) 100%);
+ --m-luz:radial-gradient(16px 16px at 16px 10px,rgba(255,255,255,.55),transparent),linear-gradient(118deg,transparent 60%,rgba(255,255,255,.1) 60.15%,rgba(255,255,255,.025) 67%,transparent 67.15%),linear-gradient(118deg,transparent 71%,rgba(214,236,255,.075) 71.15%,transparent 75%),linear-gradient(180deg,rgba(255,255,255,.06),transparent 40px);
+ --m-sel:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,.06));--m-sel-s:inset 0 1px 0 rgba(255,255,255,.8),inset 0 0 0 1px rgba(255,255,255,.16);--m-marca:#e8f6ff;--m-pri:linear-gradient(180deg,#fff,#d8ecff);
+ --m-inicio:linear-gradient(180deg,rgba(255,255,255,.28),rgba(255,255,255,.06));--m-inicio-s:inset 0 1px 0 #fff,inset 0 0 0 1px rgba(255,255,255,.2);--m-banda:.04}
+html[data-min="clear"].role-organize{--m-a:max(.82,var(--nx-glass-opacity,.82))}
+/* ── 6. Selenita Bruma: vidrio lechoso y satinado; una bruma perlada que nace arriba ── */
+html[data-min="frost"]{--m-r:26px;--m-w:1px;--m-a:max(.86,var(--nx-glass-opacity,.86));--m-body:linear-gradient(180deg,rgba(62,72,92,var(--m-a)),rgba(38,44,58,var(--m-a)));
+ --m-rim:linear-gradient(180deg,rgba(255,255,255,.6),rgba(255,255,255,.16) 60%,rgba(255,255,255,.26));
+ --m-luz:radial-gradient(120% 70px at 50% 0,rgba(236,240,252,.2),transparent 80%),radial-gradient(60% 50px at 80% 100%,rgba(255,240,250,.06),transparent);--m-in:inset 0 0 26px rgba(240,244,255,.09),inset 0 1px 0 rgba(255,255,255,.18);
+ --m-sel:linear-gradient(180deg,rgba(255,255,255,.2),rgba(255,255,255,.1));--m-sel-s:inset 0 0 0 1px rgba(255,255,255,.14);--m-marca:#f1f3fa;--m-pri:#f3f5fb;
+ --m-inicio:rgba(255,255,255,.16);--m-inicio-s:inset 0 1px 0 rgba(255,255,255,.4);--m-banda:.05}
+html[data-min="frost"].role-organize{--m-a:max(.92,var(--nx-glass-opacity,.92))}
+/* ── 7. Zafiro Marea: azul que vira a violeta; la luz entra desde abajo en ondas, como el reflejo del agua ── */
+html[data-min="reflect"]{--m-r:24px;--m-w:1.5px;--m-a:max(.8,var(--nx-glass-opacity,.8));--m-body:linear-gradient(165deg,rgba(16,38,104,var(--m-a)),rgba(8,16,54,var(--m-a)) 55%,rgba(28,16,78,var(--m-a)));
+ --m-rim:linear-gradient(135deg,#a9ccff,rgba(90,130,255,.4) 35%,rgba(120,90,255,.34) 65%,#c9a3ff);
+ --m-luz:radial-gradient(130% 60px at 28% 100%,rgba(90,160,255,.42),transparent),radial-gradient(90% 40px at 80% calc(100% - 24px),rgba(160,110,255,.34),transparent),radial-gradient(80% 30px at 52% calc(100% - 58px),rgba(120,190,255,.14),transparent),linear-gradient(176deg,transparent 62%,rgba(140,200,255,.1) 62.4%,transparent 66%),radial-gradient(60% 56px at 20% 0,rgba(180,210,255,.26),transparent);
+ --m-sel:radial-gradient(70% 60% at 50% 112%,rgba(110,170,255,.6),transparent),rgba(90,130,255,.14);--m-sel-s:inset 0 0 0 1px rgba(140,180,255,.36),inset 0 1px 0 rgba(220,235,255,.3);--m-marca:#b3d2ff;--m-pri:linear-gradient(100deg,#a9ccff,#cbb0ff);
+ --m-inicio:radial-gradient(72% 70% at 50% 110%,rgba(120,180,255,.8),transparent),rgba(80,120,255,.2);--m-inicio-s:inset 0 0 0 1px rgba(140,190,255,.5);--m-banda:.05}
+html[data-min="reflect"].role-organize{--m-a:max(.9,var(--nx-glass-opacity,.9))}
+/* filo de NexDock Obsidian */
+html[data-min] .nx-shape-bits{z-index:3}
+html[data-min] .nx-shape-view{background:linear-gradient(100deg,#151a2c,#39446a 60%,#6f7ba8)!important}
+html[data-min] .nx-shape-view .nx-ob-fill{fill:rgba(6,8,16,.6)}
+html[data-min="agate"] .nx-shape-view .nx-ob-fill{fill:var(--m-c-top)}
+html[data-min].nx-app .nx-choice>button:not([aria-checked=true]){border-color:transparent!important;box-shadow:none!important;background:none!important}
+html[data-min] .nx-group.nx-immediate svg,html[data-min] .nx-shape-text svg{color:var(--m-marca,#fff)!important}
+
+/* Muestras de los acabados en Apariencia › Estilos y materiales */
+.nx-app .nx-glasses :is([data-glass-option="dew"],[data-glass-option="onyx"],[data-glass-option="opal"],[data-glass-option="agate"]) .nx-preset-glass{border:1.5px solid transparent;border-radius:14px}
+.nx-app .nx-glasses [data-glass-option="dew"] .nx-preset-glass{background:radial-gradient(60% 40% at 20% 0,rgba(255,255,255,.2),transparent) padding-box,rgba(2,5,12,.62) padding-box,conic-gradient(from 296deg,#fff,rgba(255,255,255,.2) 50deg,rgba(255,255,255,.16) 130deg,#fff 180deg,rgba(255,255,255,.2) 228deg,#fff) border-box}
+.nx-app .nx-glasses [data-glass-option="onyx"] .nx-preset-glass{background:radial-gradient(44% 40% at 50% 0,rgba(255,214,160,.32),transparent) padding-box,rgba(7,7,9,.86) padding-box,radial-gradient(46% 70% at 50% 0,#fff,#ffd6a0 40%,rgba(255,255,255,.08) 100%) border-box}
+.nx-app .nx-glasses [data-glass-option="opal"] .nx-preset-glass{background:rgba(8,10,22,.7) padding-box,radial-gradient(70% 80% at 100% 0,#ffe0ad,#ff8fc0 30%,#b48cff 50%,transparent 80%) border-box,radial-gradient(70% 80% at 0 100%,#b4fff0,#8ea4ff 40%,transparent 80%) border-box,linear-gradient(rgba(255,255,255,.25) 0 0) border-box}
+.nx-app .nx-glasses [data-glass-option="agate"] .nx-preset-glass{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 40%,#031012),color-mix(in srgb,var(--accent) 22%,#03090c)) padding-box,linear-gradient(180deg,color-mix(in srgb,var(--accent) 50%,#fff),color-mix(in srgb,var(--accent) 30%,transparent)) border-box}
+/* Los tres básicos solo cambian de vidrio con el tema oscuro: su muestra también. */
+html[data-theme="dark"].nx-app .nx-glasses :is([data-glass-option="clear"],[data-glass-option="frost"],[data-glass-option="reflect"]) .nx-preset-glass{border:1.5px solid transparent;border-radius:14px}
+html[data-theme="dark"].nx-app .nx-glasses [data-glass-option="clear"] .nx-preset-glass{background:radial-gradient(10px 10px at 12px 8px,rgba(255,255,255,.6),transparent) padding-box,linear-gradient(118deg,transparent 58%,rgba(255,255,255,.14) 58.4%,rgba(255,255,255,.03) 68%,transparent 68.4%) padding-box,rgba(6,11,23,.66) padding-box,linear-gradient(160deg,#fff,rgba(200,230,255,.2) 40%,rgba(220,240,255,.75)) border-box}
+html[data-theme="dark"].nx-app .nx-glasses [data-glass-option="frost"] .nx-preset-glass{background:radial-gradient(120% 60% at 50% 0,rgba(236,240,252,.24),transparent 80%) padding-box,linear-gradient(180deg,rgba(62,72,92,.9),rgba(38,44,58,.9)) padding-box,linear-gradient(180deg,rgba(255,255,255,.6),rgba(255,255,255,.16) 60%,rgba(255,255,255,.26)) border-box}
+html[data-theme="dark"].nx-app .nx-glasses [data-glass-option="reflect"] .nx-preset-glass{background:radial-gradient(120% 50% at 28% 100%,rgba(90,160,255,.5),transparent) padding-box,radial-gradient(80% 40% at 80% 90%,rgba(160,110,255,.4),transparent) padding-box,linear-gradient(165deg,rgba(16,38,104,.86),rgba(8,16,54,.86) 55%,rgba(28,16,78,.86)) padding-box,linear-gradient(135deg,#a9ccff,rgba(90,130,255,.4) 35%,rgba(120,90,255,.34) 65%,#c9a3ff) border-box}
+@media (forced-colors: active){.nx-app .nx-glasses [data-glass-option] .nx-preset-glass{border-color:CanvasText;background:none}}

@@ -38,12 +38,14 @@ export async function glass2(t) {
   const off = await material();
   check("G2 nativo con la transparencia de Windows desactivada → cristal estándar, con motivo", off[0] === "glass" && off[1] === "transparency-off", JSON.stringify(off));
   check("G2 el respaldo conserva el radio del cristal", (await radius(".nx-card")) >= 12);
-  await open(`floating=${G(1)}&n=40&native=on&${ui({ material: "native" })}`);
+  await open(`floating=${G(1)}&n=40&native=on&${ui({ material: "native", look: JSON.stringify({ v: 1, glass: "clear" }) })}`);
   await until(async () => (await material())[0] === "native", "El material nativo no se aplicó con el host disponible.");
   check("G2 nativo disponible → data-material=native", (await material())[0] === "native");
   check("G2 en nativo la tarjeta usa el radio de DWM (8 px)", (await radius(".nx-card")) === 8, String(await radius(".nx-card")));
-  const nativeWash = await read(`getComputedStyle(document.querySelector(".nx-card")).backgroundColor`);
-  check("G2 en nativo el velo es más translúcido que el cristal", /rgba\([^)]*0\.[0-6]\d*\)/.test(nativeWash), nativeWash);
+  // El velo puede ser un color o, en los acabados minerales (ADR-027), un degradado: todas sus capas, translúcidas.
+  const nativeWash = await read(`(() => { const s = getComputedStyle(document.querySelector(".nx-card")); return s.backgroundColor + " " + s.backgroundImage; })()`);
+  const washAlphas = [...nativeWash.matchAll(/rgba\([^)]*?([\d.]+)\)/g)].map((m) => +m[1]).filter((a) => a > 0);
+  check("G2 en nativo el velo es más translúcido que el cristal", washAlphas.length > 0 && Math.max(...washAlphas) < 0.7, nativeWash);
   await open(`floating=${G(1)}&n=40&native=on&${ui({ material: "system" })}`);
   await until(async () => (await material())[0] === "native", "Automático no eligió el nativo disponible.");
   check("G2 «Automático» usa el nativo cuando Windows lo permite", true);

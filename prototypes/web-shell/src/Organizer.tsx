@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Folder, FileText, LayoutGrid, LocateFixed, Palette, RefreshCw, Search, SearchX, Settings2, Shapes, Users, X } from "lucide-react";
+import { Eye, EyeOff, Folder, FileText, LayoutGrid, LocateFixed, Palette, RefreshCw, Search, SearchX, Settings2, Shapes, Users, X } from "lucide-react";
 import {
   DEFAULT_UI,
   native,
@@ -11,17 +11,22 @@ import {
   type Ui,
 } from "./bridge";
 import { useAppearance } from "./ui/appearance";
-import { AppearancePanel, isDirty, type SectionId } from "./ui/AppearancePanel";
+import { AppearancePanel, confirmTaskbar, isDirty, type SectionId } from "./ui/AppearancePanel";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { UpdatesSection } from "./ui/UpdatesSection";
+import { DockStep, ThemeStep, TourCard, TourOffer, type WelcomeStage } from "./ui/Welcome";
+import { setSpot } from "./ui/tour";
+import { tourSteps, stepForTab } from "./engine/tour";
+import type { TaskbarMode } from "./engine/taskbar";
 import { OPEN_TAB_KEY } from "./Dock";
 import { STANDARD_SIZE } from "./engine/layout";
+import { equalizeMessage, equalizeScope } from "./engine/equalize";
 import { FRAME_SIZES, normalizeLook, serializeLook, type FrameClass, type Sizing } from "./engine/look";
 import { overlaps, planArrangement, undoMoves, type ArrangePlan, type Geometry, type Move } from "./engine/arrange";
 
 const SIZING_TEXT: Record<Sizing, { name: string; text: string }> = {
   uniform: { name: "Uniforme", text: "Todos los contenedores toman el tamaño de la clase elegida y no se redimensionan a mano." },
-  adaptive: { name: "Adaptativo", text: "El alto se ajusta a las filas ocupadas sin pasar del tamaño que les diste. Con varias páginas se mantiene el alto completo, así que cambiar de página no produce saltos." },
+  adaptive: { name: "Adaptativo", text: "El alto sigue a los elementos y tú eliges el ancho. El contenedor crece y aparta a los de debajo mientras quepa en la pantalla; solo entonces usa páginas." },
   custom: { name: "Personalizado", text: "Cada contenedor conserva el tamaño que le des con el tirador." },
 };
 const FRAME_TEXT: Record<FrameClass, string> = { compact: "Compacto", standard: "Estándar", large: "Amplio" };
@@ -69,7 +74,119 @@ export function Organizer() {
   const [section, setSection] = useState<SectionId>("styles");
   const [lookContainer, setLookContainer] = useState<string | null>(null);
   const dirty = isDirty(ui, draft);
-  const look = useAppearance(draft ?? data?.ui);
+  // Welcome (theme, NexDock, offer of a tour) and step of the tour. Its drafts are its own: they never mix with Apariencia's.
+  const [welcome, setWelcome] = useState<WelcomeStage>();
+  const [dockMode, setDockMode] = useState<TaskbarMode>();
+  const [dockProblem, setDockProblem] = useState("");
+  const [trial, setTrial] = useState<Ui>();
+  const [saving, setSaving] = useState(false);
+  const [tour, setTour] = useState<number>();
+  const look = useAppearance((welcome ? trial : draft) ?? data?.ui);
+  const current = useMemo(() => normalizeLook(ui.look, ui), [ui]);
+  const mark = data ? current.welcome : undefined;
+  const steps = useMemo(() => tourSteps(current.taskbar.mode), [current.taskbar.mode]);
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (!mark || greeted.current) return;
+    greeted.current = true;
+    setWelcome(mark === "pending" ? "theme" : mark);
+  }, [mark]);
+
+  /**
+   * Saves what was confirmed and where a first start would resume (`stage`; none = it is over). Nothing is written
+   * when there is nothing to save. A NexDock mode counts only once NexDock confirms it: otherwise the previous one
+   * is put back and the reason is thrown.
+   */
+  async function settle(confirmed: { theme?: Ui; mode?: TaskbarMode } = {}, stage?: "dock" | "offer") {
+    const now = (await request<Manifest>("manifest", {})).ui ?? DEFAULT_UI;
+    const stored = normalizeLook(now.look, now);
+    const { theme: chosen, mode } = confirmed;
+    if (!chosen && !mode && !stored.welcome) return;
+    const next = { ...stored };
+    if (chosen) {
+      const { theme, preset, opacity, reflections, shadow, radius, profile } = normalizeLook(chosen.look, chosen);
+      Object.assign(next, { theme, preset, opacity, reflections, shadow, radius, profile });
+    }
+    if (mode) next.taskbar = { ...stored.taskbar, mode };
+    if (stored.welcome && stage) next.welcome = stage;
+    else delete next.welcome;
+    const material = chosen?.material ?? now.material;
+    await act("setUi", { ui: { ...now, material, look: serializeLook(next) } });
+    if (!mode || mode === stored.taskbar.mode) return;
+    try {
+      await confirmTaskbar(next);
+    } catch (e) {
+      await act("setUi", { ui: { ...now, material, look: serializeLook({ ...next, taskbar: stored.taskbar, welcome: stored.welcome }) } });
+      throw e;
+    }
+  }
+  const step = (fn: () => Promise<void>) =>
+    sh.run(async () => {
+      setSaving(true);
+      try {
+        await fn();
+      } finally {
+        setSaving(false);
+      }
+    });
+  const leaveTheme = (chosen?: Ui) =>
+    step(async () => {
+      await settle({ theme: chosen }, "dock");
+      setTrial(undefined);
+      setWelcome("dock");
+    });
+  const leaveDock = (mode?: TaskbarMode) =>
+    step(async () => {
+      setDockProblem("");
+      try {
+        await settle({ mode }, "offer");
+      } catch (e) {
+        if (!mode) throw e;
+        setDockMode(undefined);
+        setDockProblem(String(e).includes("taskbar-agent") ? "el servicio de NexDock que habla con Windows no responde." : "NexDock no confirmó el cambio.");
+        return;
+      }
+      setDockMode(undefined);
+      setWelcome("offer");
+    });
+  /** Ends the welcome or the tour and leaves the manager window as always. */
+  function endWelcome(focusTab = true) {
+    if (saving) return;
+    sh.run(() => settle());
+    setTrial(undefined);
+    setDockMode(undefined);
+    setDockProblem("");
+    setWelcome(undefined);
+    setTour(undefined);
+    if (focusTab) requestAnimationFrame(() => document.querySelector<HTMLElement>('.nx-tab[aria-selected="true"]')?.focus());
+  }
+  function goStep(n: number) {
+    const to = steps[n];
+    setWelcome(undefined);
+    setTour(n);
+    setTab(to.tab);
+    if (to.section) setSection(to.section);
+  }
+  /** From Configuración. The welcome previews themes, so a pending change of Apariencia has to be resolved first. */
+  function replay() {
+    const start = () => {
+      setDraft(undefined);
+      setTour(undefined);
+      setWelcome("theme");
+    };
+    if (!dirty) return start();
+    sh.ask({ title: "Hay cambios de apariencia sin aplicar. ¿Descartarlos y ver la bienvenida?", confirm: "Descartar y continuar", apply: async () => start() });
+  }
+  // Opening another section by hand takes the tour with it.
+  useEffect(() => {
+    setTour((n) => (n === undefined ? n : stepForTab(steps, tab, n)));
+  }, [tab]);
+
+  // Asking for a section from NexDock or a container closes the welcome instead of being hidden by it.
+  const asked = useRef(() => {});
+  asked.current = () => {
+    if (welcome) endWelcome(false);
+  };
 
   // The dock asks for a tab through shared storage; honour it on load and while open.
   useEffect(() => {
@@ -83,6 +200,7 @@ export function Organizer() {
           setLookContainer(extra);
         }
         localStorage.removeItem(OPEN_TAB_KEY);
+        asked.current();
       }
     };
     read();
@@ -96,20 +214,27 @@ export function Organizer() {
       if (e.key !== "Escape") return;
       e.preventDefault();
       if (sh.form) sh.setForm(undefined);
+      else if (welcome || tour !== undefined) endWelcome();
       else close();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [sh.form, dirty]);
+  }, [sh.form, dirty, welcome, tour, data, saving]);
 
   /** Closing with pending appearance changes asks first; discarding leaves nothing persisted. */
   function close() {
-    if (!dirty) return sh.run(() => native("dismiss"));
+    if (!dirty)
+      return sh.run(async () => {
+        setSpot(null);
+        if (welcome || tour !== undefined) await settle();
+        await native("dismiss");
+      });
     sh.ask({
       title: "Hay cambios de apariencia sin aplicar. ¿Descartarlos y cerrar?",
       confirm: "Descartar y cerrar",
       apply: async () => {
         setDraft(undefined);
+        if (tour !== undefined) await settle();
         await native("dismiss");
       },
     });
@@ -122,7 +247,12 @@ export function Organizer() {
 
   const active = data?.profile;
   const act = (op: string, fields: Fields & { category?: boolean } = {}) =>
-    request(op, { profile: active, ...fields }).then(() => sh.setError(""));
+    request(op, { profile: active, ...fields }).then(async () => {
+      sh.setError("");
+      // Preferences: what is saved is read back before the caller goes on. Otherwise the next edit started from the
+      // previous values and, once applied, undid the change just made.
+      if (op === "setUi") setData(await request<Manifest>("manifest", {}));
+    });
   const rename = (title: string, current: string, op: string, fields: Fields) =>
     sh.ask({ title, value: current, confirm: "Guardar", apply: (name) => act(op, { ...fields, name }) });
   const remove = (title: string, op: string, fields: Fields) => sh.ask({ title, confirm: "Quitar", apply: () => act(op, fields) });
@@ -138,7 +268,15 @@ export function Organizer() {
           <X />
         </Button>
       </header>
-      <nav className="nx-tabs" role="tablist" aria-label="Secciones">
+      {welcome === "theme" && data && (
+        <ThemeStep saved={ui} draft={trial} setDraft={setTrial} busy={saving} onContinue={() => leaveTheme(trial)} onSkip={() => leaveTheme()} />
+      )}
+      {welcome === "dock" && data && (
+        <DockStep data={data} ui={ui} mode={dockMode} setMode={setDockMode} busy={saving} problem={dockProblem}
+          onBack={() => setWelcome("theme")} onContinue={() => leaveDock(dockMode)} onSkip={() => { setDockMode(undefined); leaveDock(); }} />
+      )}
+      {welcome === "offer" && <TourOffer steps={steps.length} onBack={() => setWelcome("dock")} onStart={() => goStep(0)} onSkip={() => endWelcome()} />}
+      {!welcome && <nav className="nx-tabs" role="tablist" aria-label="Secciones">
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -165,8 +303,8 @@ export function Organizer() {
             {t.id === "look" && dirty && <span className="nx-pending" aria-label="cambios sin aplicar" />}
           </button>
         ))}
-      </nav>
-      <section id="nx-panel" className="nx-panelbody" role="tabpanel" aria-labelledby={"tab-" + tab}>
+      </nav>}
+      {!welcome && <section id="nx-panel" className="nx-panelbody" role="tabpanel" aria-labelledby={"tab-" + tab}>
         {!data && !sh.error && <p role="status">Cargando biblioteca…</p>}
         {data && tab === "search" && <SearchTab data={data} act={act} sh={sh} />}
         {data && tab === "containers" && <ContainersTab data={data} act={act} sh={sh} rename={rename} />}
@@ -179,16 +317,33 @@ export function Organizer() {
             fallback={look?.resolved.fallback ?? null} compensated={!!look?.resolved.tokens?.compensated} alpha={look?.resolved.tokens?.alpha ?? 1}
             section={section} setSection={setSection} container={lookContainer} setContainer={setLookContainer} />
         )}
-        {tab === "settings" && <UpdatesSection sh={sh} />}
-      </section>
-      <footer className="nx-foot">
+        {tab === "settings" && (
+          <>
+            <div className="nx-group">
+              <h3>Bienvenida y recorrido</h3>
+              <p className="nx-note" style={{ margin: 0 }}>Elige el tema otra vez y recorre las partes principales. Tu configuración se conserva.</p>
+              <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
+                <button type="button" className="nx-btn" id="nx-welcome-again" onClick={replay}>
+                  Volver a ver la bienvenida
+                </button>
+                <button type="button" className="nx-btn" onClick={() => goStep(0)}>
+                  Solo el recorrido
+                </button>
+              </div>
+            </div>
+            <UpdatesSection sh={sh} />
+          </>
+        )}
+      </section>}
+      {!welcome && tour !== undefined && <TourCard steps={steps} step={tour} onStep={goStep} onEnd={() => endWelcome()} />}
+      {!welcome && <footer className="nx-foot">
         <button type="button" className="nx-btn" onClick={() => sh.run(() => native("recover"))}>
           Recuperar ventanas
         </button>
         <button type="button" className="nx-btn" onClick={() => sh.run(() => native("quit"))}>
           Salir
         </button>
-      </footer>
+      </footer>}
       {sh.dialog}
       {sh.toasts}
       {sh.error && (
@@ -497,7 +652,7 @@ function ArrangeGroup({ sh }: { sh: Shell }) {
         </>
       ) : (
         <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
-          <button type="button" className="nx-btn primary" onClick={open}>
+          <button type="button" className="nx-btn" onClick={open}>
             Vista previa de la distribución…
           </button>
           <button type="button" className="nx-btn" disabled={!undo} onClick={restore}>
@@ -514,69 +669,104 @@ function ContainersTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh
   const [selected, setSelected] = useState<string[]>([]);
   const [reference, setReference] = useState("");
   const visible = useMemo(() => data.groups.filter((g) => g.shown), [data.groups]);
-  const targets = selected.length ? selected : visible.map((g) => g.id);
+  // Only visible containers count: a container picked earlier may have been hidden, deleted or left with its profile.
+  const scope = equalizeScope(visible.map((g) => g.id), selected, reference);
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const equalize = (op: "standard" | "match") =>
     sh.run(async () => {
-      await invoke("layout", { op, targets, reference: op === "match" ? reference || null : null });
-      sh.toast(op === "standard" ? "Tamaño estándar aplicado." : "Tamaños igualados.");
+      const done = await invoke<{ resized?: number } | null>("layout", { op, targets: scope.targets, reference: op === "match" ? scope.reference || null : null });
+      const message = equalizeMessage(op, done?.resized);
+      sh.toast(message.text, message.changed ? {} : { kind: "error" });
     });
 
+  const count = scope.selected.length;
+  const hidden = data.groups.length - visible.length;
+  // Presentation only: the selection, the reference and what the buttons send all come from `scope` above.
+  const target = count ? (count === 1 ? "1 contenedor seleccionado" : `${count} contenedores seleccionados`) : `todos los visibles (${visible.length})`;
+  const refName = visible.find((g) => g.id === scope.reference)?.name;
   return (
     <>
-      <div className="nx-group">
-        <h3>Contenedores</h3>
-        {data.groups.map((g) => (
-          <div className="nx-line setting" key={g.id}>
-            <input
-              type="checkbox"
-              aria-label={"Seleccionar " + g.name}
-              checked={selected.includes(g.id)}
-              disabled={!g.shown}
-              onChange={() => toggle(g.id)}
-            />
-            <span className="grow">{g.name}</span>
-            <button type="button" className="nx-btn" onClick={() => sh.run(() => act("show", { target: g.id, flag: !g.shown }))}>
-              {g.shown ? "Ocultar" : "Mostrar"}
+      <section className="nx-group nx-cl" aria-labelledby="nx-h-containers">
+        <div className="nx-cl-head">
+          <h3 id="nx-h-containers">Contenedores</h3>
+          <span className="nx-cl-count" aria-live="polite">
+            {visible.length} visible{visible.length === 1 ? "" : "s"}
+            {hidden ? ` · ${hidden} oculto${hidden === 1 ? "" : "s"}` : ""}
+            {count ? <strong> · {count} seleccionado{count === 1 ? "" : "s"}</strong> : null}
+          </span>
+          {count > 0 && (
+            <button type="button" className="nx-cl-link" onClick={() => setSelected([])}>
+              Quitar selección
             </button>
-          </div>
-        ))}
+          )}
+        </div>
+        <ul className="nx-cl-list" aria-label="Contenedores" data-many={data.groups.length > 8 || undefined}>
+          {data.groups.map((g) => {
+            const checked = g.shown && selected.includes(g.id);
+            return (
+              <li key={g.id} className="nx-cl-row" data-selected={checked || undefined} data-hidden={!g.shown || undefined}>
+                <label className="nx-cl-pick" title={g.shown ? g.name : `${g.name} · oculto: muéstralo para seleccionarlo`}>
+                  <input type="checkbox" aria-label={"Seleccionar " + g.name} checked={checked} disabled={!g.shown} onChange={() => toggle(g.id)} />
+                  <span className="nx-cl-name">{g.name}</span>
+                </label>
+                <button
+                  type="button"
+                  className="nx-cl-vis"
+                  aria-pressed={g.shown}
+                  aria-label={(g.shown ? "Ocultar " : "Mostrar ") + g.name}
+                  title={g.shown ? "Visible en el escritorio · pulsa para ocultarlo" : "Oculto · pulsa para mostrarlo"}
+                  onClick={() => sh.run(() => act("show", { target: g.id, flag: !g.shown }))}
+                >
+                  {g.shown ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+                  <span>{g.shown ? "Visible" : "Oculto"}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
         <div>
           <button type="button" className="nx-btn" onClick={() => rename("Crear contenedor", "", "createGroup", {})}>
             ＋ Nuevo contenedor
           </button>
         </div>
-      </div>
-      <SizingGroup data={data} act={act} sh={sh} />
-      <ArrangeGroup sh={sh} />
-      {!uniform && <div className="nx-group">
-        <h3>Mismo tamaño para varios</h3>
-        <p className="nx-note" style={{ margin: 0 }}>
-          El tamaño estándar es {STANDARD_SIZE.width} × {STANDARD_SIZE.height} y se adapta a la escala de cada pantalla.
-          {selected.length ? ` Se aplica a los ${selected.length} seleccionados.` : " Sin selección, se aplica a todos los visibles."}
+      </section>
+      {!uniform && <section className="nx-group nx-eq" aria-labelledby="nx-h-equalize">
+        <h3 id="nx-h-equalize">Mismo tamaño para varios</h3>
+        <p className="nx-eq-target" aria-live="polite">
+          Se aplica a <strong>{target}</strong>
+          {!count && visible.length > 1 && <span className="nx-note"> · marca contenedores en la lista para elegir solo algunos</span>}
         </p>
-        <div className="nx-line">
-          <label className="grow" htmlFor="nx-ref">
-            Tomar como medida
-          </label>
-          <select id="nx-ref" value={reference} onChange={(e) => setReference(e.target.value)}>
-            <option value="">Tamaño estándar</option>
-            {visible.map((g) => (
-              <option key={g.id} value={g.id}>
-                Igual que «{g.name}»
-              </option>
-            ))}
+        <div className="nx-eq-ref">
+          <label htmlFor="nx-ref">Medida de referencia</label>
+          <select id="nx-ref" value={scope.reference} onChange={(e) => setReference(e.target.value)}>
+            <option value="">Tamaño estándar · {STANDARD_SIZE.width} × {STANDARD_SIZE.height}</option>
+            {visible.length > 0 && (
+              <optgroup label="Igual que el contenedor">
+                {visible.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
-        <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
-          <button type="button" className="nx-btn primary" data-action="equalize" disabled={!visible.length} onClick={() => equalize(reference ? "match" : "standard")}>
+        <p className="nx-note" style={{ margin: 0 }}>
+          {refName
+            ? `Tomarán el tamaño actual de «${refName}». Posiciones y contenido no cambian.`
+            : "El tamaño estándar se adapta a la escala de cada pantalla. Posiciones y contenido no cambian."}
+        </p>
+        <div className="nx-actions nx-eq-actions">
+          <button type="button" className="nx-btn primary" data-action="equalize" disabled={!visible.length} onClick={() => equalize(scope.reference ? "match" : "standard")}>
             Igualar tamaños
           </button>
           <button type="button" className="nx-btn" disabled={!visible.length} onClick={() => equalize("standard")}>
             Restablecer estándar
           </button>
         </div>
-      </div>}
+      </section>}
+      <SizingGroup data={data} act={act} sh={sh} />
+      <ArrangeGroup sh={sh} />
     </>
   );
 }

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, ChevronLeft, ChevronRight, Folder, LayoutGrid, Pin, PinOff, Rocket, Search, Shapes, X } from "lucide-react";
+import { AppWindow, BatteryMedium, Bell, ChevronLeft, ChevronRight, File, Folder, FolderOpen, LayoutGrid, Link2, Network, PanelTop, Pin, PinOff, Rocket, Search, Shapes, SlidersHorizontal, Volume2, VolumeX, X } from "lucide-react";
 import { DEFAULT_UI, native, request, type GlobalResult, type Manifest } from "../bridge";
 import { normalizeLook, serializeLook } from "../engine/look";
 import { presentName } from "../engine/labels";
-import { baseName, clockParts, groupWindows, monthGrid, samePath, type AppEntry } from "../engine/taskbar";
+import { baseName, batteryView, clockParts, groupWindows, monthGrid, samePath, type AppEntry } from "../engine/taskbar";
 import { useAppearance } from "../ui/appearance";
 import { useShell } from "../ui/primitives";
 import { PANEL_KEY, taskbarCall, useTaskbar, type PanelPayload } from "./useTaskbar";
@@ -75,16 +75,21 @@ export function DockPanel() {
     const frame = requestAnimationFrame(() => (window.__nxPanelShown = { at, paint: Date.now() }));
     return () => cancelAnimationFrame(frame);
   }, [payload]);
+  // A material chosen while the panel waits hidden is already applied when it opens (no flash of the old one).
+  useEffect(() => {
+    if (sh.tick) request<Manifest>("manifest", {}).then(setManifest).catch(() => {});
+  }, [sh.tick]);
   useAppearance(manifest?.ui, { kind: "dock" });
   const ui = manifest?.ui ?? DEFAULT_UI;
   const look = normalizeLook(ui.look, ui);
   const entries = useMemo(() => groupWindows(live.windows, look.taskbar.pinned, look.taskbar.grouping), [live.windows, ui.look]);
   const run = (fn: () => Promise<unknown>, then = true) => sh.run(async () => { await fn(); if (then) close(); });
   const setPinned = (next: typeof look.taskbar.pinned) =>
-    run(() => request("setUi", { ui: { ...ui, look: serializeLook({ ...look, taskbar: { ...look.taskbar, pinned: next } }) } }));
+    run(() => request("setUi", { profile: manifest?.profile, ui: { ...ui, look: serializeLook({ ...look, taskbar: { ...look.taskbar, pinned: next } }) } }));
 
   let body: React.ReactNode = null;
   if (payload?.kind === "calendar") body = <Calendar />;
+  else if (payload?.kind === "system") body = <SystemPanel system={live.system} run={run} />;
   else if (payload?.kind === "search") body = <SearchPanel entries={entries} live={live} manifest={manifest} run={run} extensions={look.extensions} />;
   else if (payload?.kind === "windows" || payload?.kind === "menu") {
     const e = entries.find((x) => x.key === payload.app);
@@ -152,6 +157,61 @@ function Calendar() {
   );
 }
 
+/**
+ * More about the system: volume, network and battery as the agent reports them, and the doors to Windows' own panels
+ * (through their documented shortcuts). The tray icons of other applications stay in Windows: there is no supported
+ * way for another program to show them.
+ */
+function SystemPanel({ system, run }: { system: ReturnType<typeof useTaskbar>["system"]; run: (fn: () => Promise<unknown>, then?: boolean) => void }) {
+  const v = system?.volume;
+  const [level, setLevel] = useState<number>();
+  const timer = useRef(0);
+  const known = v?.available ? v.level : 0;
+  useEffect(() => setLevel(undefined), [known]);
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  if (!system) return <p className="nx-tb-empty" role="status">Estado del sistema no disponible.</p>;
+  const set = (n: number) => {
+    setLevel(n);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => run(() => taskbarCall("volume", { action: "set", value: n }), false), 60);
+  };
+  const n = system.network;
+  const bat = batteryView(system.battery);
+  const net = n.state === "disconnected" ? "Sin conexión" : n.state === "unknown" ? "Desconocida" : `${n.kind === "wifi" ? "Wi-Fi" : n.kind === "cellular" ? "Red móvil" : "Ethernet"} · ${n.state === "internet" ? "con Internet" : n.state === "constrained" ? "limitada" : "solo red local"}`;
+  const item = (icon: React.ReactNode, text: string, sub: string, call: () => Promise<unknown>) => (
+    <li>
+      <button type="button" className="nx-dp-item" onClick={() => run(call)}>{icon}<span className="nx-dp-text">{text}</span><small>{sub}</small></button>
+    </li>
+  );
+  return (
+    <section className="nx-dp-system" aria-label="Sistema">
+      <h2 className="nx-dp-title">Sistema</h2>
+      {v?.available ? (
+        <div className="nx-dp-volume">
+          <button type="button" className="nx-tb-btn" aria-label={v.muted ? "Activar sonido" : "Silenciar"} aria-pressed={v.muted} onClick={() => run(() => taskbarCall("volume", { action: "mute" }), false)}>{v.muted ? <VolumeX /> : <Volume2 />}</button>
+          <input ref={first} type="range" min={0} max={100} step={1} value={level ?? v.level} aria-label="Volumen" aria-valuetext={`${level ?? v.level} %`} style={{ ["--v" as string]: (level ?? v.level) + "%" }} onChange={(e) => set(Number(e.target.value))} />
+          <output>{level ?? v.level} %</output>
+        </div>
+      ) : (
+        <p className="nx-tb-empty">Sonido no disponible.</p>
+      )}
+      <ul className="nx-dp-list">
+        {item(<Network aria-hidden="true" />, "Red", net, () => taskbarCall("settings", { action: "network" }))}
+        {bat.kind !== "hidden" && item(<BatteryMedium aria-hidden="true" />, "Batería", bat.kind === "battery" ? bat.percent + " %" : "Desconocida", () => taskbarCall("settings", { action: "power" }))}
+        {item(<Volume2 aria-hidden="true" />, "Volumen por aplicación", "Configuración", () => taskbarCall("settings", { action: "volume" }))}
+      </ul>
+      <h3 className="nx-dp-sub">De Windows</h3>
+      <ul className="nx-dp-list">
+        {item(<SlidersHorizontal aria-hidden="true" />, "Ajustes rápidos", "Win + A", () => taskbarCall("shell", { action: "quick" }))}
+        {item(<Bell aria-hidden="true" />, "Notificaciones", "Win + N", () => taskbarCall("shell", { action: "notifications" }))}
+        {item(<PanelTop aria-hidden="true" />, "Iconos de la bandeja", "Win + B", () => taskbarCall("shell", { action: "tray" }))}
+      </ul>
+      <p className="nx-dp-note">Los iconos de la bandeja de otras aplicaciones siguen en la barra de Windows: Windows no permite mostrarlos en otra.</p>
+    </section>
+  );
+}
+
 function AppIcon({ entry, images }: { entry: AppEntry; images: Record<string, string> }) {
   const src = entry.icon ? images["icon:" + entry.icon] : undefined;
   return <span className="nx-tb-plate small">{src ? <img src={src} alt="" /> : <span className="nx-tb-letter">{entry.name.slice(0, 1)}</span>}</span>;
@@ -214,7 +274,7 @@ function AppMenu({ entry, images, pinned, setPinned, run }: {
             </button>
           </li>
         ) : (
-          <li role="none" className="nx-dp-note">Las aplicaciones empaquetadas no se pueden fijar todavía.</li>
+          <li role="none" className="nx-dp-note">Esta aplicación no se puede fijar: Windows no dice cómo volver a abrirla.</li>
         )}
         {entry.windows.length > 0 && (
           <li role="none">
@@ -234,29 +294,108 @@ function SearchPanel({ entries, live, manifest, run, extensions }: {
 }) {
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<GlobalResult>();
+  const [system, setSystem] = useState<SystemResult & { for: string }>();
+  const [systemError, setSystemError] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => input.current?.focus(), []);
-  const q = query.trim().toLowerCase();
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!q) return setFound(undefined);
-    const t = setTimeout(() => request<GlobalResult>("searchAll", { query: q, limit: 30 }).then(setFound).catch(() => setFound(undefined)), 180);
+    input.current?.focus();
+    // Empty query: NexCore reads Start's application list meanwhile (first letters do not wait for it).
+    void request("findSystem", { query: "" }).catch(() => undefined);
+  }, []);
+  const q = query.trim().toLowerCase();
+  // NexCore answers only for the active profile: requests that read or change the library carry it.
+  const profile = manifest?.profile;
+  useEffect(() => {
+    if (!q || !profile) return setFound(undefined);
+    const t = setTimeout(() => request<GlobalResult>("searchAll", { profile, query: q, limit: 30 }).then(setFound).catch(() => setFound(undefined)), 180);
     return () => clearTimeout(t);
+  }, [q, profile]);
+  useEffect(() => {
+    if (q.length < 2) return setSystem(undefined);
+    let live = true;
+    const t = setTimeout(
+      () =>
+        request<SystemResult>("findSystem", { query: q })
+          .then((r) => live && (setSystem({ ...r, for: q }), setSystemError(false)))
+          .catch(() => live && (setSystem(undefined), setSystemError(true))),
+      220,
+    );
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [q]);
+  // Real icons arrive after the results (NexCore reads them apart); a late answer of an older search is ignored.
+  const [icons, setIcons] = useState<Record<string, string | null>>({});
+  useEffect(() => {
+    if (!system) return;
+    const hits = [...system.apps.slice(0, 5), ...system.files.slice(0, 8)];
+    const known: Record<string, string | null> = {};
+    for (const h of hits) if (h.icon) known[h.token] = h.icon;
+    setIcons(known);
+    let left = hits.filter((h) => !h.icon).map((h) => h.token);
+    let live = true;
+    let timer = 0;
+    let tries = 0;
+    const poll = () =>
+      request<{ icons: Record<string, string | null>; pending: number }>("findIcons", { query: left.join(",") })
+        .then((r) => {
+          if (!live) return;
+          if (Object.keys(r.icons).length) setIcons((c) => ({ ...c, ...r.icons }));
+          left = left.filter((t) => !(t in r.icons));
+          if (r.pending > 0 && left.length && ++tries < 40) timer = window.setTimeout(poll, 100);
+        })
+        .catch(() => undefined);
+    if (left.length) void poll();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [system]);
+  const picture = (token: string) => (icons[token] ? "data:image/png;base64," + icons[token] : undefined);
+  const apps = system?.for === q ? system.apps.slice(0, 5) : [];
+  const files = system?.for === q ? system.files.slice(0, 8) : [];
+  const searching = q.length >= 2 && system?.for !== q && !systemError;
+  const open = (token: string, mode: "open" | "locate" = "open") => run(() => request("openFound", { name: token, mode }));
+  /** ↓/↑ move between results; ↓ from the field goes to the first one; Esc in a result returns to the field. */
+  function keys(e: React.KeyboardEvent) {
+    const items = Array.from(list.current?.querySelectorAll<HTMLButtonElement>("button.nx-dp-item") ?? []);
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = e.key === "ArrowDown" ? Math.min(items.length - 1, at + 1) : at - 1;
+      if (next < 0) input.current?.focus();
+      else items[next]?.focus();
+    } else if (e.key === "Enter" && document.activeElement === input.current && items[0]) {
+      e.preventDefault();
+      items[0].click();
+    } else if (e.key === "Escape" && at >= 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      input.current?.focus();
+    }
+  }
   const has = (s: string) => s.toLowerCase().includes(q);
   const windows = q ? live.windows.filter((w) => has(w.title) || has(w.name)).slice(0, 8) : live.windows.slice(0, 6);
   const pinned = q ? entries.filter((e) => e.pinned && has(e.name)) : [];
   const containers = q ? (manifest?.groups ?? []).filter((g) => has(g.name)) : [];
   const categories = q ? (manifest?.categories ?? []).filter((c) => has(c.name)) : [];
   const items = found?.rows.slice(0, 12) ?? [];
-  const empty = q && !windows.length && !pinned.length && !containers.length && !categories.length && !items.length;
+  const empty = q && !searching && !windows.length && !pinned.length && !containers.length && !categories.length && !items.length && !apps.length && !files.length;
+  const kindName = (k: SystemHit["kind"]) => (k === "folder" ? "Carpeta" : k === "shortcut" ? "Acceso directo" : "Archivo");
   return (
-    <section className="nx-dp-search" aria-label="Buscar">
+    <section className="nx-dp-search" aria-label="Buscar" onKeyDown={keys}>
       <label className="nx-dp-field">
         <Search aria-hidden="true" />
-        <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar aplicaciones, ventanas, archivos y contenedores" aria-label="Buscar" />
+        <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar aplicaciones, archivos, ventanas y contenedores" aria-label="Buscar" aria-describedby="nx-dp-search-note" />
       </label>
-      <div className="nx-dp-results" role="list">
+      <div className="nx-dp-results" role="list" ref={list}>
         {empty && <p className="nx-tb-empty" role="status">Sin resultados para «{query}».</p>}
+        {searching && <p className="nx-tb-empty nx-dp-busy" role="status">Buscando en aplicaciones y archivos…</p>}
+        <Group title="Aplicaciones" show={apps.length > 0}>
+          {apps.map((a) => <Hit key={a.token} icon={picture(a.token)} glyph={<AppWindow />} title={a.name} sub="Aplicación" onClick={() => open(a.token)} />)}
+        </Group>
         <Group title={q ? "Ventanas abiertas" : "Ventanas recientes"} show={windows.length > 0}>
           {windows.map((w) => (
             <Hit key={w.id} icon={w.icon ? live.images["icon:" + w.icon] : undefined} title={w.title} sub={w.name} onClick={() => run(() => taskbarCall("activate", { id: w.id }))} />
@@ -273,16 +412,40 @@ function SearchPanel({ entries, live, manifest, run, extensions }: {
         <Group title="Categorías" show={categories.length > 0}>
           {categories.map((c) => <Hit key={c.id} glyph={<Shapes />} title={c.name} sub="Categoría de NexSpace" onClick={() => run(() => native("organize"))} />)}
         </Group>
+        <Group title="Archivos y carpetas" show={files.length > 0}>
+          {files.map((f) => (
+            <div className="nx-dp-hitrow" role="none" key={f.token}>
+              <Hit icon={picture(f.token)} glyph={f.kind === "folder" ? <Folder /> : f.kind === "shortcut" ? <Link2 /> : <File />} title={f.name} sub={`${kindName(f.kind)} · ${f.detail}`} onClick={() => open(f.token)} />
+              {f.kind !== "shortcut" && (
+                <button type="button" className="nx-dp-locate" aria-label={`Mostrar «${f.name}» en su carpeta`} title="Mostrar en su carpeta" onClick={() => open(f.token, "locate")}>
+                  <FolderOpen aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ))}
+        </Group>
         <Group title="Elementos de NexSpace" show={items.length > 0}>
           {items.map((h) => (
-            <Hit key={h.ownerId + h.row.id} icon={found?.art[h.row.key] ?? undefined} glyph={<Folder />} title={presentName(h.row, extensions).text} sub={h.owner}
-              onClick={() => run(() => request("open", { target: h.ownerId, category: h.isCategory, item: h.row.id }))} />
+            <Hit key={h.ownerId + h.row.id} icon={found?.art[h.row.key] ? "data:image/png;base64," + found.art[h.row.key] : undefined} glyph={<Folder />} title={presentName(h.row, extensions).text} sub={h.owner}
+              onClick={() => run(() => request("open", { profile, target: h.ownerId, category: h.isCategory, item: h.row.id }))} />
           ))}
         </Group>
       </div>
+      {q.length >= 2 && (
+        <p className="nx-dp-search-note" id="nx-dp-search-note">
+          {systemError
+            ? "No se pudo buscar fuera de NexSpace en este momento."
+            : system?.index === "unavailable"
+              ? "El índice de búsqueda de Windows no está disponible: solo se buscó en Escritorio, Descargas y Documentos."
+              : "Aplicaciones de Inicio · archivos del índice de Windows y de Escritorio, Descargas y Documentos."}
+        </p>
+      )}
     </section>
   );
 }
+
+interface SystemHit { token: string; kind: "file" | "folder" | "shortcut" | "app"; name: string; detail: string; path: string | null; source: "index" | "scan" | "start"; icon?: string | null }
+interface SystemResult { query: string; apps: SystemHit[]; files: SystemHit[]; index: "ok" | "unavailable" | "skipped"; appsSource: string }
 
 function Group({ title, show, children }: { title: string; show: boolean; children: React.ReactNode }) {
   if (!show) return null;

@@ -14,13 +14,22 @@ export async function glass32(t) {
   await until(async () => (await fits()).some((c) => Number(c.split(":")[2]) > 0), "sin petición de ajuste", 4000);
   const few = (await fits()).map((c) => Number(c.split(":")[2])).filter((n) => n > 0).pop();
   check("M1 con 3 elementos el contenedor pide el alto de una fila (≈ 142 px, nunca el marco completo)", few >= 132 && few <= 160, String(few));
-  await open(`floating=${G(1)}&n=60&frame=288&${ui({}, { sizing: "adaptive" })}`, 400, 288);
-  await delay(400);
-  const many = (await fits()).map((c) => Number(c.split(":")[2]));
-  check("M1 con varias páginas se mantiene el alto del marco (sin saltos al paginar)", many.length > 0 && many.every((n) => n <= 0), JSON.stringify(many));
+  // El quinto elemento abre una fila, no una página (con una ventana que todavía tiene el alto de una).
+  await open(`floating=${G(1)}&n=5&${ui({}, { sizing: "adaptive" })}`, 400, 146);
+  await until(async () => (await fits()).some((c) => Number(c.split(":")[2]) > 0), "sin petición de ajuste", 4000);
+  await delay(300);
+  const five = (await fits()).map((c) => Number(c.split(":")[2])).pop();
+  check("M1 con 5 elementos pide dos filas y no hay paginador", five > few + 60 && five < few + 110 && (await count(".nx-pager")) === 0 && (await count("[data-tile]")) === 5, `${few} → ${five}`);
+  await open(`floating=${G(1)}&n=60&${ui({}, { sizing: "adaptive" })}`, 400, 288);
+  await delay(500);
+  check("M1 con 60 elementos y pantalla libre pide las 4 filas por defecto y pagina", (await fits()).map((c) => Number(c.split(":")[2])).pop() > 400 && (await count(".nx-pager")) === 1 && (await count("[data-tile]")) === 16);
+  await open(`floating=${G(1)}&n=60&room=360&${ui({}, { sizing: "adaptive" })}`, 400, 360);
+  await until(async () => (await count(".nx-pager")) === 1, "sin paginador", 4000);
+  check("M1 solo pagina cuando la pantalla no da más alto", (await count("[data-tile]")) === 12, String(await count("[data-tile]")));
+  const asked = new Set(await fits()).size;
   await click('[data-pager-go="next"]');
   await delay(300);
-  check("M1 cambiar de página no pide otra altura", (await fits()).filter((c) => Number(c.split(":")[2]) > 0).length === 0);
+  check("M1 cambiar de página no pide otra altura", new Set(await fits()).size === asked);
   await open(`floating=${G(1)}&n=3&${ui({}, { sizing: "custom" })}`, 400, 288);
   await delay(300);
   check("M1 en modo personalizado no se ajusta la altura", (await fits()).every((c) => Number(c.split(":")[2]) <= 0), JSON.stringify(await fits()));
@@ -58,8 +67,10 @@ export async function glass32(t) {
 
   // ───────── M4 · Material ─────────
   await open(`floating=${G(1)}&n=12&${ui({}, { preset: "liquid" })}`, 400, 288);
-  const liquid = await read(`(() => { const c = document.querySelector(".nx-card"); const b = getComputedStyle(c, "::before"); return { ring: b.maskComposite || b.webkitMaskComposite || "", padding: b.paddingTop, depth: getComputedStyle(document.documentElement).getPropertyValue("--nx-depth").trim() }; })()`);
-  check("M4 Liquid: canto interior de 1 px y profundidad por tinte", liquid.padding === "1px" && liquid.depth.startsWith("linear-gradient"), JSON.stringify(liquid));
+  const liquid = await read(`(() => { const c = document.querySelector(".nx-card"); const b = getComputedStyle(c, "::before"); return { ring: b.maskComposite || b.webkitMaskComposite || "", padding: b.paddingTop, depth: getComputedStyle(document.documentElement).getPropertyValue("--nx-depth").trim(), min: document.documentElement.dataset.min ?? null }; })()`);
+  // 0.3.0-beta.2 · el canto superpuesto y la profundidad ensuciaban los bordes: los tres materiales usan un solo borde (U2).
+  // Los acabados minerales (ADR-027) dibujan un solo filo de luz, fino, en lugar del borde: sigue sin profundidad.
+  check("M4 Liquid: sin canto superpuesto ni profundidad (bordes limpios)", (liquid.padding === "0px" || (liquid.min !== null && parseFloat(liquid.padding) <= 2)) && liquid.depth === "none", JSON.stringify(liquid));
   await shot("lg32-liquid", "photo");
   await open(`floating=${G(1)}&n=12&${ui({}, { preset: "solid" })}`, 400, 288);
   check("M4 Solid no lleva profundidad ni canto", (await read(`getComputedStyle(document.documentElement).getPropertyValue("--nx-depth").trim()`)) === "none");

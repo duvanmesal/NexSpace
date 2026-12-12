@@ -37,6 +37,8 @@ export const DEFAULT_UI: Ui = {
 };
 export type Page = {
   multipleDisplays?: boolean;
+  /** The host found no room to keep this container apart from the others. */
+  crowded?: boolean;
   vertical: boolean;
   name: string;
   rows: Row[];
@@ -117,12 +119,25 @@ export const native = (op: string, extra: object = {}) => invoke("surface", { op
 export const request = <T,>(op: string, fields: object) => invoke<T>("library", { request: { op, ...fields } });
 
 export const messages: Record<string, string> = {
-  missing: "El recurso ya no está en su ubicación. Usa «Localizar…» en su menú para indicar dónde está ahora, o quita la referencia.",
+  missing: "El original ya no está en su ubicación y este elemento era un vínculo: NexSpace no tiene una copia. Usa «Localizar…» en su menú si lo moviste, recupéralo (por ejemplo, de la Papelera) o quita la referencia.",
+  "already-copied": "NexSpace ya guarda una copia de esta carpeta en este contenedor.",
   "target-missing": "El acceso directo existe, pero el programa o archivo al que apunta ya no está. Usa «Localizar…» para elegir el destino nuevo.",
   "already-imported": "Este elemento ya está importado en NexSpace.",
-  "import-folder": "Las carpetas no se importan: se mantienen como referencia a su ubicación original.",
+  "import-folder": "Las carpetas se importan con «Importar carpeta a NexSpace…» en su menú.",
+  "import-not-folder": "Este elemento no es una carpeta.",
+  "import-program-folder": "Parece la carpeta de instalación de un programa (o una carpeta del sistema): no se copia, porque dejaría de funcionar fuera de su sitio. Se mantiene como referencia.",
+  "import-system-folder": "No se puede importar una unidad completa, tu carpeta de usuario ni una carpeta que contiene los datos de NexSpace.",
+  "import-link-folder": "La carpeta es un enlace a otra ubicación; importa la carpeta real.",
+  "import-too-many": "La carpeta tiene más de 5000 archivos; se mantiene como referencia.",
+  "import-too-deep": "La carpeta tiene demasiados niveles de subcarpetas; se mantiene como referencia.",
+  "import-file-busy": "un archivo está en uso por otro programa o no se pudo leer.",
+  "import-source-changed": "la carpeta original cambió durante la copia (se borró o movió un archivo).",
+  "import-path-too-long": "una ruta es demasiado larga para Windows.",
+  "import-busy": "Ya hay una carpeta importándose. Espera a que termine.",
+  "copy-mismatch": "la copia no coincidía con el original al verificarla.",
+  "unknown-job": "La importación ya no está en curso.",
   "import-program": "Los programas no se copian (dejarían de funcionar fuera de su carpeta). Importa su acceso directo en su lugar.",
-  "import-too-large": "El archivo supera 25 MB; se mantiene como referencia.",
+  "import-too-large": "Es demasiado grande para importarlo (archivos: 25 MB; carpetas: 2 GB); se mantiene como referencia.",
   "import-network": "Los recursos de red no se importan; se mantienen como referencia.",
   "import-system": "Los recursos del sistema no se importan.",
   "import-failed": "No se pudo copiar el elemento. El original no se modificó.",
@@ -140,6 +155,9 @@ export const messages: Record<string, string> = {
   "not-found": "El contenedor está oculto o ya no existe.",
   "invalid-profile-name": "Escribe un nombre para el perfil visual.",
   "duplicate-profile-name": "Ya existe un perfil visual con ese nombre.",
+  "taskbar-agent": "Los cambios se guardaron, pero el servicio de NexDock que habla con Windows no responde, así que no están activos. Pulsa Aplicar otra vez o reinicia NexSpace.",
+  "taskbar-not-applied": "Los cambios se guardaron, pero NexDock no confirmó que los aplicó. Reinicia NexSpace si la barra sigue igual.",
   "invalid-profile": "El texto pegado no es un perfil visual exportado por NexSpace.",
 };
-export const describe = (e: unknown) => messages[String(e)] || "No se pudo completar la operación (" + String(e) + ").";
+/** A drop of several items reports «<failures> · <code>»: the last code explains it. */
+export const describe = (e: unknown) => messages[String(e)] || messages[String(e).replace(/^\d+ · /, "")] || "No se pudo completar la operación (" + String(e) + ").";

@@ -66,7 +66,7 @@ export type Scope = { kind: "global" | "dock" | "container"; id?: string };
 
 /** Every inline variable the look may set; cleared when the system takes over (high contrast). */
 const TOKEN_KEYS = new Set<string>();
-const DATA_KEYS = ["preset", "theme", "icons", "labels", "header", "indicators", "lookMotion"] as const;
+const DATA_KEYS = ["preset", "glass", "theme", "icons", "labels", "header", "indicators", "lookMotion", "neon", "min"] as const;
 
 const media = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
 export const systemDark = () => !media("(prefers-color-scheme: light)");
@@ -101,7 +101,9 @@ export function paint(target: HTMLElement, tokens: TokenResult | undefined) {
     style.setProperty(k, v);
   }
   for (const k of TOKEN_KEYS) if (!(k in tokens.vars)) style.removeProperty(k);
-  for (const k of DATA_KEYS) target.dataset[k] = tokens.data[k];
+  for (const k of DATA_KEYS)
+    if (k in tokens.data) target.dataset[k] = tokens.data[k];
+    else delete target.dataset[k];
   style.colorScheme = tokens.data.theme;
 }
 

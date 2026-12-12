@@ -70,6 +70,23 @@ public sealed class ManagedReferenceStore(string dataRoot)
         }
     }
 
+    /// <summary>
+    /// True when one of <paramref name="targets"/> already is <paramref name="original"/> or a copy imported from it,
+    /// so adding the same shortcut twice is reported as a duplicate instead of making a second copy.
+    /// </summary>
+    public bool HasCopyOf(IEnumerable<string> targets, string original)
+    {
+        string full;
+        try { full = Path.GetFullPath(original); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+        foreach (var target in targets)
+        {
+            if (string.Equals(target, full, StringComparison.OrdinalIgnoreCase)) return true;
+            if (IsManaged(target) && string.Equals(Origin(target)?.OriginalPath, full, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Removes a copy this store created in the current operation (used when the reference could not be saved).</summary>
     public void Discard(ImportedCopy copy)
     {

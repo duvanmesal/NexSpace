@@ -33,6 +33,19 @@ if (args is ["--backup-beta", var backupRoot, var fromVersion, var toVersion, va
 }
 // NexDock Taskbar 1.0: native agent (windows, media, system status) and the pilot's isolated test window.
 if (args.FirstOrDefault() == "--taskbar") { TaskbarAgent.Run(args); return; }
+// Practice of the taskbar replacement: proves the recovery with a window of its own; it never touches the Windows taskbar.
+if (args is ["--taskbar-guard", var guardJournal]) { TaskbarGuard.Run(guardJournal); return; }
+// Diagnostics: how the battery module classifies what Windows reports. "--power-probe" reads this PC; with three
+// arguments (PowerLineStatus, BatteryChargeStatus, BatteryLifePercent) it classifies simulated values.
+if (args is ["--power-probe", ..])
+{
+    var p = System.Windows.Forms.SystemInformation.PowerStatus;
+    object state = args.Length == 4
+        ? Battery.Classify(Enum.Parse<System.Windows.Forms.PowerLineStatus>(args[1]), (System.Windows.Forms.BatteryChargeStatus)int.Parse(args[2]), float.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture))
+        : Battery.Classify(p.PowerLineStatus, p.BatteryChargeStatus, p.BatteryLifePercent);
+    Console.WriteLine(JsonSerializer.Serialize(state));
+    return;
+}
 if (args.FirstOrDefault() == "--test-window") { TestWindow.Run(args); return; }
 if(args.FirstOrDefault() is "--floating" or "--prepare-floating"){ FloatingLibrary.Start(args,root); return; }
 var db = Path.Combine(root, "library.db");

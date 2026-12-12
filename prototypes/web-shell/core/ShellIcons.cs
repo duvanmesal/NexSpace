@@ -63,7 +63,7 @@ internal sealed class ShellIcons
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return "unknown"; }
     }
 
-    static string? Encode(Bitmap? bitmap)
+    internal static string? Encode(Bitmap? bitmap)
     {
         if (bitmap is null) return null;
         try

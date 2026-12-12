@@ -31,8 +31,13 @@ struct Runtime {
     hotkey: Mutex<bool>,
     serial: AtomicU64,
     gestures: Mutex<HashMap<String, Gesture>>,
-    /// Liquid Glass 3.2 · logical heights asked by containers in the adaptive mode (label → height).
-    fitted: Mutex<HashMap<String, f64>>,
+    /// Heights of the containers in the adaptive mode, by label.
+    fitted: Mutex<HashMap<String, Fit>>,
+    /// 0.3.0-beta.2 · where the user left each container and where it was placed to keep them apart (see `spacing`).
+    homes: Mutex<HashMap<String, Home>>,
+    /// The container dropped last, until the next layout uses it; and the ones left without room.
+    dropped: Mutex<Option<String>>,
+    crowded: Mutex<Vec<String>>,
     managed: Option<PilotSession>,
     trace_lock: Mutex<()>,
     /// 0.3.0-beta.2 · kind of the dock panel on screen, and the kind/time of the last one that closed.
@@ -41,6 +46,33 @@ struct Runtime {
     /// 0.3.0-beta.2 (L2) · the single reusable category window («catpanel») and the category it shows now:
     /// (profile, category id, open serial). None while it is hidden. Its scope is decided here, never by the page.
     category_view: Mutex<Option<(String, String, u64)>>,
+    /// The menu on screen (or about to be), drawn in the shared menu window for the panel that owns it.
+    menu: Mutex<Option<MenuView>>,
+}
+#[derive(Clone)]
+struct MenuView {
+    owner: String,
+    serial: u64,
+    /// CSS px inside the owner; no width: the pointer.
+    anchor: Rect,
+    payload: Value,
+    shown: Option<std::time::Instant>,
+}
+/// Adaptive height, logical px: what shows every item on one page, the height of one row, and what the screen gives.
+#[derive(Clone, Copy, PartialEq)]
+struct Fit {
+    wanted: f64,
+    row: f64,
+    granted: f64,
+    /// The height already includes the page indicator (the user's limit of rows was reached).
+    paged: bool,
+}
+/// Physical px. While the saved placement is still `placed`, the container belongs at `home`.
+#[derive(Clone)]
+struct Home {
+    home: (f64, f64),
+    placed: (f64, f64),
+    monitor: String,
 }
 #[derive(Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -49,6 +81,8 @@ struct Action {
     profile: Option<String>,
     target: Option<String>,
     item: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    items: Option<Vec<String>>,
     name: Option<String>,
     link: Option<String>,
     flag: Option<bool>,
@@ -204,7 +238,7 @@ fn centered(work: Rect, width: f64, height: f64) -> Rect {
 enum Sizing {
     /// Every container takes the logical size of one class.
     Uniform(f64, f64),
-    /// The height follows the rows in use, never above the saved frame.
+    /// The height follows the rows in use, up to the room available on the screen.
     Adaptive,
     /// The saved size, as the user left it.
     Custom,
@@ -250,7 +284,7 @@ fn saved_frame(group: &Value, work: Rect, scale: f64, mode: Sizing, fitted: Opti
         52. * scale
     } else {
         match (mode, fitted) {
-            (Sizing::Adaptive, Some(h)) if !locked => (h * scale).clamp(MIN_FIT_LOGICAL * scale, frame.max(MIN_FIT_LOGICAL * scale)),
+            (Sizing::Adaptive, Some(h)) if !locked => (h * scale).clamp(MIN_FIT_LOGICAL * scale, work.height.max(MIN_FIT_LOGICAL * scale)),
             _ => frame,
         }
     };
@@ -286,8 +320,9 @@ mod sizing_tests {
         assert_eq!((locked.width, locked.height), (500., 400.));
         let fit = saved_frame(&group(false, false), work, 1., Sizing::Adaptive, Some(180.));
         assert_eq!((fit.x, fit.y, fit.width, fit.height), (10., 20., 500., 180.));
-        // Never taller than the frame, never shorter than the minimum, never on a locked container.
-        assert_eq!(saved_frame(&group(false, false), work, 1., Sizing::Adaptive, Some(900.)).height, 400.);
+        // It may be taller than the saved frame (never than the screen), never shorter than the minimum, never on a locked container.
+        assert_eq!(saved_frame(&group(false, false), work, 1., Sizing::Adaptive, Some(900.)).height, 900.);
+        assert_eq!(saved_frame(&group(false, false), work, 1., Sizing::Adaptive, Some(4000.)).height, 1040.);
         assert_eq!(saved_frame(&group(false, false), work, 1., Sizing::Adaptive, Some(20.)).height, MIN_FIT_LOGICAL);
         assert_eq!(saved_frame(&group(true, false), work, 1., Sizing::Adaptive, Some(180.)).height, 400.);
         assert_eq!(saved_frame(&group(false, true), work, 1., Sizing::Adaptive, Some(180.)).height, 52.);
@@ -372,6 +407,11 @@ fn panel_payload(kind: &str, raw: Option<&str>) -> Result<Value, String> {
     Ok(v)
 }
 
+/// Private folder of this session for logs and evidence.
+pub(crate) fn evidence_root(app: &AppHandle) -> std::path::PathBuf {
+    app.state::<Runtime>().root.clone()
+}
+
 /// Light dismiss: the panel is hidden (and emptied) rather than destroyed, so the next open is immediate.
 fn hide_panel(app: &AppHandle) {
     if let Some(panel) = app.get_webview_window("dockpanel") {
@@ -408,6 +448,172 @@ pub(crate) fn warm_panel(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Menus of the containers and categories live in this one reused window, so no container cuts them.
+const MENU_VIEW: &str = "menu";
+/// Transparent room around the menu, CSS px (`PAD` in MenuWindow.tsx).
+const MENU_PAD: f64 = 8.;
+
+/// Where a menu goes (physical px): below its anchor, above it, or else as far as it must slide to be whole, beside
+/// a button. Always inside `work`; only a menu taller than the screen ends up shorter than `size`.
+fn menu_frame(anchor: Rect, size: (f64, f64), work: Rect, gap: f64) -> Rect {
+    let (w, h) = (size.0.min(work.width), size.1.min(work.height));
+    let (right, bottom) = (work.x + work.width, work.y + work.height);
+    let (a_right, a_bottom) = (anchor.x + anchor.width, anchor.y + anchor.height);
+    let pointer = anchor.width == 0.;
+    let (y, beside) = if a_bottom + gap + h <= bottom {
+        (a_bottom + gap, false)
+    } else if anchor.y - gap - h >= work.y {
+        (anchor.y - gap - h, false)
+    } else {
+        (bottom - h, !pointer)
+    };
+    let x = if beside {
+        if a_right + gap + w <= right { a_right + gap } else { anchor.x - gap - w }
+    } else if pointer {
+        if anchor.x + w <= right { anchor.x } else { anchor.x - w }
+    } else {
+        a_right - w
+    };
+    Rect::new(x, y, w, h).fit(work)
+}
+
+async fn ensure_menu(app: &AppHandle) -> Result<WebviewWindow, String> {
+    for _ in 0..80 {
+        if let Some(view) = app.get_webview_window(MENU_VIEW) {
+            return Ok(view);
+        }
+        match build(app, MENU_VIEW, "Menú", Rect::new(0., 0., 320., 400.), false) {
+            Ok(view) => {
+                view.set_always_on_top(true).map_err(err)?;
+                view.set_skip_taskbar(true).map_err(err)?;
+                return Ok(view);
+            }
+            Err(e) if e == "label-closing" => tokio::time::sleep(Duration::from_millis(25)).await,
+            Err(e) => return Err(e),
+        }
+    }
+    Err("window-timeout".into())
+}
+
+/// Closes the menu; `tell` the owner when it was not the owner's idea.
+fn close_menu(app: &AppHandle, tell: bool) {
+    let Some(menu) = app.state::<Runtime>().menu.lock().ok().and_then(|mut m| m.take()) else { return };
+    let owner = app.get_webview_window(&menu.owner);
+    if let Some(view) = app.get_webview_window(MENU_VIEW) {
+        // The keyboard goes back to the panel only if the menu still had it.
+        if view.is_focused().unwrap_or(false) {
+            if let Some(owner) = &owner {
+                let _ = owner.set_focus();
+            }
+        }
+        let _ = view.hide();
+        let _ = view.eval("window.__nxMenu && window.__nxMenu(null)");
+        memory_target(&view, true);
+    }
+    if tell {
+        menu_event(app, &menu, json!({"type": "closed"}));
+    }
+}
+fn menu_event(app: &AppHandle, menu: &MenuView, mut detail: Value) {
+    detail["serial"] = json!(menu.serial);
+    if let Some(owner) = app.get_webview_window(&menu.owner) {
+        let _ = owner.eval(format!("window.dispatchEvent(new CustomEvent('menu-event',{{detail:{detail}}}))"));
+    }
+}
+
+/// `show`/`hide` come from the panel that owns the menu; the rest, from the menu window.
+#[tauri::command]
+async fn menu(window: WebviewWindow, op: String, serial: u64, payload: Option<Value>) -> Result<(), String> {
+    let app = window.app_handle();
+    let state = app.state::<Runtime>();
+    let label = window.label().to_owned();
+    if label != MENU_VIEW {
+        match op.as_str() {
+            "show" => {
+                if !matches!(scope_of(app, &label), Some((kind, _, _)) if kind == "group" || kind == "category") {
+                    return Err("invalid-window".into());
+                }
+                let mut payload = payload.ok_or("invalid-request")?;
+                if payload.to_string().len() > 128 * 1024 {
+                    return Err("invalid-request".into());
+                }
+                let edge = |k: &str| payload["anchor"][k].as_f64().filter(|v| v.is_finite()).ok_or("invalid-request");
+                let anchor = Rect::new(edge("x")?, edge("y")?, edge("width")?, edge("height")?);
+                payload["serial"] = json!(serial);
+                let view = ensure_menu(app).await?;
+                {
+                    let mut now = state.menu.lock().map_err(err)?;
+                    let shown = now.as_ref().filter(|m| m.owner == label && m.serial == serial).and_then(|m| m.shown);
+                    *now = Some(MenuView { owner: label, serial, anchor, payload: payload.clone(), shown });
+                }
+                memory_target(&view, false);
+                view.eval(format!("window.__nxMenu && window.__nxMenu({payload})")).map_err(err)?;
+            }
+            "hide" => {
+                let mine = state.menu.lock().map_err(err)?.as_ref().is_some_and(|m| m.owner == label && m.serial == serial);
+                if mine {
+                    close_menu(app, false);
+                }
+            }
+            _ => return Err("unsupported-operation".into()),
+        }
+        return Ok(());
+    }
+    let Some(now) = state.menu.lock().map_err(err)?.clone() else { return Ok(()) };
+    if op == "ready" {
+        return window.eval(format!("window.__nxMenu && window.__nxMenu({})", now.payload)).map_err(err);
+    }
+    if now.serial != serial {
+        return Ok(()); // a menu that is no longer the current one
+    }
+    match op.as_str() {
+        "size" => {
+            let payload = payload.ok_or("invalid-request")?;
+            let side = |k: &str| payload[k].as_f64().filter(|v| v.is_finite() && *v > 0.).ok_or("invalid-request");
+            let (width, height) = (side("width")?, side("height")?);
+            let owner = app.get_webview_window(&now.owner).ok_or("not-found")?;
+            let scale = owner.scale_factor().map_err(err)?;
+            let origin = owner.inner_position().map_err(err)?;
+            let anchor = Rect::new(
+                f64::from(origin.x) + now.anchor.x * scale,
+                f64::from(origin.y) + now.anchor.y * scale,
+                now.anchor.width * scale,
+                now.anchor.height * scale,
+            );
+            let monitor = app
+                .monitor_from_point(anchor.x, anchor.y)
+                .map_err(err)?
+                .or(owner.current_monitor().map_err(err)?)
+                .unwrap_or(placement::primary(app)?);
+            let pad = MENU_PAD * scale;
+            let work = placement::area(&monitor);
+            let frame = menu_frame(anchor, (width * scale - 2. * pad, height * scale - 2. * pad), work, 4. * scale);
+            place(&window, Rect::new(frame.x - pad, frame.y - pad, frame.width + 2. * pad, frame.height + 2. * pad))?;
+            if now.shown.is_none() {
+                window.show().map_err(err)?;
+                window.set_focus().map_err(err)?;
+                if let Some(m) = state.menu.lock().map_err(err)?.as_mut().filter(|m| m.serial == serial) {
+                    m.shown = Some(std::time::Instant::now());
+                }
+            }
+        }
+        "pick" => {
+            let detail = payload.filter(Value::is_object).ok_or("invalid-request")?;
+            // An action may open a dialog in the panel or in Windows: the panel gets the keyboard first.
+            if detail["type"] == "click" && detail["keep"] != true {
+                if let Some(owner) = app.get_webview_window(&now.owner) {
+                    let _ = owner.set_focus();
+                }
+                let _ = window.hide();
+            }
+            menu_event(app, &now, detail);
+        }
+        "close" => close_menu(app, true),
+        _ => return Err("unsupported-operation".into()),
+    }
+    Ok(())
 }
 
 async fn ipc(app: &AppHandle, msg: Value) -> Result<Value, String> {
@@ -481,10 +687,11 @@ pub async fn resync(app: &AppHandle) -> Result<Value, String> {
 async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange<'_>>) -> Result<Value, String> {
     let state = app.state::<Runtime>();
     let _guard = state.transition.lock().await;
-    let data = ipc(app, json!({"op":"manifest"})).await?;
-    let profile = ident(&data["profile"])?;
-    let groups = data["groups"].as_array().ok_or("invalid-library")?;
-    let categories = data["categories"].as_array().ok_or("invalid-library")?;
+    let mut data = ipc(app, json!({"op":"manifest"})).await?;
+    let profile_id = ident(&data["profile"])?.to_owned();
+    let profile = profile_id.as_str();
+    let groups = data["groups"].as_array().ok_or("invalid-library")?.clone();
+    let categories = data["categories"].as_array().ok_or("invalid-library")?.clone();
     let mode = sizing(&data);
     if change.is_some() {
         trace_displays(app, "display-placement", json!({
@@ -561,23 +768,32 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     }
     // 0.3.0-beta.2 · layer of the dock for its mode (Companion: taskbar layer; Classic: normal window).
     taskbar::apply_layer(app);
-    for g in groups.iter().filter(|g| g["shown"] == true) {
+    if mode == Sizing::Adaptive {
+        // Locking a fitted container keeps the size it has on screen instead of jumping to the old frame.
+        for g in groups.iter().filter(|g| g["shown"] == true && g["isPositionLocked"] == true && g["isCollapsed"] != true) {
+            let id = ident(&g["id"])?;
+            let label = group_label(profile, id);
+            let Some(h) = state.fitted.lock().map_err(err)?.remove(&label).map(|f| f.granted) else { continue };
+            let scale = placement::named(app, g["placement"]["monitorKey"].as_str().unwrap_or_default())?.scale_factor();
+            let mut saved = g["placement"].clone();
+            saved["height"] = json!((h * scale).round() as i64);
+            ipc(app, json!({"op":"placement","profile":profile,"target":id,"placement":saved})).await?;
+        }
+        if groups.iter().any(|g| g["isPositionLocked"] == true) {
+            data = ipc(app, json!({"op":"manifest"})).await?;
+        }
+    } else {
+        state.fitted.lock().map_err(err)?.clear();
+    }
+    let groups = data["groups"].as_array().ok_or("invalid-library")?;
+    for spot in separate(app, &data)? {
+        let (g, rect) = (&groups[spot.index], spot.rect);
         let id = ident(&g["id"])?;
         let label = group_label(profile, id);
-        let p = &g["placement"];
-        let key = p["monitorKey"].as_str().unwrap_or_default();
-        let monitor = placement::named(app, key)?;
-        let work = placement::area(&monitor);
-        let fitted = state.fitted.lock().map_err(err)?.get(&label).copied();
-        let saved = saved_frame(g, work, monitor.scale_factor(), mode, fitted);
-        let rect = saved.fit(work);
-        if recover && (saved.x != rect.x || saved.y != rect.y) {
-            let mut corrected = p.clone();
-            corrected["x"] = json!(rect.position().x);
-            corrected["y"] = json!(rect.position().y);
-            corrected["monitorKey"] =
-                json!(monitor.name().map(String::as_str).unwrap_or("primary"));
-            ipc(app,json!({"op":"placement","profile":profile,"target":id,"placement":corrected,"flag":true})).await?;
+        let key = g["placement"]["monitorKey"].as_str().unwrap_or_default();
+        spot.save(app, profile, g, recover).await?;
+        if state.gestures.lock().map_err(err)?.contains_key(&label) {
+            continue; // the user is dragging it
         }
         if let Some(w) = app.get_webview_window(&label) {
             place_for_layout(&w, rect, key, change).await?;
@@ -640,6 +856,276 @@ mod dock_tests {
     }
 }
 
+/// One container of the layout: where it goes and, when that differs from what is saved, the position to save.
+struct Spot {
+    index: usize,
+    rect: Rect,
+    monitor: String,
+    /// Moved to keep the containers apart: the new position is saved.
+    moved: bool,
+    /// Inside the work area, when the saved position is not (saved only when the windows are recovered).
+    inside: Option<Rect>,
+    /// It goes down from where it is saved.
+    down: bool,
+}
+impl Spot {
+    async fn save(&self, app: &AppHandle, profile: &str, group: &Value, recover: bool) -> Result<(), String> {
+        let (at, rescue) = match (self.moved, self.inside.filter(|_| recover)) {
+            (true, _) => (self.rect, false),
+            (false, Some(r)) => (r, true),
+            _ => return Ok(()),
+        };
+        let mut p = group["placement"].clone();
+        p["x"] = json!(at.position().x);
+        p["y"] = json!(at.position().y);
+        p["monitorKey"] = json!(self.monitor);
+        ipc(app, json!({"op":"placement","profile":profile,"target":ident(&group["id"])?,"placement":p,"flag":rescue})).await?;
+        Ok(())
+    }
+}
+
+/// Work area without the band of a horizontal dock.
+fn free_area(work: Rect, dock: Option<Rect>, gap: f64) -> Rect {
+    let mut free = work;
+    if let Some(d) = dock.filter(|d| d.width >= d.height) {
+        if d.y + d.height / 2. >= work.y + work.height / 2. {
+            free.height = (d.y - gap - work.y).clamp(1., work.height);
+        } else {
+            let top = (d.y + d.height + gap).clamp(work.y, work.y + work.height - 1.);
+            free = Rect::new(work.x, top, work.width, work.y + work.height - top);
+        }
+    }
+    free
+}
+
+/// Adaptive height of a container (physical px): what it wants, one row, the page indicator if a first row less
+/// makes it appear, and the least it may take.
+#[derive(Clone, Copy)]
+struct Grow {
+    wanted: f64,
+    row: f64,
+    pager: f64,
+    least: f64,
+}
+/// A container while the layout is computed (physical px).
+struct Stage {
+    index: usize,
+    label: String,
+    item: crate::spacing::Item,
+    saved: (f64, f64),
+    grow: Option<Grow>,
+}
+impl Stage {
+    /// One row less (the pager then needs its place), or None at one row.
+    fn smaller(&self) -> Option<f64> {
+        let Grow { wanted, row, pager, least } = self.grow?;
+        let now = self.item.home.height;
+        let mut next = now - row;
+        if now >= wanted - 0.5 {
+            next += pager;
+        }
+        // A short row (a list) may be lower than the page indicator: give up as many as it needs.
+        while row > 0. && next >= now {
+            next -= row;
+        }
+        (row > 0. && next >= wanted.min(least) - 0.5).then_some(next)
+    }
+}
+
+/// Heights of the adaptive containers of one monitor, then every frame. A container grows while the screen has
+/// room: first pushing its column, then (up to half the screen high) letting the ones without room in the column
+/// move to a free place. Only after that the tallest one gives up a row, which is what creates pages.
+fn allocate(stages: &mut [Stage], work: Rect, free: Rect, gap: f64) -> crate::spacing::Solved {
+    use crate::spacing::{push, solve};
+    fn shrink(stages: &mut [Stage], over: f64) -> bool {
+        let pick = stages.iter().enumerate()
+            .filter_map(|(i, s)| s.smaller().filter(|_| s.item.home.height > over + 0.5).map(|h| (i, h)))
+            .max_by(|a, b| stages[a.0].item.home.height.total_cmp(&stages[b.0].item.home.height).then(b.0.cmp(&a.0)));
+        match pick {
+            Some((i, h)) => {
+                stages[i].item.home.height = h;
+                true
+            }
+            None => false,
+        }
+    }
+    let items = |s: &[Stage]| s.iter().map(|s| s.item.clone()).collect::<Vec<_>>();
+    while shrink(stages, free.height) {}
+    // Only the containers of a column without room may give up rows.
+    let mut columns: Vec<Vec<usize>> = vec![];
+    for i in 0..stages.len() {
+        let (a, w) = (stages[i].item.home.x, stages[i].item.home.width);
+        let (touching, mut rest): (Vec<_>, Vec<_>) = columns.into_iter().partition(|c| {
+            c.iter().any(|&j| a < stages[j].item.home.x + stages[j].item.home.width && stages[j].item.home.x < a + w)
+        });
+        let mut merged: Vec<usize> = touching.into_iter().flatten().collect();
+        merged.push(i);
+        merged.sort_unstable();
+        rest.push(merged);
+        columns = rest;
+    }
+    let heights = |s: &[Stage]| s.iter().map(|s| s.item.home.height).collect::<Vec<_>>();
+    let wanted = heights(stages);
+    let full = |s: &[Stage], c: &[usize]| push(&c.iter().map(|&i| s[i].item.clone()).collect::<Vec<_>>(), work, free, gap).is_none();
+    let narrow = |stages: &mut [Stage], over: f64| {
+        for c in &columns {
+            while full(stages, c) {
+                let others: Vec<(usize, Option<Grow>)> =
+                    (0..stages.len()).filter(|i| !c.contains(i)).map(|i| (i, stages[i].grow.take())).collect();
+                let done = !shrink(stages, over);
+                for (i, g) in others {
+                    stages[i].grow = g;
+                }
+                if done {
+                    break;
+                }
+            }
+        }
+    };
+    let half = free.height / 2.;
+    narrow(stages, half);
+    let spread = solve(&items(stages), work, free, gap, None);
+    if spread.crowded.is_empty() {
+        return spread;
+    }
+    narrow(stages, 0.);
+    let tight = solve(&items(stages), work, free, gap, None);
+    if tight.crowded.is_empty() {
+        return tight;
+    }
+    // Rows were given up for nothing: the desktop was already too full. Give them back while it helps nobody.
+    for (s, h) in stages.iter_mut().zip(wanted) {
+        s.item.home.height = h.min(half.max(s.item.home.height));
+    }
+    loop {
+        let last = solve(&items(stages), work, free, gap, None);
+        if last.crowded.is_empty() || !shrink(stages, 0.) {
+            return last;
+        }
+    }
+}
+
+/// Frames of every visible container, apart from each other (see `spacing`). Updates the homes, the granted heights
+/// and the list of containers without room.
+fn separate(app: &AppHandle, data: &Value) -> Result<Vec<Spot>, String> {
+    let state = app.state::<Runtime>();
+    let profile = ident(&data["profile"])?;
+    let groups = data["groups"].as_array().ok_or("invalid-library")?;
+    let mode = sizing(data);
+    let mut fitted = state.fitted.lock().map_err(err)?;
+    let mut homes = state.homes.lock().map_err(err)?;
+    let shown = || groups.iter().enumerate().filter(|(_, g)| g["shown"] == true);
+    // Until every panel has said how tall its content is, the frames would be the saved ones: nobody is moved yet.
+    let mut ready = true;
+    if mode == Sizing::Adaptive {
+        for (_, g) in shown() {
+            ready &= g["isPositionLocked"] == true || g["isCollapsed"] == true || fitted.contains_key(&group_label(profile, ident(&g["id"])?));
+        }
+    }
+    let dock = app.get_webview_window("dock").and_then(|w| {
+        let at = w.current_monitor().ok().flatten()?.name().cloned();
+        Some((at, placement::frame(&w).ok()?))
+    });
+    let dropped = if ready { state.dropped.lock().map_err(err)?.take() } else { None };
+    let mut spots = vec![];
+    let mut lists: Vec<(tauri::window::Monitor, Vec<Stage>)> = vec![];
+    for (index, g) in shown() {
+        let label = group_label(profile, ident(&g["id"])?);
+        let monitor = placement::named(app, g["placement"]["monitorKey"].as_str().unwrap_or_default())?;
+        let (work, scale) = (placement::area(&monitor), monitor.scale_factor());
+        let fit = fitted.get(&label).copied();
+        // Every layout starts from the height each container wants; `allocate` decides what it gets.
+        let mut frame = saved_frame(g, work, scale, mode, fit.map(|f| f.wanted));
+        if let Some(f) = fit.filter(|_| mode == Sizing::Adaptive && g["isPositionLocked"] != true && g["isCollapsed"] != true) {
+            frame.height = f.wanted * scale; // whole rows; `allocate` brings it down to what the screen gives
+        }
+        let fixed = g["isPositionLocked"] == true;
+        if !ready {
+            let mut slim = frame;
+            if mode == Sizing::Adaptive && !fixed {
+                slim.height = slim.height.min(MIN_FIT_LOGICAL * scale);
+            }
+            let inside = slim.fit(work);
+            let outside = inside.x != frame.x || inside.y != frame.y;
+            spots.push(Spot {
+                index, rect: frame.fit(work), monitor: monitor_key(&monitor), moved: false,
+                inside: outside.then_some(inside), down: false,
+            });
+            continue;
+        }
+        let saved = (frame.x, frame.y);
+        let key = g["placement"]["monitorKey"].as_str().unwrap_or_default();
+        let home = homes.get(&label).filter(|h| h.placed == saved && h.monitor == key && dropped.is_none() && !fixed).map_or(saved, |h| h.home);
+        let mut item = crate::spacing::Item { home: Rect::new(home.0, home.1, frame.width, frame.height), fixed, over_dock: false };
+        if fixed {
+            item.home = item.home.fit(work);
+        }
+        let grow = fit.filter(|_| mode == Sizing::Adaptive && !fixed && g["isCollapsed"] != true)
+            .map(|f| Grow {
+                wanted: frame.height,
+                row: f.row * scale,
+                pager: if f.paged { 0. } else { PAGER_LOGICAL * scale },
+                least: MIN_FIT_LOGICAL * scale,
+            });
+        let stage = Stage { index, label, item, saved, grow };
+        match lists.iter_mut().find(|(m, _)| m.name() == monitor.name()) {
+            Some((_, list)) => list.push(stage),
+            None => lists.push((monitor, vec![stage])),
+        }
+    }
+    if ready {
+        state.crowded.lock().map_err(err)?.clear();
+    }
+    for (monitor, mut stages) in lists {
+        let (work, scale) = (placement::area(&monitor), monitor.scale_factor());
+        let gap = crate::spacing::GAP * scale;
+        let band = dock.as_ref().filter(|(at, _)| at.as_ref() == monitor.name()).map(|(_, r)| *r);
+        let free = free_area(work, band, gap);
+        for s in &mut stages {
+            let height = if s.grow.is_some() { MIN_FIT_LOGICAL * scale } else { s.item.home.height };
+            s.item.over_dock = s.item.home.y < free.y || s.item.home.y + height > free.y + free.height;
+        }
+        if let Some(at) = dropped.as_ref().and_then(|d| stages.iter().position(|s| &s.label == d)).filter(|&i| !stages[i].item.fixed) {
+            let items: Vec<_> = stages.iter().map(|s| s.item.clone()).collect();
+            let me = crate::spacing::dropped(&items, at, work, free, gap);
+            stages[at].item.home = me;
+            for (i, s) in stages.iter_mut().enumerate() {
+                let h = &mut s.item.home;
+                // The neighbour it was dropped on makes room below it.
+                if i != at && !s.item.fixed && h.x < me.x + me.width && me.x < h.x + h.width && h.y <= me.y && me.y < h.y + h.height + gap {
+                    if h.y + h.height / 2. > me.y {
+                        h.y = me.y + me.height + gap;
+                    }
+                }
+            }
+        }
+        let solved = allocate(&mut stages, work, free, gap);
+        if !solved.crowded.is_empty() {
+            state.crowded.lock().map_err(err)?.extend(solved.crowded.iter().map(|&i| stages[i].label.clone()));
+        }
+        for (s, rect) in stages.iter().zip(&solved.frames) {
+            let g = &groups[s.index];
+            let key = g["placement"]["monitorKey"].as_str().unwrap_or_default();
+            // A container whose monitor is disconnected is shown here, but its saved place is not touched.
+            let present = monitor.name().is_some_and(|n| n == key) || key == "primary" || key.is_empty();
+            let at = rect.position();
+            let moved = !s.item.fixed && present && (f64::from(at.x) != s.saved.0.round() || f64::from(at.y) != s.saved.1.round());
+            let placed = if moved { (f64::from(at.x), f64::from(at.y)) } else { s.saved };
+            homes.insert(s.label.clone(), Home { home: (s.item.home.x, s.item.home.y), placed, monitor: if moved { monitor_key(&monitor) } else { key.into() } });
+            if let (Some(grow), Some(f)) = (s.grow, fitted.get_mut(&s.label)) {
+                f.granted = if (rect.height - grow.wanted).abs() < 0.5 { f.wanted.max(rect.height / scale) } else { rect.height / scale };
+            }
+            let inside = s.item.fixed.then(|| s.item.home).filter(|r| (r.x, r.y) != s.saved);
+            spots.push(Spot { index: s.index, rect: *rect, monitor: monitor_key(&monitor), moved, inside, down: rect.y > s.saved.1 });
+        }
+    }
+    // The ones that go down make room first, from the bottom up.
+    spots.sort_by(|a, b| b.down.cmp(&a.down).then(b.rect.y.total_cmp(&a.rect.y)));
+    Ok(spots)
+}
+fn monitor_key(m: &tauri::window::Monitor) -> String {
+    m.name().cloned().unwrap_or_else(|| "primary".into())
+}
 async fn place_for_layout(window: &WebviewWindow, rect: Rect, saved_monitor: &str,
                           change: Option<&DisplayChange<'_>>) -> Result<(), String> {
     if let Some(change) = change {
@@ -655,8 +1141,8 @@ async fn place_for_layout(window: &WebviewWindow, rect: Rect, saved_monitor: &st
 }
 fn authorized(label: &str, owner: Option<(String, String, String)>, r: &Action) -> bool {
     // The taskbar panel (calendar, window list, search results) reads the library and opens what it finds.
-    if label == "dockpanel" && (matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi") || owner.is_none()) {
-        return matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi");
+    if label == "dockpanel" && (matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi" | "findSystem" | "findIcons" | "openFound") || owner.is_none()) {
+        return matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi" | "findSystem" | "findIcons" | "openFound");
     }
     // Otherwise the dock popup shows a category (owner = that category) and follows the category rules below.
     if label == "dock" || label == "organize" {
@@ -704,11 +1190,16 @@ fn authorized(label: &str, owner: Option<(String, String, String)>, r: &Action) 
             | "organizeApply"
             | "organizeUndo"
             | "moveTo"
+            | "removeItems"
             | "import"
+            | "folderPlan"
+            | "folderImport"
+            | "folderJob"
+            | "folderCancel"
     ) || kind == "group"
         && matches!(
             r.op.as_str(),
-            "renameGroup" | "deleteGroup" | "collapse" | "lock" | "listView" | "show"
+            "renameGroup" | "deleteGroup" | "collapse" | "lock" | "listView" | "rows" | "show"
         )
 }
 /// Applies or removes the native (DWM acrylic) material on the calling window and reports what DWM accepted.
@@ -741,6 +1232,9 @@ async fn library(window: WebviewWindow, request: Action) -> Result<Value, String
         });
     }
     let mut result = ipc(app, message).await?;
+    if op == "page" && app.state::<Runtime>().crowded.lock().map_err(err)?.iter().any(|l| l == window.label()) {
+        result["crowded"] = json!(true);
+    }
     if op == "page" && window.label().starts_with("group_") {
         result["multipleDisplays"] = json!(app.available_monitors().is_ok_and(|m| m.len() > 1));
     }
@@ -754,9 +1248,13 @@ async fn library(window: WebviewWindow, request: Action) -> Result<Value, String
         dismiss(app)?;
     }
     // Read-only operations must not refresh every window, or they would loop.
-    if !matches!(
+    // 0.3.0-beta.2 · folder import: planning, starting, polling and cancelling change nothing visible; only the
+    // poll that applies a finished copy does (the reference then points at NexSpace's copy).
+    let folder_read_only = matches!(op.as_str(), "folderPlan" | "folderImport" | "folderCancel")
+        || op == "folderJob" && result["state"] != "done";
+    if !folder_read_only && !matches!(
         op.as_str(),
-        "open" | "page" | "search" | "searchAll" | "organizePreview"
+        "open" | "page" | "search" | "searchAll" | "organizePreview" | "findSystem" | "findIcons" | "openFound"
     ) {
         sync(app, false).await?;
     }
@@ -772,6 +1270,8 @@ async fn add_paths(
     let (kind, p, id) = scope_of(app, label).ok_or("invalid-window")?;
     let mut failures = 0;
     let mut last = String::new();
+    // 0.3.0-beta.2 · folders are added as links; the panel then offers NexSpace's own verified copy (with confirmation).
+    let mut folders: Vec<Value> = Vec::new();
     for path in paths {
         let validated = path.is_absolute() && path.to_str().is_some();
         let result = if validated {
@@ -794,12 +1294,22 @@ async fn add_paths(
             json!({"window":label,"source":source,"batch":batch,"target":target,
                 "validated":validated,"ok":result.is_ok(),"error":result.as_ref().err()}),
         );
-        if let Err(e) = result {
-            failures += 1;
-            last = e;
+        match result {
+            Ok(reply) if reply["folder"] == true => folders.push(reply),
+            Ok(_) => {}
+            Err(e) => {
+                failures += 1;
+                last = e;
+            }
         }
     }
     refresh(app);
+    if let (false, Some(view)) = (folders.is_empty(), app.get_webview_window(label)) {
+        let _ = view.eval(format!(
+            "window.dispatchEvent(new CustomEvent('folders-added',{{detail:{}}}))",
+            Value::Array(folders)
+        ));
+    }
     if failures > 0 {
         Err(format!("{failures} · {last}"))
     } else {
@@ -997,8 +1507,8 @@ async fn frame(
     let app = window.app_handle();
     let state = app.state::<Runtime>();
     let label = window.label().to_owned();
-    if phase == "fit" {
-        return fit(&window, id, dy).await;
+    if phase == "fit" || phase == "fit-paged" {
+        return fit(&window, id, dy, dx, resize, phase == "fit-paged").await;
     }
     if phase == "begin" {
         let start = placement::frame(&window)?;
@@ -1099,7 +1609,14 @@ async fn frame(
         .as_array()
         .and_then(|groups| groups.iter().find(|g| g["id"] == id))
         .ok_or("not-found")?;
-    let expanded_height = if g["isCollapsed"] == true {
+    // A fitted (adaptive) container keeps its own saved height: the one on screen belongs to its content. Saving it
+    // when the container was only moved made one row its maximum, so the next item opened a second page.
+    let fitted = sizing(&data) == Sizing::Adaptive && g["isPositionLocked"] != true;
+    // A click on the header is not a move.
+    if !resize && (g["placement"]["x"] != json!(rect.position().x) || g["placement"]["y"] != json!(rect.position().y)) {
+        *state.dropped.lock().map_err(err)? = Some(window.label().to_owned());
+    }
+    let expanded_height = if g["isCollapsed"] == true || fitted {
         g["placement"]["height"].clone()
     } else {
         json!(rect.size().height)
@@ -1112,47 +1629,84 @@ async fn frame(
     Ok(Value::Null)
 }
 
-/// Liquid Glass 3.2 · adaptive height. `height` > 0 asks for that logical height, 0 returns to the frame height
-/// and a negative value only reads the frame. The top-left corner never moves and nothing is persisted: the
-/// saved placement stays the frame, so leaving the adaptive mode restores the user's size.
-async fn fit(window: &WebviewWindow, id: &str, height: f64) -> Result<Value, String> {
+/// Adaptive height. `height` is the logical height that shows every item on one page (0: an empty container, the
+/// saved frame) and `row` the height of one more row. The answer says what the screen gives: less than asked means
+/// that there is no more room, and only then the panel uses pages. Adding an item, resizing the container, showing a
+/// neighbour and changing the mode all end here. `search` asks only for room to read the results: it moves nobody.
+async fn fit(window: &WebviewWindow, id: &str, height: f64, row: f64, search: bool, paged: bool) -> Result<Value, String> {
     let app = window.app_handle();
     let state = app.state::<Runtime>();
+    let _guard = state.transition.lock().await;
     let data = ipc(app, json!({"op":"manifest"})).await?;
-    let g = data["groups"].as_array().and_then(|groups| groups.iter().find(|g| g["id"] == id)).ok_or("not-found")?;
+    let groups = data["groups"].as_array().ok_or("invalid-library")?;
+    let g = groups.iter().find(|g| g["id"] == id).ok_or("not-found")?;
     let mode = sizing(&data);
     let scale = window.scale_factor().map_err(err)?;
-    let frame = frame_height(g, mode, scale) / scale;
-    if height < 0. {
-        return Ok(json!({"frame": frame}));
-    }
     let label = window.label().to_owned();
-    let active = mode == Sizing::Adaptive && height > 0. && height.is_finite() && g["isPositionLocked"] != true && g["isCollapsed"] != true;
-    {
-        let mut fitted = state.fitted.lock().map_err(err)?;
-        if active {
-            fitted.insert(label, height.min(4000.));
-        } else {
-            fitted.remove(&label);
-        }
+    if !height.is_finite() || !row.is_finite() || state.gestures.lock().map_err(err)?.contains_key(&label) {
+        return Ok(Value::Null); // being dragged: the panel asks again when it is dropped
     }
-    if g["isCollapsed"] != true {
+    let frame = frame_height(g, mode, scale) / scale;
+    if mode != Sizing::Adaptive || g["isPositionLocked"] == true {
+        return Ok(Value::Null); // the next layout forgets the height; for a locked container it saves it first
+    }
+    if g["isCollapsed"] == true || g["shown"] != true {
+        return Ok(Value::Null);
+    }
+    if search {
+        let me = placement::frame(window)?;
         let monitor = window.current_monitor().map_err(err)?.unwrap_or(placement::primary(app)?);
         let work = placement::area(&monitor);
-        let current = placement::frame(window)?;
-        let wanted = saved_frame(g, work, scale, mode, active.then_some(height));
-        let rect = Rect::new(current.x, current.y, wanted.width, wanted.height);
-        if (rect.width - current.width).abs() > 0.5 || (rect.height - current.height).abs() > 0.5 {
-            place(window, rect)?;
+        let mut low = work.y + work.height;
+        for (other, w) in app.webview_windows() {
+            if other != label && other.starts_with("group_") && w.is_visible().unwrap_or(false) {
+                let r = placement::frame(&w)?;
+                if r.y >= me.y + me.height && r.x < me.x + me.width && me.x < r.x + r.width {
+                    low = low.min(r.y - crate::spacing::GAP * scale);
+                }
+            }
+        }
+        let rect = Rect { height: (frame * scale).min(low - me.y).max(me.height), ..me };
+        place(window, rect)?;
+        return Ok(Value::Null);
+    }
+    let wanted = if height > 0. { height.clamp(MIN_FIT_LOGICAL, 100_000.) } else { frame };
+    let before = {
+        let mut fitted = state.fitted.lock().map_err(err)?;
+        let before = fitted.clone();
+        fitted.insert(label.clone(), Fit { wanted, row: if height > 0. { row.clamp(0., 400.) } else { 0. }, granted: wanted, paged });
+        before
+    };
+    let profile = ident(&data["profile"])?;
+    for spot in separate(app, &data)? {
+        let g = &groups[spot.index];
+        spot.save(app, profile, g, false).await?;
+        let other = group_label(profile, ident(&g["id"])?);
+        if state.gestures.lock().map_err(err)?.contains_key(&other) {
+            continue;
+        }
+        if let Some(w) = app.get_webview_window(&other) {
+            place(&w, spot.rect)?;
         }
     }
-    Ok(json!({"frame": frame, "fitted": active}))
+    let now = state.fitted.lock().map_err(err)?.clone();
+    for (other, f) in &now {
+        // A neighbour whose height changed recalculates its pages.
+        if *other != label && before.get(other).is_some_and(|b| (b.granted - f.granted).abs() > 0.5) {
+            if let Some(w) = app.get_webview_window(other) {
+                let _ = w.eval("window.dispatchEvent(new Event('library-changed'))");
+            }
+        }
+    }
+    Ok(json!({"wanted": height, "granted": now.get(&label).map_or(wanted, |f| f.granted)}))
 }
 
 /// Standard container size in logical pixels; each monitor scales it to physical pixels.
 const STANDARD_LOGICAL: (f64, f64) = (400., 288.);
 /// Smallest adaptive height (logical px); matches `MIN_FIT_HEIGHT` in engine/layout.ts.
 const MIN_FIT_LOGICAL: f64 = 132.;
+/// Height of the page indicator (logical px); matches `PAGER_HEIGHT` in engine/layout.ts.
+const PAGER_LOGICAL: f64 = 38.;
 const MINIMUM_LOGICAL: (f64, f64) = (320., 220.);
 
 fn to_logical(width: f64, height: f64, scale: f64) -> (f64, f64) {
@@ -1167,20 +1721,53 @@ fn to_physical(logical: (f64, f64), scale: f64) -> (f64, f64) {
     )
 }
 
+/// Frame of one container after «Igualar tamaños» and the expanded height to save (physical px, whole pixels:
+/// NexCore stores integers and rejects «288.0»). A collapsed container only changes its width on screen, but its
+/// saved expanded height takes the new size. A position-locked container never moves: it shrinks to the space left
+/// from its corner instead. Every other container is kept inside the work area as before.
+fn equalized(current: Rect, size: (f64, f64), work: Rect, collapsed: bool, locked: bool) -> (Rect, i64) {
+    let mut rect = current;
+    rect.width = size.0;
+    if !collapsed {
+        rect.height = size.1;
+    }
+    let rect = if locked {
+        let room = |start: f64, origin: f64, span: f64| (origin + span - start).max(1.0);
+        Rect::new(
+            rect.x.round(),
+            rect.y.round(),
+            rect.width.min(room(rect.x, work.x, work.width)).round(),
+            rect.height.min(room(rect.y, work.y, work.height)).round(),
+        )
+    } else {
+        let r = rect.fit(work);
+        Rect::new(r.x.round(), r.y.round(), r.width.round(), r.height.round())
+    };
+    let expanded = if collapsed {
+        let top = if locked { (work.y + work.height - rect.y).max(1.0) } else { work.height.max(1.0) };
+        size.1.min(top).round()
+    } else {
+        rect.height
+    };
+    (rect, expanded as i64)
+}
+
 /// Resizes container windows to one common logical size. Positions and lock state are kept; the saved
 /// expanded height changes even when a container is collapsed, so expanding it later honours the new size.
+/// Returns how many containers were resized, so the interface never reports a change that did not happen.
 async fn equalize(
     app: &AppHandle,
     ids: Option<&[String]>,
     reference: Option<&str>,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     let data = ipc(app, json!({"op":"manifest"})).await?;
     let profile = ident(&data["profile"])?.to_owned();
     let groups = data["groups"].as_array().ok_or("invalid-library")?;
     let logical = match reference {
         None => STANDARD_LOGICAL,
         Some(id) => {
-            let g = groups.iter().find(|g| g["id"] == id).ok_or("not-found")?;
+            // Only a visible container can be the reference: the interface lists no other.
+            let g = groups.iter().find(|g| g["id"] == id && g["shown"] == true).ok_or("not-found")?;
             let monitor = placement::named(app, g["placement"]["monitorKey"].as_str().unwrap_or_default())?;
             to_logical(
                 g["placement"]["width"].as_f64().ok_or("invalid-library")?,
@@ -1189,6 +1776,7 @@ async fn equalize(
             )
         }
     };
+    let mut resized = 0;
     for g in groups.iter().filter(|g| g["shown"] == true) {
         let id = ident(&g["id"])?;
         if ids.is_some_and(|list| !list.iter().any(|x| x == id)) {
@@ -1197,23 +1785,20 @@ async fn equalize(
         let label = group_label(&profile, id);
         let Some(w) = app.get_webview_window(&label) else { continue };
         let monitor = w.current_monitor().map_err(err)?.unwrap_or(placement::primary(app)?);
-        let (width, height) = to_physical(logical, monitor.scale_factor());
+        let size = to_physical(logical, monitor.scale_factor());
         let collapsed = g["isCollapsed"] == true;
-        let mut rect = placement::frame(&w)?;
-        rect.width = width;
-        if !collapsed {
-            rect.height = height;
-        }
-        let rect = rect.fit(placement::area(&monitor));
-        place(&w, rect)?;
+        let locked = g["isPositionLocked"] == true;
+        let (rect, expanded) = equalized(placement::frame(&w)?, size, placement::area(&monitor), collapsed, locked);
+        // Saved first: if NexCore refuses it, the window is left as it was instead of showing an unsaved size.
         ipc(app,json!({"op":"placement","profile":profile,"target":id,"placement":{
             "monitorKey":monitor.name().map(String::as_str).unwrap_or("primary"),
-            "x":rect.position().x,"y":rect.position().y,"width":rect.size().width,
-            "height":if collapsed { g["placement"]["height"].clone() } else { json!(height.round()) }
+            "x":rect.position().x,"y":rect.position().y,"width":rect.size().width,"height":expanded
         }})).await?;
+        place(&w, rect)?;
+        resized += 1;
     }
     sync(app, false).await?;
-    Ok(())
+    Ok(resized)
 }
 
 /// Liquid Glass 3.2 · read-only geometry for the desktop arrangement preview: work areas, the dock frame and the
@@ -1298,7 +1883,7 @@ async fn layout(
     if let Some(id) = &reference {
         ident(&json!(id))?;
     }
-    let done = |r: Result<(), String>| r.map(|_| Value::Null);
+    let done = |r: Result<usize, String>| r.map(|n| json!({ "resized": n }));
     match (op.as_str(), scope(window.label())) {
         // A container restores its own default size.
         ("reset", Some(("group", _, id))) => done(equalize(app, Some(&[id.to_owned()]), None).await),
@@ -1445,6 +2030,7 @@ async fn surface(
                 "search" => (460., 460.),
                 "menu" => (280., 260.),
                 "start" => (300., 260.),
+                "system" => (320., 424.),
                 _ => return Err("unsupported-operation".into()),
             };
             // 0.3.0-beta.2: the panel is created once (hidden, see `warm_panel`) and reused: opening it only moves,
@@ -1629,12 +2215,38 @@ pub fn run() {
     let builder = if beta::ENABLED { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
     builder
         .manage(updater::Updates::default())
-        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, layout, material, taskbar::taskbar, updater::updates])
+        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, menu, layout, material, taskbar::taskbar, updater::updates])
         .on_window_event(|win, event| {
             if matches!(event, WindowEvent::Destroyed) {
                 if let Ok(mut work) = win.state::<Runtime>().gestures.lock() {
                     work.remove(win.label());
                 }
+            }
+            match event {
+                // The owner of the menu is gone.
+                WindowEvent::Destroyed => {
+                    let app = win.app_handle();
+                    if app.state::<Runtime>().menu.lock().is_ok_and(|m| m.as_ref().is_some_and(|m| m.owner == win.label())) {
+                        close_menu(app, false);
+                    }
+                }
+                // The menu closes when it loses the keyboard, or when another NexSpace window gets it.
+                WindowEvent::Focused(on) if *on != (win.label() == MENU_VIEW) => {
+                    let app = win.app_handle().clone();
+                    let up = |app: &AppHandle| {
+                        app.state::<Runtime>().menu.lock().ok().and_then(|m| m.as_ref().and_then(|m| m.shown.map(|at| (m.serial, at))))
+                    };
+                    if let Some((serial, at)) = up(&app).filter(|(_, at)| !*on || at.elapsed() > Duration::from_millis(250)) {
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(Duration::from_millis(120)).await;
+                            let focused = app.get_webview_window(MENU_VIEW).is_some_and(|v| v.is_focused().unwrap_or(false));
+                            if !focused && up(&app) == Some((serial, at)) {
+                                close_menu(&app, true);
+                            }
+                        });
+                    }
+                }
+                _ => (),
             }
             if let WindowEvent::DragDrop(drop) = event {
                 native_drop(win, drop);
@@ -1662,7 +2274,10 @@ pub fn run() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let label = win.label().to_owned();
-                if label == "dock" {
+                if label == MENU_VIEW {
+                    api.prevent_close();
+                    close_menu(win.app_handle(), true);
+                } else if label == "dock" {
                     api.prevent_close();
                     let tracing = PilotSession::tray_tracing();
                     let was_visible = tracing.then(|| win.is_visible().ok()).flatten();
@@ -1755,6 +2370,7 @@ pub fn run() {
                 managed,
                 ..Default::default()
             });
+            taskbar::recover_practice(app.handle());
             const TRAY_RESTORE: &str = "nexspace-tray-restore";
             const TRAY_QUIT: &str = "nexspace-tray-quit";
             let restore =
@@ -1905,6 +2521,10 @@ pub fn run() {
                     a.exit(if result.is_ok() { 0 } else { 1 });
                     return;
                 }
+                // Ready before the first menu is asked for.
+                if let Ok(view) = ensure_menu(&a).await {
+                    memory_target(&view, true);
+                }
                 watch_displays(a).await;
             });
             Ok(())
@@ -2022,6 +2642,40 @@ async fn lifecycle(app: &AppHandle) -> Result<(), String> {
 }
 
 #[cfg(test)]
+mod menu_tests {
+    use super::*;
+    const WORK: Rect = Rect { x: 0., y: 0., width: 1920., height: 1040. };
+    fn frame(anchor: Rect, size: (f64, f64)) -> [f64; 4] {
+        let r = menu_frame(anchor, size, WORK, 4.);
+        [r.x, r.y, r.width, r.height]
+    }
+    #[test]
+    fn a_menu_goes_below_or_above_its_button_and_never_leaves_the_screen() {
+        let size = (240., 300.);
+        assert_eq!(frame(Rect::new(500., 40., 28., 28.), size), [288., 72., 240., 300.]);
+        assert_eq!(frame(Rect::new(500., 900., 28., 28.), size), [288., 596., 240., 300.]);
+        assert_eq!(frame(Rect::new(20., 40., 28., 28.), size)[0], 0.);
+        // Neither above nor below: whole, beside the button.
+        assert_eq!(frame(Rect::new(500., 500., 28., 28.), (240., 700.)), [532., 340., 240., 700.]);
+        assert_eq!(frame(Rect::new(1880., 500., 28., 28.), (240., 700.)), [1636., 340., 240., 700.]);
+        // Taller than the screen: the whole screen, and it scrolls.
+        assert_eq!(frame(Rect::new(500., 500., 28., 28.), (240., 2000.))[1..], [0., 240., 1040.]);
+    }
+    #[test]
+    fn a_context_menu_opens_at_the_pointer_towards_the_side_with_room() {
+        assert_eq!(frame(Rect::new(500., 100., 0., 0.), (240., 300.)), [500., 104., 240., 300.]);
+        assert_eq!(frame(Rect::new(1900., 1000., 0., 0.), (240., 300.)), [1660., 696., 240., 300.]);
+        assert_eq!(frame(Rect::new(500., 500., 0., 0.), (240., 700.)), [500., 340., 240., 700.]);
+    }
+    #[test]
+    fn a_second_monitor_keeps_its_own_edges() {
+        let left = Rect::new(-1280., 0., 1280., 984.);
+        let r = menu_frame(Rect::new(-20., 900., 0., 0.), (240., 300.), left, 4.);
+        assert_eq!((r.x, r.y), (-260., 596.));
+    }
+}
+
+#[cfg(test)]
 mod size_tests {
     use super::*;
 
@@ -2043,6 +2697,50 @@ mod size_tests {
     fn invalid_scale_falls_back_to_one() {
         assert_eq!(to_logical(386., 272., 0.), (386., 272.));
         assert_eq!(to_physical(STANDARD_LOGICAL, -1.), STANDARD_LOGICAL);
+    }
+
+    const WORK: Rect = Rect { x: 0., y: 0., width: 1920., height: 1040. };
+
+    #[test]
+    fn equalized_heights_are_whole_numbers_that_nexcore_accepts() {
+        // Regression (beta.2): «288.0» was sent to NexCore, which stores integers; the request failed after the first
+        // window had already been resized, so only one container changed and nothing was saved.
+        let (rect, saved) = equalized(Rect::new(10., 20., 500., 400.), to_physical(STANDARD_LOGICAL, 1.25), WORK, false, false);
+        assert_eq!((rect.width, rect.height, saved), (500., 360., 360));
+        assert!(json!(saved).is_i64());
+        assert!(json!(rect.size().width).is_u64() && json!(rect.position().x).is_i64());
+        let (_, odd) = equalized(Rect::new(0., 0., 400., 300.), to_physical((386.4, 271.6), 1.5), WORK, false, false);
+        assert!(json!(odd).is_i64());
+    }
+
+    #[test]
+    fn a_collapsed_container_keeps_its_strip_and_saves_the_new_expanded_height() {
+        let (rect, saved) = equalized(Rect::new(10., 20., 500., 52.), (600., 432.), WORK, true, false);
+        assert_eq!((rect.width, rect.height), (600., 52.));
+        assert_eq!(saved, 432);
+    }
+
+    #[test]
+    fn what_is_saved_is_what_is_shown_when_the_size_does_not_fit_the_screen() {
+        let (rect, saved) = equalized(Rect::new(100., 100., 400., 300.), (2400., 1600.), WORK, false, false);
+        assert_eq!((rect.x, rect.y, rect.width, rect.height), (0., 0., 1920., 1040.));
+        assert_eq!(saved, 1040);
+        let (_, collapsed) = equalized(Rect::new(100., 100., 400., 52.), (2400., 1600.), WORK, true, false);
+        assert_eq!(collapsed, 1040);
+    }
+
+    #[test]
+    fn a_position_locked_container_never_moves_and_shrinks_to_the_room_left() {
+        let start = Rect::new(1500., 700., 400., 288.);
+        let (rect, saved) = equalized(start, (600., 432.), WORK, false, true);
+        assert_eq!((rect.x, rect.y), (1500., 700.));
+        assert_eq!((rect.width, rect.height, saved), (420., 340., 340));
+        // With room enough it simply takes the size.
+        let (free, _) = equalized(Rect::new(100., 100., 400., 288.), (600., 432.), WORK, false, true);
+        assert_eq!((free.x, free.y, free.width, free.height), (100., 100., 600., 432.));
+        // An unlocked container in the same corner is moved back inside the work area, as before.
+        let (moved, _) = equalized(start, (600., 432.), WORK, false, false);
+        assert_eq!((moved.x, moved.y, moved.width, moved.height), (1320., 608., 600., 432.));
     }
 
     #[test]

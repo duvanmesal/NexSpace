@@ -15,9 +15,16 @@ export type MediaState =
       can: { play: boolean; pause: boolean; toggle: boolean; next: boolean; previous: boolean };
     };
 export interface SystemState {
-  battery: { present: boolean; plugged: boolean | null; charging: boolean; percent: number | null; error?: boolean };
+  battery: { state?: "present" | "none" | "unknown" | "error"; present: boolean; plugged: boolean | null; charging: boolean; percent: number | null; error?: boolean };
   network: { state: "internet" | "constrained" | "local" | "disconnected" | "unknown"; kind: "wifi" | "cellular" | "ethernet" | null; bars: number | null };
   volume: { available: false } | { available: true; level: number; muted: boolean };
+}
+/** Real use of the computer, only while the widget is on the bar. */
+export interface StatsState {
+  cpu: number;
+  memory: number;
+  usedGb: number;
+  totalGb: number;
 }
 export interface TaskbarData {
   /** "starting" until the first window list, "stopped" if the agent ended (providers unavailable). */
@@ -25,12 +32,13 @@ export interface TaskbarData {
   windows: WindowInfo[];
   media: MediaState;
   system: SystemState | null;
+  stats: StatsState | null;
   images: Record<string, string>;
   /** Bumped when the time zone or regional format changes, so the clock rebuilds its formatter. */
   clockEpoch: number;
 }
 
-const initial: TaskbarData = { agent: "starting", windows: [], media: { state: "loading" }, system: null, images: {}, clockEpoch: 0 };
+const initial: TaskbarData = { agent: "starting", windows: [], media: { state: "loading" }, system: null, stats: null, images: {}, clockEpoch: 0 };
 
 export const taskbarCall = (op: string, args: { id?: string; path?: string; action?: string; value?: number } = {}) =>
   invoke("taskbar", { op, ...args });
@@ -39,8 +47,12 @@ function reduce(d: TaskbarData, m: any): TaskbarData {
   switch (m?.t) {
     case "windows":
       return { ...d, agent: "running", windows: Array.isArray(m.items) ? m.items : [] };
-    case "icon":
     case "art":
+      // Only the cover on screen is kept: they are large and every song brings another one.
+      return typeof m.data === "string" ? { ...d, images: { ...Object.fromEntries(Object.entries(d.images).filter(([k]) => !k.startsWith("art:"))), ["art:" + m.key]: m.data } } : d;
+    case "stats":
+      return { ...d, stats: m as StatsState };
+    case "icon":
       return typeof m.data === "string" ? { ...d, images: { ...d.images, [m.t + ":" + m.key]: m.data } } : d;
     case "media":
       return { ...d, media: m.state === "session" ? (m as MediaState) : { state: m.state === "unavailable" ? "unavailable" : "none" } };
@@ -85,6 +97,7 @@ export function useTaskbar(enabled = true): TaskbarData {
 export const PANEL_KEY = "nx-dockpanel";
 export type PanelPayload =
   | { kind: "calendar" }
+  | { kind: "system" }
   | { kind: "search"; query?: string }
   | { kind: "windows"; app: string }
   | { kind: "menu"; app: string };

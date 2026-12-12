@@ -4,7 +4,9 @@ import { Dock } from "./Dock";
 import { Organizer } from "./Organizer";
 import { Panel } from "./Panel";
 import { DockPanel, deliverPanel } from "./taskbar/DockPanel";
+import { MenuWindow } from "./ui/MenuWindow";
 import { blockNativeDrag } from "./ui/useReorder";
+import { startLiquid } from "./ui/liquid";
 
 /**
  * Entry point of every floating surface. The window label decides which one is drawn:
@@ -15,12 +17,15 @@ export function Floating() {
     const root = document.documentElement;
     root.classList.add("nx-app", "role-" + role);
     const releaseDrag = blockNativeDrag();
+    const stopLiquid = startLiquid();
     return () => {
       releaseDrag();
+      stopLiquid();
       root.classList.remove("nx-app", "role-" + role);
     };
   }, []);
   if (label === "dockpanel") return <DockSurface />;
+  if (label === "menu") return <MenuWindow />;
   if (role === "dock") return <Dock />;
   if (role === "organize") return <Organizer />;
   return <Panel />;

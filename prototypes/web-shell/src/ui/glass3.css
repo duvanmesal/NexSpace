@@ -64,19 +64,7 @@
 /* ───────── Firma de cada estilo ─────────
    La legibilidad fija un suelo de opacidad común (engine/look.ts minimumAlpha), así que los estilos no pueden
    distinguirse solo por transparencia: cada uno tiene además su propia luz, borde, cabecera y controles. */
-/* Liquid Glass: lente con brillo especular en la esquina de la cabecera y borde iluminado arriba y abajo. El
-   brillo no baja de la cabecera y entra en el modelo de contraste (velo doble en la cabecera, engine/look.ts). */
-[data-preset="liquid"] .nx-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: radial-gradient(45% var(--nx-reflection-h, 44px) at 100% 0%, var(--nx-glass-reflection), transparent);
-}
-[data-preset="liquid"] .nx-card {
-  box-shadow: var(--nx-rim), inset 0 -1px 0 color-mix(in srgb, var(--nx-glass-highlight) 35%, transparent), var(--nx-glass-shadow);
-}
+/* Liquid Glass: su material (tres acabados) está en ui/materials.css. */
 [data-preset="liquid"] .nx-head .nx-tool,
 [data-preset="liquid"] .nx-pager .nx-tool {
   border-radius: 999px;
@@ -282,7 +270,6 @@
   grid-area: main;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
   padding: var(--nx-sp-3) var(--nx-sp-4);
   display: flex;
   flex-direction: column;

@@ -1,12 +1,15 @@
 import React, { useEffect } from "react";
 import { Search, Settings2 } from "lucide-react";
-import { DEFAULT_UI, native, request, type Manifest } from "./bridge";
-import { useAppearance } from "./ui/appearance";
+import { DEFAULT_UI, native, request, type Manifest, type Ui } from "./bridge";
+import { systemDark, useAppearance } from "./ui/appearance";
 import { Button, useShell } from "./ui/primitives";
 import { matchesShortcut } from "./engine/text";
 import { useState } from "react";
-import { normalizeLook } from "./engine/look";
+import { minimalBar, neonBar, normalizeLook, obsidianTone } from "./engine/look";
 import { Taskbar } from "./taskbar/Taskbar";
+import { taskbarCall } from "./taskbar/useTaskbar";
+import { fingerprint } from "./engine/taskbar";
+import { useTourSpot } from "./ui/tour";
 
 export const OPEN_TAB_KEY = "nx-open-tab";
 
@@ -46,6 +49,12 @@ export function Dock() {
   }, [sh.tick, sh.retry]);
 
   const ui = data?.ui ?? DEFAULT_UI;
+  useTourSpot("dock");
+  // First start of a new library: the manager window shows the welcome. NexDock stays usable meanwhile.
+  const welcome = !!data && normalizeLook(ui.look, ui).welcome !== undefined;
+  useEffect(() => {
+    if (welcome) sh.run(() => native("organize"));
+  }, [welcome]);
   const look = useAppearance(data?.ui, { kind: "dock" });
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -60,9 +69,32 @@ export function Dock() {
   }, [ui.globalSearchShortcut]);
 
   // NexDock Taskbar 1.0: the companion bar replaces the classic layout inside the same window.
-  const taskbar = normalizeLook(ui.look, ui).taskbar;
-  if (data && taskbar.mode !== "classic") return <Taskbar data={data} config={taskbar} run={sh.run} />;
+  const current = normalizeLook(ui.look, ui);
+  const taskbar = current.taskbar;
+  // After each paint, the host learns which configuration is on screen: «Aplicar» waits for it.
+  const mark = data ? fingerprint(taskbar, current.glass) : null;
+  useEffect(() => {
+    if (mark !== null) void taskbarCall("painted", { value: mark }).catch(() => {});
+  }, [mark]);
+  if (data && taskbar.mode !== "classic") return <Taskbar data={data} config={taskbar} run={sh.run} tone={obsidianTone(current.glass)} neon={neonBar(current)} finish={minimalBar(current, systemDark())} />;
 
+  return (
+    <ClassicBar data={data} ui={ui} run={sh.run}>
+      {/* Reserved for NexDock Taskbar (open applications, clock and tray). Empty zones take no space. */}
+      <div className="nx-dock-zone" data-zone="tasks" hidden />
+      <div className="nx-dock-zone" data-zone="status" hidden />
+      {sh.error && (
+        <output role="alert">
+          <span style={{ flex: 1 }}>{sh.error}</span>
+          <button onClick={() => sh.run(async () => { await native("recover"); sh.setRetry((i) => i + 1); })}>Reintentar</button>
+        </output>
+      )}
+    </ClassicBar>
+  );
+}
+
+/** The classic bar. Also drawn as a preview in the welcome, with the same markup. */
+export function ClassicBar({ data, ui, run, children }: { data: Manifest | undefined; ui: Ui; run: (fn: () => Promise<unknown>) => void; children?: React.ReactNode }) {
   const size = data?.dock?.size ?? 44;
   const shown = new Set(data?.groups.filter((g) => g.shown).map((g) => g.id));
 
@@ -74,7 +106,7 @@ export function Dock() {
       style={{ ["--dock-item" as string]: size + "px", ["--dock-spacing" as string]: (data?.dock?.spacing ?? 8) + "px" }}
     >
       <div className="nx-dock-slots" data-zone="system">
-        <Button name="Organizar espacio y perfiles" className="nx-dock-btn" action={() => sh.run(() => native("organize"))}>
+        <Button name="Organizar espacio y perfiles" className="nx-dock-btn" action={() => run(() => native("organize"))}>
           <Settings2 />
         </Button>
         <Button
@@ -83,7 +115,7 @@ export function Dock() {
           className="nx-dock-btn"
           action={() => {
             openOrganizer("search");
-            sh.run(() => native("organize"));
+            run(() => native("organize"));
           }}
         >
           <Search />
@@ -105,7 +137,7 @@ export function Dock() {
               aria-pressed={selected}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
-                sh.run(() =>
+                run(() =>
                   native("category", {
                     profile: data.profile,
                     category: c.id,
@@ -119,15 +151,7 @@ export function Dock() {
           );
         })}
       </div>
-      {/* Reserved for NexDock Taskbar (open applications, clock and tray). Empty zones take no space. */}
-      <div className="nx-dock-zone" data-zone="tasks" hidden />
-      <div className="nx-dock-zone" data-zone="status" hidden />
-      {sh.error && (
-        <output role="alert">
-          <span style={{ flex: 1 }}>{sh.error}</span>
-          <button onClick={() => sh.run(async () => { await native("recover"); sh.setRetry((i) => i + 1); })}>Reintentar</button>
-        </output>
-      )}
+      {children}
     </nav>
   );
 }

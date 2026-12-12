@@ -111,7 +111,6 @@ header:focus-within button {
   padding: 10px 12px;
   max-height: calc(100% - 51px);
   overflow: auto;
-  scrollbar-width: thin;
 }
 .tiles button {
   display: flex;

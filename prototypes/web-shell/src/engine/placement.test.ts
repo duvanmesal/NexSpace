@@ -35,3 +35,15 @@ test("en una ventana de 320×220 el menú sigue dentro", () => {
   const p = placeMenu({ x: 280, y: 4, width: 28, height: 28 }, small, { width: 260, height: 500 });
   assert.ok(p.left >= 0 && p.left + 260 <= 320 && p.top + p.maxHeight <= 220);
 });
+
+test("un menú contextual se desplaza sobre el ancla antes de recortarse (toda la altura de la ventana)", () => {
+  // Clic a media altura: 230 px no caben ni debajo ni encima, pero sí en la ventana.
+  const p = placeMenu({ x: 200, y: 136, width: 0, height: 0 }, win, { width: 236, height: 230 });
+  assert.ok(p.maxHeight >= 230, String(p.maxHeight));
+  assert.ok(inside(p, 230, 236));
+});
+
+test("junto al puntero el menú se abre a su derecha y se corre si toca el borde", () => {
+  assert.equal(placeMenu({ x: 40, y: 20, width: 0, height: 0 }, win, { width: 236, height: 100 }).left, 40);
+  assert.equal(placeMenu({ x: 380, y: 20, width: 0, height: 0 }, win, { width: 236, height: 100 }).left, win.width - 8 - 236);
+});

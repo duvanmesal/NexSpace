@@ -11,44 +11,6 @@
 .nx-card.glass {
   background-image: var(--nx-depth, none), var(--nx-sheen, none);
 }
-/* Canto interior luminoso: una línea de 1 px que se enciende en la esquina superior izquierda, se apaga en los
-   laterales y vuelve, más tenue, abajo a la derecha (luz que atraviesa el vidrio). Solo en el borde: no vela
-   ningún texto. */
-[data-preset="liquid"] .nx-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 1;
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--nx-glass-highlight) 75%, transparent) 0%,
-    color-mix(in srgb, var(--nx-glass-highlight) 22%, transparent) 18%,
-    transparent 42%,
-    transparent 68%,
-    color-mix(in srgb, var(--nx-glass-highlight) 30%, transparent) 100%
-  );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-}
-/* Brillo especular: una elipse alargada sobre la cabecera, hacia la izquierda, más la banda de reflejo. */
-[data-preset="liquid"] .nx-card::after {
-  background:
-    radial-gradient(55% var(--nx-reflection-h, 44px) at 22% 0%, var(--nx-glass-reflection), transparent 72%),
-    linear-gradient(180deg, var(--nx-glass-reflection), rgba(255, 255, 255, 0) var(--nx-reflection-h, 44px));
-}
-[data-preset="liquid"] .nx-card {
-  border-top-color: var(--nx-glass-border);
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--nx-glass-highlight) 18%, transparent), var(--nx-glass-shadow);
-}
-[data-theme="light"] [data-preset="liquid"] .nx-card,
-[data-theme="light"][data-preset="liquid"] .nx-card {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55), var(--nx-glass-shadow);
-}
-
 /* ───────── Cabecera: título e icono primero, acciones agrupadas ───────── */
 .nx-panel > .nx-head {
   gap: 8px;
@@ -285,11 +247,369 @@
   .nx-card.glass {
     background-image: none;
   }
-  [data-preset="liquid"] .nx-card::before {
-    display: none;
-  }
   .nx-head-actions {
     background: none;
     box-shadow: none;
   }
+}
+
+/* ───────── Organizar › Contenedores (beta.2) ─────────
+   Solo presentación. La lista separa SELECCIONAR (casilla y fila, para «Mismo tamaño para varios») de MOSTRAR u
+   OCULTAR (interruptor con icono). Con muchos contenedores la lista se desplaza por dentro para que las herramientas
+   sigan a la vista. «Mismo tamaño para varios» va justo después de la lista porque usa su selección. */
+.nx-cl-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px var(--nx-sp-2);
+}
+.nx-cl-head > h3 {
+  margin: 0;
+  font-size: var(--nx-fs-xs);
+  font-weight: var(--nx-fw-strong);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nx-ink-3);
+}
+.nx-cl-count {
+  font-size: var(--nx-fs-xs);
+  color: var(--nx-ink-3);
+}
+.nx-cl-count strong {
+  color: var(--nx-ink);
+  font-weight: var(--nx-fw-medium);
+}
+.nx-app .nx-cl-link {
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: var(--nx-fs-xs);
+  color: var(--accent);
+}
+.nx-app .nx-cl-link:hover {
+  background: var(--nx-hover);
+}
+.nx-cl-list {
+  list-style: none;
+  margin: 0;
+  padding: 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-radius: var(--nx-control-radius);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+}
+.nx-cl-list[data-many] {
+  max-height: 324px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nx-cl-row {
+  display: flex;
+  align-items: center;
+  gap: var(--nx-sp-2);
+  min-height: 36px;
+  padding: 0 4px 0 10px;
+  border-radius: calc(var(--nx-control-radius) - 3px);
+}
+.nx-cl-row:hover {
+  background: var(--nx-hover);
+}
+.nx-cl-row[data-selected] {
+  background: var(--nx-sel);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.nx-cl-pick {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.nx-cl-row[data-hidden] .nx-cl-pick {
+  cursor: default;
+}
+.nx-cl-pick input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.nx-cl-pick input:disabled {
+  opacity: 0.3;
+}
+.nx-cl-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--nx-ink-2);
+}
+.nx-cl-row[data-selected] .nx-cl-name {
+  color: var(--nx-ink);
+  font-weight: var(--nx-fw-medium);
+}
+.nx-cl-row[data-hidden] .nx-cl-name {
+  color: var(--nx-ink-3);
+}
+.nx-app .nx-cl-vis {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  min-width: 92px;
+  padding: 0 10px;
+  border-radius: var(--nx-control-radius);
+  border: 1px solid var(--nx-control-edge);
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink-2);
+}
+.nx-app .nx-cl-vis[aria-pressed="false"] {
+  border-style: dashed;
+  border-color: var(--nx-edge);
+  color: var(--nx-ink-3);
+}
+.nx-app .nx-cl-vis:hover {
+  background: var(--nx-hover);
+  color: var(--nx-ink);
+}
+.nx-cl-vis svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.nx-cl-vis[aria-pressed="true"] svg {
+  color: var(--accent);
+}
+
+/* Igualar: un bloque con su propio fondo, una única acción principal y el destino dicho en palabras. */
+.nx-eq {
+  padding: var(--nx-sp-3);
+  border-radius: var(--nx-control-radius);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+}
+.nx-eq-target {
+  margin: 0;
+  font-size: var(--nx-fs-md);
+  color: var(--nx-ink-2);
+}
+.nx-eq-target strong {
+  color: var(--nx-ink);
+  font-weight: var(--nx-fw-medium);
+}
+.nx-eq-ref {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px var(--nx-sp-3);
+}
+.nx-eq-ref label {
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink-2);
+}
+.nx-app .nx-eq-ref select {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--nx-sp-2);
+  color: var(--nx-ink);
+  background: var(--nx-input-bg, rgba(0, 0, 0, 0.28));
+  border: 1px solid var(--nx-edge);
+  border-radius: var(--nx-r-sm);
+}
+.nx-app .nx-eq-ref select option,
+.nx-app .nx-eq-ref select optgroup {
+  background: #1b2027;
+  color: #f4f7fb;
+}
+.nx-eq-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.nx-eq-actions > .nx-btn,
+.nx-cl ~ .nx-group .nx-actions > .nx-btn {
+  white-space: nowrap;
+}
+.nx-cl ~ .nx-group .nx-actions {
+  flex-wrap: wrap;
+}
+/* Acciones secundarias con contorno: se reconocen como botones sin competir con la principal. */
+.nx-app .nx-eq-actions > .nx-btn:not(.primary),
+.nx-app .nx-cl ~ .nx-group .nx-actions > .nx-btn:not(.primary) {
+  background: transparent;
+  border: 1px solid var(--nx-control-edge);
+  box-shadow: none;
+}
+.nx-app .nx-eq-actions > .nx-btn:not(.primary):hover:not(:disabled),
+.nx-app .nx-cl ~ .nx-group .nx-actions > .nx-btn:not(.primary):hover:not(:disabled) {
+  background: var(--nx-hover);
+  border-color: var(--nx-edge);
+}
+/* Ventana estrecha: etiqueta encima del selector, botones a todo el ancho y el interruptor solo con su icono. */
+@container (max-width: 480px) {
+  .nx-eq-ref {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nx-eq-actions > .nx-btn,
+  .nx-cl ~ .nx-group .nx-actions > .nx-btn {
+    flex: 1 1 100%;
+  }
+  .nx-app .nx-cl-vis {
+    min-width: 0;
+    padding: 0 8px;
+  }
+  .nx-cl-vis span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (forced-colors: active) {
+  .nx-cl-row[data-selected] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .nx-app .nx-cl-vis {
+    border-color: ButtonText;
+  }
+  .nx-eq {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* Importar carpeta (0.3.0-beta.2): franja de progreso dentro del contenedor, con Cancelar a mano. */
+.nx-folder-copy {
+  position: absolute;
+  left: var(--nx-sp-2);
+  right: var(--nx-sp-2);
+  bottom: var(--nx-sp-2);
+  z-index: 30;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px var(--nx-sp-2);
+  align-items: center;
+  padding: var(--nx-sp-2) var(--nx-sp-3);
+  border-radius: var(--nx-control-radius);
+  background: var(--nx-menu-bg, rgba(20, 24, 31, 0.94));
+  box-shadow: inset 0 0 0 1px var(--nx-edge), 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink-2);
+}
+.nx-folder-copy strong {
+  grid-column: 1 / -1;
+  color: var(--nx-ink);
+  font-weight: var(--nx-fw-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-folder-copy span {
+  grid-column: 1 / -1;
+}
+.nx-folder-copy progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+@media (forced-colors: active) {
+  .nx-folder-copy { border: 1px solid CanvasText; }
+}
+
+/* Búsqueda de NexDock (0.3.0-beta.2): fila de resultado con «Mostrar en su carpeta» y nota de fuentes. */
+.nx-dp-hitrow {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+.nx-dp-hitrow > .nx-dp-item {
+  flex: 1;
+  min-width: 0;
+}
+.nx-app .nx-dp-locate {
+  flex: none;
+  width: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--nx-ink-3);
+}
+.nx-app .nx-dp-locate:hover,
+.nx-app .nx-dp-locate:focus-visible {
+  background: var(--nx-hover);
+  color: var(--nx-ink);
+}
+.nx-dp-locate svg {
+  width: 15px;
+  height: 15px;
+}
+.nx-dp-search-note {
+  margin: 0;
+  padding: 6px 10px 2px;
+  font-size: var(--nx-fs-xs);
+  color: var(--nx-ink-3);
+}
+.nx-dp-item small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* ───────── Movimiento dentro de sus límites (0.3.0-beta.2) ─────────
+   Antes, el cambio de página desplazaba la capa .nx-items entera, que es la que recorta: durante la transición
+   sobresalía 13 px del contenedor (medido con anim_bounds.mjs en el arnés). Ahora .nx-items queda fija y recorta; se
+   mueve solo la cuadrícula o la lista de dentro, una distancia corta, con opacidad y transform (sin trabajo de
+   maquetación por fotograma). «Mejoradas» usa una curva de deceleración más marcada y algo más de recorrido, nunca
+   fuera del área visible. La animación de «localizar» no crece más allá del margen del mosaico. */
+.nx-items {
+  animation: none;
+}
+.nx-items > .nx-grid,
+.nx-items > .nx-list {
+  animation: var(--nx-page-anim, nx-fade) var(--nx-dur) var(--nx-ease-out, var(--nx-ease)) backwards;
+}
+.nx-items[data-dir="next"] { --nx-page-anim: nx-page-next; }
+.nx-items[data-dir="prev"] { --nx-page-anim: nx-page-prev; }
+@keyframes nx-page-next {
+  from { opacity: 0; transform: translateX(var(--nx-page-shift, 8px)); }
+}
+@keyframes nx-page-prev {
+  from { opacity: 0; transform: translateX(calc(-1 * var(--nx-page-shift, 8px))); }
+}
+[data-look-motion="enhanced"] {
+  --nx-page-shift: 12px;
+  --nx-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+.nx-tile.located > .nx-art {
+  animation-name: nx-locate-in;
+}
+@keyframes nx-locate-in {
+  50% { transform: scale(1.05); }
+}
+/* Menús emergentes: un único «pop» (había dos definiciones con el mismo nombre y ganaba la última). */
+.nx-app aside.choices {
+  animation-name: nx-menu-in;
+}
+@keyframes nx-menu-in {
+  from { opacity: 0; transform: translateY(-3px) scale(0.98); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .nx-items > .nx-grid,
+  :root:not([data-motion="full"]) .nx-items > .nx-list,
+  :root:not([data-motion="full"]) .nx-tile.located > .nx-art {
+    animation: none;
+  }
+}
+:root[data-motion="reduced"] .nx-items > .nx-grid,
+:root[data-motion="reduced"] .nx-items > .nx-list,
+:root[data-motion="reduced"] .nx-tile.located > .nx-art {
+  animation: none;
 }

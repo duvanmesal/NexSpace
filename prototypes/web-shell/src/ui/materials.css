@@ -1,0 +1,418 @@
+/*
+ * NexSpace · 0.3.0-beta.2 · Materiales de Liquid Glass, barras de desplazamiento y menús contextuales.
+ * Se carga la última. Los valores salen de engine/look.ts (GLASSES, glassLayers): aquí solo se colocan las capas.
+ * Regla de limpieza: un solo borde uniforme de 1 px, una línea de luz interior y la luz como fondo (detrás del
+ * contenido). Sin grano, sin sombras interiores y sin dos bordes superpuestos, que era lo que ensuciaba los cantos.
+ */
+
+/* ───────── Cristal limpio · Vidrio esmerilado claro · Vidrio líquido con reflejos ───────── */
+[data-preset="liquid"] .nx-card:not(.nx-preview-scope:not([data-preset="liquid"]) *) {
+  border-color: var(--nx-mat-border);
+  background-color: var(--nx-wash);
+  background-image: var(--nx-mat-gloss, none);
+  /* El fondo llega bajo el borde y no se repite: sin esto la capa inferior reaparecía en el canto superior. */
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  box-shadow: var(--nx-mat-edge, none);
+}
+[data-preset="liquid"] .nx-card:not(.nx-preview-scope:not([data-preset="liquid"]) *)::before,
+[data-preset="liquid"] .nx-card:not(.nx-preview-scope:not([data-preset="liquid"]) *)::after {
+  content: none;
+}
+[data-preset="liquid"] .nx-card > .nx-head {
+  background-image: var(--nx-mat-head, none);
+}
+[data-preset="liquid"] .nx-app aside.choices,
+[data-preset="liquid"].nx-app aside.choices,
+[data-preset="liquid"] .nx-sheet,
+[data-preset="liquid"] .editor,
+[data-preset="liquid"] .nx-folder-copy {
+  border-color: var(--nx-mat-border);
+}
+
+/* Selector: tres muestras sobre el mismo fondo, mitad oscuro y mitad claro, con líneas para ver la transparencia. */
+.nx-glasses {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.nx-glasses .nx-preset-swatch {
+  height: 84px;
+  background:
+    repeating-linear-gradient(90deg, rgba(20, 24, 32, 0.35) 0 2px, transparent 2px 14px),
+    linear-gradient(100deg, #10203c 0%, #2c5d8f 34%, #e7b48a 64%, #fbf4e8 100%);
+}
+.nx-glasses .nx-preset-glass {
+  inset: 10px 14px;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  border-color: var(--nx-mat-border);
+  background-image: var(--nx-mat-gloss, none);
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  box-shadow: var(--nx-mat-edge, none);
+}
+.nx-glass-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  background-color: var(--nx-head-scrim, transparent);
+  background-image: var(--nx-mat-head, none);
+}
+.nx-app .nx-glasses .nx-preset-glass .nx-glass-head b {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+.nx-glasses .nx-glass-head i {
+  flex: 0 0 34px;
+  height: 4px;
+}
+.nx-glass-tiles {
+  display: flex;
+  gap: 8px;
+  padding: 9px 8px;
+}
+.nx-glass-tiles b {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+@media (forced-colors: active) {
+  .nx-card,
+  .nx-card > .nx-head,
+  .nx-glasses .nx-preset-glass {
+    background-image: none;
+    box-shadow: none;
+  }
+}
+
+/* ───────── Barras de desplazamiento ─────────
+   Solo las superficies de NexSpace (esta hoja no sale de sus ventanas). Pulgar de 4 px, redondeado, del color de la
+   tinta del material; crece al señalarlo. El carril no se pinta. Teclado y rueda: los nativos de WebView2. */
+.nx-app {
+  --nx-scroll-thumb: color-mix(in srgb, var(--nx-ink) 42%, transparent);
+  --nx-scroll-hover: color-mix(in srgb, var(--nx-ink) 70%, transparent);
+  --nx-scroll-track: color-mix(in srgb, var(--nx-ink) 7%, transparent);
+}
+[data-preset="liquid"][data-glass="reflect"] .nx-app,
+[data-preset="liquid"][data-glass="reflect"].nx-app {
+  --nx-scroll-thumb: color-mix(in srgb, color-mix(in srgb, var(--nx-ink) 72%, #8a7bff) 52%, transparent);
+  --nx-scroll-hover: color-mix(in srgb, color-mix(in srgb, var(--nx-ink) 72%, #8a7bff) 84%, transparent);
+}
+[data-preset="liquid"][data-glass="frost"] .nx-app,
+[data-preset="liquid"][data-glass="frost"].nx-app {
+  --nx-scroll-thumb: color-mix(in srgb, var(--nx-ink) 50%, transparent);
+}
+.nx-app ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+  background: transparent;
+}
+.nx-app ::-webkit-scrollbar-track,
+.nx-app ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.nx-app ::-webkit-scrollbar-track:hover {
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background: var(--nx-scroll-track) padding-box;
+}
+.nx-app ::-webkit-scrollbar-thumb {
+  min-width: 28px;
+  min-height: 28px;
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background: var(--nx-scroll-thumb) padding-box;
+}
+.nx-app ::-webkit-scrollbar-thumb:hover,
+.nx-app ::-webkit-scrollbar-thumb:active {
+  border-width: 2px;
+  background-color: var(--nx-scroll-hover);
+}
+.nx-app :focus-visible::-webkit-scrollbar-thumb {
+  background-color: var(--accent);
+}
+.nx-app ::-webkit-scrollbar-button {
+  display: none;
+}
+@media (forced-colors: active) {
+  .nx-app ::-webkit-scrollbar-thumb {
+    background-color: ButtonText;
+  }
+}
+
+/* ───────── Menú contextual ─────────
+   Ancho y alto suficientes para las acciones sin desplazar; si la ventana es baja, filas más juntas (data-tight) antes
+   que barra. La nota larga pasa a una línea: el texto completo queda en su descripción emergente y accesible. */
+.nx-app aside.choices {
+  min-width: min(236px, calc(100% - 16px));
+  padding: 5px;
+  border-radius: 12px;
+}
+.nx-app aside.choices button {
+  min-height: 31px;
+  padding: 0 10px;
+  gap: 10px;
+  border-radius: 7px;
+}
+.nx-app aside.choices button > span:not(.hint) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-app aside.choices button:focus-visible {
+  background: var(--nx-hover);
+}
+.nx-app aside.choices button:disabled {
+  opacity: 0.5;
+}
+.nx-app aside.choices .nx-menu-title {
+  display: block;
+  max-width: 320px;
+  padding: 5px 10px 0;
+  font-size: var(--nx-fs-md);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--nx-ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.nx-app aside.choices .nx-menu-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 320px;
+  margin: 0;
+  padding: 1px 10px 4px;
+  font-size: var(--nx-fs-xs);
+  line-height: 1.3;
+  color: var(--nx-ink-3);
+}
+.nx-menu-note svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+.nx-app aside.choices .nx-sep {
+  margin: 4px 6px;
+}
+.nx-app aside.choices[data-tight] button {
+  min-height: 27px;
+}
+.nx-app aside.choices[data-tight] .nx-sep {
+  margin: 2px 6px;
+}
+.nx-app aside.choices[data-tight] .nx-menu-title {
+  -webkit-line-clamp: 1;
+}
+/* Órdenes equivalentes en dos columnas: nueve opciones caben en una ventana pequeña. */
+.nx-menu-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+}
+
+/* ───────── Carpetas: vínculo o copia ───────── */
+.nx-link-badge {
+  position: absolute;
+  top: 3px;
+  left: calc(50% + var(--nx-art) / 2 - 8px);
+  width: 14px;
+  height: 14px;
+  padding: 2px;
+  border-radius: 50%;
+  color: var(--nx-ink);
+  background: var(--nx-float);
+  box-shadow: 0 0 0 1px var(--nx-edge);
+  pointer-events: none;
+}
+.nx-row > .nx-link-badge {
+  position: static;
+  flex: none;
+}
+.nx-sheet.nx-folder-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.nx-folder-ask h2 {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.25;
+  white-space: normal;
+}
+.nx-folder-ask h2 svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+.nx-folder-ask h2 span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nx-folder-info {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--nx-ink-2);
+}
+.nx-folder-info p {
+  margin: 0 0 6px;
+}
+.nx-folder-info dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  margin: 0 0 6px;
+}
+.nx-folder-info dt {
+  color: var(--nx-ink-3);
+}
+.nx-folder-info dd {
+  margin: 0;
+  color: var(--nx-ink);
+  overflow-wrap: anywhere;
+}
+.nx-folder-link svg {
+  display: inline;
+  width: 13px;
+  height: 13px;
+  vertical-align: -2px;
+}
+.nx-folder-ask .nx-actions {
+  flex-wrap: wrap;
+}
+
+/* Iconos reales en la búsqueda: 24 px dentro de la misma placa (no cambia la altura de la fila). */
+.nx-dp-item .nx-tb-plate.small img {
+  object-fit: contain;
+}
+.nx-sheet.nx-folder-ask {
+  /* Opaca: la pregunta se lee sola, sin los iconos del contenedor por debajo. */
+  background: linear-gradient(var(--nx-float), var(--nx-float)), var(--nx-glass-tint, #1a2230);
+}
+
+/* ───────── Filas antes de paginar y selección ───────── */
+.nx-menu-select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 31px;
+  padding: 0 10px;
+  font-size: var(--nx-fs-md);
+  color: var(--nx-ink);
+  white-space: nowrap;
+}
+.nx-menu-select > span {
+  flex: 1;
+}
+.nx-menu-select svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.nx-menu-select select {
+  min-width: 52px;
+  height: 26px;
+  padding: 0 4px;
+  color: inherit;
+  font: inherit;
+  background: var(--nx-hover);
+  border: 1px solid var(--nx-sel-edge);
+  border-radius: 6px;
+}
+.nx-menu-select select:disabled {
+  opacity: 0.5;
+}
+.nx-menu-select option {
+  color: #111;
+  background: #fff;
+}
+.nx-app .nx-tile.selected,
+.nx-app .nx-row.selected,
+.nx-app .nx-tile.selected:hover:not(:disabled),
+.nx-app .nx-row.selected:hover:not(:disabled) {
+  background: var(--nx-sel);
+  box-shadow: inset 0 0 0 1px var(--nx-sel-edge);
+}
+.nx-pick-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+}
+.nx-pick-actions .nx-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  gap: 5px;
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .nx-app .nx-tile.selected,
+  .nx-app .nx-row.selected {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+/* El diálogo cabe en un contenedor de una fila: se desplaza el texto y los botones quedan a la vista. */
+.nx-app form.editor {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.nx-app form.editor > * {
+  flex: none;
+}
+.nx-app form.editor > .nx-editor-text {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+@media (max-height: 230px) {
+  .nx-app form.editor {
+    top: 6px;
+    max-height: calc(100% - 12px);
+    padding: 8px 10px;
+    gap: 4px;
+  }
+}
+
+/* ───────── Menú en su propia ventana ─────────
+   El panel conserva su menú sin dibujarlo; la ventana «menu» lo muestra completo, fuera del contenedor. */
+.nx-app:not(.role-menu) aside.choices.mirrored {
+  visibility: hidden;
+  pointer-events: none;
+  animation: none;
+}
+.nx-app.role-menu #root {
+  padding: 0;
+}
+.nx-app.role-menu aside.choices {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  right: auto;
+  width: max-content;
+  min-width: 236px;
+  max-width: 420px;
+  max-height: calc(100vh - 16px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  backdrop-filter: none;
+  animation: none;
+}
+.nx-app.role-menu aside.choices:empty {
+  visibility: hidden;
+}

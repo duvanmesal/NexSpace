@@ -157,14 +157,15 @@ export function useShell() {
 
   useEffect(() => {
     const change = () => setTick((t) => t + 1);
-    const dropped = (e: Event) => fail((e as CustomEvent).detail);
+    // A toast, not the error strip: the library reload that follows every drop clears the strip before it can be read.
+    const dropped = (e: Event) => toasts.push(describe((e as CustomEvent).detail), { kind: "error", ms: 9000 });
     window.addEventListener("library-changed", change);
     window.addEventListener("drop-error", dropped);
     return () => {
       window.removeEventListener("library-changed", change);
       window.removeEventListener("drop-error", dropped);
     };
-  }, [fail]);
+  }, [toasts.push]);
 
   function ask(f: Form) {
     setValue(f.value || "");

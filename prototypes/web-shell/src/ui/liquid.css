@@ -1,0 +1,211 @@
+/*
+ * NexSpace · vidrio líquido (docs/decisions/ADR-027). Se carga la última.
+ * 1. La luz del canto (`.nx-lq`, la pone ui/liquid.ts en cada tarjeta): un reflejo especular en el canto donde está
+ *    el puntero, la luz refractada que sale por el lado opuesto y un brillo suave en la superficie. Sigue la forma:
+ *    el radio de la tarjeta o la silueta esculpida de NexDock Obsidian (--ob-ring, --ob-band). En reposo queda en la
+ *    esquina superior izquierda, más tenue. Fuerza: --lq («Reflejos» e «Intensidad»); 0 fuera de Liquid Glass.
+ * 2. La selección que se desliza (`.nx-glide`).
+ * 3. El degradado de las pistas: el color de la portada mezclado con los colores del estilo activo.
+ * Con contraste alto no se pinta nada.
+ */
+@property --lx { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --ly { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --cx { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --cy { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --lq-p { syntax: "<number>"; inherits: true; initial-value: 0; }
+
+/* Colores de cada estilo: reflejo (--lq-spec), luz refractada (--lq-c2) y pista (--nx-track-a, --nx-track-b). */
+html {
+  --lq-spec: #fff;
+  --lq-c2: var(--accent);
+  --nx-track-a: var(--accent);
+  --nx-track-b: color-mix(in oklab, var(--accent), #7c6cff 55%);
+}
+html[data-glass="clear"] { --lq-c2: #a8d4ff; --nx-track-a: #9fd8ff; --nx-track-b: #a89bff; }
+html[data-glass="frost"] { --lq-c2: #fff; --nx-track-a: #e9f1ff; --nx-track-b: #9fb6d8; }
+html[data-glass="reflect"] { --lq-c2: #9a7bff; --nx-track-a: #4c8dff; --nx-track-b: #9a6bff; }
+html[data-neon] { --lq-spec: #d8fbff; --lq-c2: #c08bff; --nx-track-a: #58e1ff; --nx-track-b: #b46bff; }
+html[data-neon="aurora"] { --lq-spec: #e2fff3; --lq-c2: #ff8fdc; --nx-track-a: #6dffbf; --nx-track-b: #c77dff; }
+html[data-min="dew"] { --lq-c2: #fff; --nx-track-a: #fff; --nx-track-b: #b9c6d8; }
+html[data-min="onyx"] { --lq-spec: #ffe6c6; --lq-c2: #ffb070; --nx-track-a: #ffd09a; --nx-track-b: #ff9d6b; }
+html[data-min="opal"] { --lq-spec: #bff0ff; --lq-c2: #ff9ec4; --nx-track-a: #7fdcff; --nx-track-b: #ff9ec4; }
+html[data-min="clear"] { --lq-spec: #fff; --lq-c2: #bfe4ff; --nx-track-a: #cfeaff; --nx-track-b: #9fb8ff; }
+html[data-min="frost"] { --lq-spec: #f6f4ff; --lq-c2: #fff; --nx-track-a: #eef2ff; --nx-track-b: #b9c3da; }
+html[data-min="reflect"] { --lq-spec: #dbe9ff; --lq-c2: #9a7bff; --nx-track-a: #5f9bff; --nx-track-b: #a07bff; }
+html[data-min="agate"] { --lq-spec: var(--m-claro); --lq-c2: var(--m-c); --nx-track-a: var(--m-claro); --nx-track-b: var(--m-c); }
+
+.nx-lq {
+  display: none;
+}
+@media (forced-colors: none) {
+  /* ───────── 1. La luz del canto ───────── */
+  html[data-preset="liquid"] .nx-lq {
+    display: block;
+    position: absolute;
+    inset: calc(-1 * var(--lq-bw, 0px));
+    z-index: 8;
+    pointer-events: none;
+    border-radius: inherit;
+    transition:
+      --lx calc(var(--nx-dur-slow) * 1.1) cubic-bezier(0.2, 0.8, 0.2, 1),
+      --ly calc(var(--nx-dur-slow) * 1.1) cubic-bezier(0.2, 0.8, 0.2, 1),
+      --cx calc(var(--nx-dur-slow) * 1.6) cubic-bezier(0.2, 0.8, 0.2, 1),
+      --cy calc(var(--nx-dur-slow) * 1.6) cubic-bezier(0.2, 0.8, 0.2, 1),
+      --lq-p calc(var(--nx-dur-slow) * 1.5) ease;
+    /* Cerca del puntero, la luz entera; en reposo, algo menos de la mitad. */
+    --lq-k: calc(var(--lq, 0) * (0.42 + 0.58 * var(--lq-p)));
+  }
+  /* Las tarjetas recortan en el borde (overflow: hidden): el filo se dibuja justo por dentro, o quedaría oculto. */
+  .nx-card > .nx-lq {
+    inset: 0;
+  }
+  .nx-lq > i {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  /* Reflejo especular: un filo nítido que se enciende donde está la luz. */
+  .nx-lq-rim {
+    padding: 1.5px;
+    background: radial-gradient(circle var(--lq-r, 180px) at var(--lx) var(--ly), var(--lq-spec), color-mix(in srgb, var(--lq-spec) 35%, transparent) 45%, transparent 78%);
+    opacity: var(--lq-k);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  /* La luz refractada sale por el canto opuesto, con el color del estilo. */
+  .nx-lq-rim2 {
+    padding: 1.5px;
+    background: radial-gradient(circle calc(var(--lq-r, 180px) * 0.95) at var(--cx) var(--cy), var(--lq-c2), color-mix(in srgb, var(--lq-c2) 30%, transparent) 45%, transparent 78%);
+    opacity: calc(var(--lq-k) * 0.85);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  /* Grosor del vidrio: un resplandor suave por dentro del canto, junto a la luz y junto a su refracción. */
+  .nx-lq-band {
+    box-shadow: inset 0 0 22px 2px color-mix(in srgb, var(--lq-spec) 60%, transparent);
+    opacity: calc(var(--lq-k) * 0.7);
+    -webkit-mask: radial-gradient(circle calc(var(--lq-r, 180px) * 0.8) at var(--lx) var(--ly), #000, transparent 75%);
+    mask: radial-gradient(circle calc(var(--lq-r, 180px) * 0.8) at var(--lx) var(--ly), #000, transparent 75%);
+  }
+  .nx-lq-caustic {
+    box-shadow: inset 0 0 24px 2px color-mix(in srgb, var(--lq-c2) 65%, transparent);
+    opacity: calc(var(--lq-k) * 0.6);
+    -webkit-mask: radial-gradient(circle calc(var(--lq-r, 180px) * 0.8) at var(--cx) var(--cy), #000, transparent 75%);
+    mask: radial-gradient(circle calc(var(--lq-r, 180px) * 0.8) at var(--cx) var(--cy), #000, transparent 75%);
+  }
+  /* Brillo de la superficie: muy suave, para que nunca tape el texto. */
+  .nx-lq-sheen {
+    background: radial-gradient(circle calc(var(--lq-r, 180px) * 1.5) at var(--lx) var(--ly), color-mix(in srgb, var(--lq-spec) 14%, transparent), transparent 70%);
+    opacity: var(--lq-k);
+  }
+  html[data-theme="light"] .nx-lq-sheen {
+    opacity: calc(var(--lq-k) * 0.6);
+  }
+
+  /* NexDock Obsidian: la luz sigue la silueta esculpida. */
+  .nx-taskbar[data-shape="obsidian"] > .nx-lq :is(.nx-lq-rim, .nx-lq-rim2) {
+    padding: 0;
+    -webkit-mask: var(--ob-ring) 0 0 / 100% 100% no-repeat;
+    -webkit-mask-composite: source-over;
+    mask: var(--ob-ring) 0 0 / 100% 100% no-repeat;
+  }
+  .nx-taskbar[data-shape="obsidian"] > .nx-lq :is(.nx-lq-band, .nx-lq-caustic) {
+    box-shadow: none;
+    -webkit-mask: var(--ob-band) 0 0 / 100% 100% no-repeat, radial-gradient(circle calc(var(--lq-r, 180px) * 0.8) at var(--lx) var(--ly), #000, transparent 75%);
+    -webkit-mask-composite: source-in;
+    mask: var(--ob-band) 0 0 / 100% 100% no-repeat, radial-gradient(circle calc(var(--lq-r, 180px) * 0.8) at var(--lx) var(--ly), #000, transparent 75%);
+    mask-composite: intersect;
+  }
+  .nx-taskbar[data-shape="obsidian"] > .nx-lq .nx-lq-band {
+    background: color-mix(in srgb, var(--lq-spec) 40%, transparent);
+  }
+  .nx-taskbar[data-shape="obsidian"] > .nx-lq .nx-lq-caustic {
+    background: color-mix(in srgb, var(--lq-c2) 45%, transparent);
+    -webkit-mask: var(--ob-band) 0 0 / 100% 100% no-repeat, radial-gradient(circle calc(var(--lq-r, 180px) * 0.8) at var(--cx) var(--cy), #000, transparent 75%);
+    mask: var(--ob-band) 0 0 / 100% 100% no-repeat, radial-gradient(circle calc(var(--lq-r, 180px) * 0.8) at var(--cx) var(--cy), #000, transparent 75%);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+  .nx-taskbar[data-shape="obsidian"] > .nx-lq .nx-lq-sheen {
+    clip-path: var(--ob-path, none);
+  }
+
+  /* ───────── 2. La selección que se desliza ───────── */
+  .nx-glide {
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  /* ───────── 3. Pistas con el color de su portada y del estilo ───────── */
+  .nx-app .nx-taskbar .nx-tb-media:not([data-empty]) {
+    /* Los colores se oscurecen para que el texto blanco siempre destaque, también con una portada blanca. */
+    --mt-a: color-mix(in oklab, var(--tb-tone, var(--nx-track-a)), #140a24 45%);
+    --mt-b: color-mix(in oklab, var(--nx-track-b), #140a24 45%);
+    position: relative;
+    isolation: isolate;
+  }
+  /* Mejor aún: conservar tono y saturación y limitar solo la luminosidad. */
+  @supports (color: oklch(from red l c h)) {
+    .nx-app .nx-taskbar .nx-tb-media:not([data-empty]) {
+      --mt-a: oklch(from var(--tb-tone, var(--nx-track-a)) min(l, 0.6) c h);
+      --mt-b: oklch(from var(--nx-track-b) min(l, 0.6) c h);
+    }
+  }
+  .nx-app .nx-taskbar .nx-tb-media:not([data-empty]):not([data-art="cover"][data-image="true"])::before {
+    content: "";
+    position: absolute;
+    inset: -4px -4px -4px -5px;
+    z-index: -1;
+    border-radius: 999px;
+    background:
+      radial-gradient(56% 150% at 6% 50%, color-mix(in oklab, var(--mt-a) 58%, transparent), transparent 72%),
+      radial-gradient(40% 120% at 100% 100%, color-mix(in oklab, var(--mt-b) 30%, transparent), transparent 80%),
+      linear-gradient(100deg, color-mix(in oklab, var(--mt-a) 42%, transparent) 0%, color-mix(in oklab, var(--mt-b) 34%, transparent) 56%, color-mix(in oklab, var(--mt-b) 16%, transparent) 100%),
+      rgba(10, 8, 22, 0.46);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--mt-a) 40%, rgba(255, 255, 255, 0.1)),
+      inset 0 1px 0 rgba(255, 255, 255, 0.2),
+      inset 0 -8px 14px -10px color-mix(in oklab, var(--mt-b) 60%, transparent);
+  }
+  html[data-theme="light"] .nx-app .nx-taskbar .nx-tb-media:not([data-empty]):not([data-art="cover"][data-image="true"])::before,
+  html[data-theme="light"].nx-app .nx-taskbar:not([data-skin]) .nx-tb-media:not([data-empty]):not([data-art="cover"][data-image="true"])::before {
+    background:
+      radial-gradient(70% 150% at 0% 50%, color-mix(in oklab, var(--mt-a) 30%, transparent), transparent 75%),
+      linear-gradient(100deg, color-mix(in oklab, var(--mt-a) 20%, transparent) 0%, color-mix(in oklab, var(--mt-b) 16%, transparent) 60%, transparent 100%),
+      rgba(255, 255, 255, 0.34);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--mt-a) 34%, rgba(20, 32, 51, 0.1)), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  }
+  /* El botón principal lleva el mismo degradado en su aro. */
+  .nx-app .nx-taskbar .nx-tb-media:not([data-empty]) .nx-tb-play,
+  .nx-app .nx-taskbar[data-skin="neon"] .nx-tb-media .nx-tb-play {
+    border: 2px solid transparent;
+    border-radius: 50%;
+    background:
+      linear-gradient(180deg, color-mix(in oklab, var(--mt-a) 22%, rgba(16, 18, 32, 0.92)), rgba(10, 12, 24, 0.94)) padding-box,
+      linear-gradient(150deg, var(--mt-a), var(--mt-b)) border-box;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 2px 8px -2px color-mix(in oklab, var(--mt-b) 60%, transparent);
+    color: #fff;
+  }
+  .nx-app .nx-taskbar .nx-tb-media:not([data-empty]) .nx-tb-play:hover:not(:disabled),
+  .nx-app .nx-taskbar[data-skin="neon"] .nx-tb-media .nx-tb-play:hover:not(:disabled) {
+    background:
+      linear-gradient(180deg, color-mix(in oklab, var(--mt-a) 34%, rgba(26, 28, 48, 0.92)), rgba(16, 18, 34, 0.94)) padding-box,
+      linear-gradient(150deg, color-mix(in oklab, var(--mt-a), #fff 25%), color-mix(in oklab, var(--mt-b), #fff 25%)) border-box;
+  }
+  /* Con la portada de fondo: el velo toma los mismos colores y sigue igual de oscuro bajo el texto. */
+  .nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-cover::after {
+    background:
+      linear-gradient(90deg, color-mix(in oklab, var(--mt-a) 26%, transparent) 0%, color-mix(in oklab, var(--mt-b) 22%, transparent) 70%, color-mix(in oklab, var(--mt-b) 12%, transparent) 100%),
+      linear-gradient(90deg, rgba(7, 10, 18, 0.72) 0%, rgba(7, 10, 18, 0.62) 60%, rgba(7, 10, 18, 0.52) 100%);
+  }
+  .nx-app .nx-taskbar[data-shape="obsidian"][data-skin="neon"] .nx-tb-module[data-variant="full"] .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-cover::after {
+    background:
+      linear-gradient(90deg, transparent 40%, color-mix(in oklab, var(--mt-b) 26%, transparent) 70%, color-mix(in oklab, var(--mt-b) 18%, transparent)),
+      linear-gradient(90deg, transparent 48%, rgba(7, 9, 24, 0.76) 68%, rgba(7, 9, 24, 0.86)),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0, transparent 30%, transparent 68%, rgba(6, 6, 16, 0.45));
+  }
+}

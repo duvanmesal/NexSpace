@@ -33,6 +33,8 @@ pub struct Config {
     pub width: f64,
     pub reserve: bool,
     pub hide_fullscreen: bool,
+    /// 0.3.0-beta.2 · «apartarse»: step behind the active window that covers the bar (default). false: «mantener».
+    pub step_aside: bool,
 }
 
 pub fn config(data: &Value) -> Config {
@@ -50,6 +52,7 @@ pub fn config(data: &Value) -> Config {
         width: t["width"].as_f64().unwrap_or(80.).clamp(40., 100.),
         reserve: t["reserve"] == true,
         hide_fullscreen: t["fullscreen"] != "keep",
+        step_aside: t["overlap"] != "keep",
     }
 }
 
@@ -106,10 +109,21 @@ pub struct Taskbar {
     fit: Mutex<Option<f64>>,
     /// 0.3.0-beta.2 · monitor (physical px) of the full-screen foreground window, as last reported by the agent.
     fullscreen: Mutex<Option<Rect>>,
-    /// (companion, hide in full screen) from the appearance document.
-    policy: Mutex<(bool, bool)>,
+    /// (companion, hide in full screen, step aside) from the appearance document.
+    policy: Mutex<(bool, bool, bool)>,
+    /// 0.3.0-beta.2 · visible frame of the active application window (None: desktop, taskbar, NexSpace) and whether
+    /// the user is revealing the dock from the screen edge.
+    foreground: Mutex<Option<Rect>>,
+    reveal: Mutex<bool>,
+    /// Last edge-strip request sent to the agent (None: strip off).
+    edge: Mutex<Option<Option<[i64; 8]>>>,
     /// Layer last applied to the dock (avoids repeating SetWindowPos on every pass).
     layer: Mutex<Option<Layer>>,
+    /// Fingerprint of the configuration NexDock last painted (reported by the dock page); «Aplicar» waits for it.
+    painted: Mutex<Option<u64>>,
+    /// Practice of the taskbar replacement: the guard's input while it runs, and what it last said.
+    guard: tokio::sync::Mutex<Option<ChildStdin>>,
+    practice: Mutex<Value>,
 }
 
 fn surfaces(app: &AppHandle) -> Vec<WebviewWindow> {
@@ -133,7 +147,16 @@ pub async fn ensure(app: &AppHandle, cfg: &Config, thickness: f64, monitor: Rect
             *state.appbar.lock().map_err(err)? = None;
         }
         *state.fullscreen.lock().map_err(err)? = None;
+        *state.foreground.lock().map_err(err)? = None;
+        *state.edge.lock().map_err(err)? = None;
         return Ok(());
+    }
+    // An agent that ended on its own (crash, closed from outside) is started again. Keeping the dead one left
+    // «Apartarse», «Ocultar» and the open apps frozen while every change was reported as applied.
+    if agent.as_mut().is_some_and(|a| !matches!(a._child.try_wait(), Ok(None))) {
+        agent.take();
+        *state.appbar.lock().map_err(err)? = None;
+        *state.edge.lock().map_err(err)? = None;
     }
     if agent.is_none() {
         *agent = Some(start(app)?);
@@ -148,7 +171,7 @@ pub async fn ensure(app: &AppHandle, cfg: &Config, thickness: f64, monitor: Rect
     };
     if changed {
         // The band is reserved on NexDock's own monitor (bounds in physical px).
-        let line = json!({"op":"appbar","enabled":cfg.reserve,"edge":if cfg.top {"top"} else {"bottom"},"thickness":thickness.round(),"monitor":bounds,"seq":0});
+        let line = json!({"op":"appbar","enabled":cfg.reserve,"edge":if cfg.top {"top"} else {"bottom"},"thickness":thickness.round() as i64,"monitor":bounds,"seq":0});
         if let Some(a) = agent.as_mut() {
             a.input.write_all(format!("{line}\n").as_bytes()).await.map_err(|_| "taskbar-agent")?;
         }
@@ -192,6 +215,9 @@ fn start(app: &AppHandle) -> Result<Agent, String> {
         .spawn()
         .map_err(|_| "taskbar-agent")?;
     let pid = child.id().unwrap_or(0);
+    if let Ok(mut s) = app.state::<Taskbar>().snapshot.lock() {
+        s.remove("agent");
+    }
     let output = child.stdout.take().ok_or("taskbar-agent")?;
     let input = child.stdin.take().ok_or("taskbar-agent")?;
     let handle = app.clone();
@@ -202,8 +228,18 @@ fn start(app: &AppHandle) -> Result<Agent, String> {
                 receive(&handle, message).await;
             }
         }
-        // The agent ended (closed by the host or failed): the dock shows its providers as unavailable.
+        // The agent ended (closed by the host or failed): the dock shows its providers as unavailable. If another one
+        // is already running (mode switched off and on) its state must not be overwritten.
         let state = handle.state::<Taskbar>();
+        if state.agent.lock().await.as_ref().is_some_and(|a| a.pid != pid) {
+            return;
+        }
+        for report in [&state.fullscreen, &state.foreground] {
+            if let Ok(mut r) = report.lock() {
+                *r = None; // last known windows: nobody will correct them now
+            }
+        }
+        apply_layer(&handle);
         if let Ok(mut s) = state.snapshot.lock() {
             s.insert("agent".into(), json!("stopped"));
         }
@@ -228,6 +264,9 @@ async fn receive(app: &AppHandle, message: Value) {
                 if icons.len() > 512 {
                     icons.clear();
                 }
+                if kind == "art" {
+                    icons.retain(|k, _| !k.starts_with("art:")); // covers are large: only the current one
+                }
                 icons.insert(format!("{kind}:{key}"), message["data"].clone());
             }
         }
@@ -243,6 +282,29 @@ async fn receive(app: &AppHandle, message: Value) {
                 *f = monitor;
             }
             apply_layer(app);
+        }
+        "foreground" => {
+            let rect = message["rect"].as_array()
+                .map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>())
+                .filter(|v| v.len() == 4)
+                .map(|v| Rect::new(v[0], v[1], v[2], v[3]));
+            if let Ok(mut f) = state.foreground.lock() {
+                *f = rect;
+            }
+            // Another window became active: a reveal from the edge ends (the agent stops following the pointer).
+            let ended = state.reveal.lock().map(|mut r| std::mem::replace(&mut *r, false)).unwrap_or(false);
+            if ended {
+                send(app, json!({"op":"reveal-reset","seq":0}));
+            }
+            apply_layer(app);
+            return;
+        }
+        "reveal" => {
+            if let Ok(mut r) = state.reveal.lock() {
+                *r = message["value"] == true;
+            }
+            apply_layer(app);
+            return;
         }
         "appbar" => {
             if let Ok(mut s) = state.snapshot.lock() {
@@ -264,6 +326,18 @@ async fn receive(app: &AppHandle, message: Value) {
     forward(app, &message);
 }
 
+/// Fire-and-forget line to the agent (edge strip, reveal reset). Does nothing when the agent is not running.
+fn send(app: &AppHandle, line: Value) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<Taskbar>();
+        let mut agent = state.agent.lock().await;
+        if let Some(a) = agent.as_mut() {
+            let _ = a.input.write_all(format!("{line}\n").as_bytes()).await;
+        }
+    });
+}
+
 /// Physical band reserved by the AppBar, when it is on.
 pub fn reserved(app: &AppHandle) -> Option<Rect> {
     let s = app.state::<Taskbar>();
@@ -282,7 +356,7 @@ pub fn remember(app: &AppHandle, cfg: &Config) {
         s.insert("hideFullscreen".into(), json!(cfg.hide_fullscreen));
     }
     if let Ok(mut p) = state.policy.lock() {
-        *p = (cfg.companion, cfg.hide_fullscreen);
+        *p = (cfg.companion, cfg.hide_fullscreen, cfg.step_aside);
     };
 }
 
@@ -292,11 +366,39 @@ pub fn remember(app: &AppHandle, cfg: &Config) {
 pub fn apply_layer(app: &AppHandle) {
     let state = app.state::<Taskbar>();
     let Some(dock) = app.get_webview_window("dock") else { return };
-    let (companion, hide) = state.policy.lock().map(|p| *p).unwrap_or((false, true));
+    // One pass at a time, decision included: a pass that had read the previous preferences must not finish last.
+    let Ok(mut last) = state.layer.lock() else { return };
+    let (companion, hide, aside) = state.policy.lock().map(|p| *p).unwrap_or((false, true, true));
     let fullscreen = state.fullscreen.lock().ok().and_then(|f| *f);
     let rect = dock.outer_position().ok().zip(dock.outer_size().ok())
         .map(|(p, s)| Rect::new(p.x.into(), p.y.into(), s.width.into(), s.height.into()));
-    let wanted = visibility::decide(companion, hide, rect, fullscreen);
+    let scene = visibility::Scene {
+        fullscreen,
+        foreground: state.foreground.lock().ok().and_then(|f| *f),
+        reveal: state.reveal.lock().map(|r| *r).unwrap_or(false),
+    };
+    // The dock window carries a 10 px (logical) margin around the bar for its shadow.
+    let inset = 10. * dock.scale_factor().unwrap_or(1.);
+    let wanted = visibility::decide_scene(companion, hide, aside, rect, inset, scene);
+    // Edge strip: on while the active window covers the bar (stepped aside, or revealed and still covered).
+    let covered = companion && aside && fullscreen.is_none()
+        && matches!((rect, scene.foreground), (Some(d), Some(w)) if visibility::overlaps(d, inset, w));
+    let strip = rect.filter(|_| covered).and_then(|d| {
+        let work = crate::placement::area(&dock.current_monitor().ok().flatten()?);
+        let e = visibility::edge_strip(d, inset, work);
+        Some([e.x, e.y, e.width, e.height, d.x + inset, d.y + inset, d.width - 2. * inset, d.height - 2. * inset].map(|v| v.round() as i64))
+    });
+    let changed = state.edge.lock().map(|mut last| {
+        let changed = *last != Some(strip);
+        *last = Some(strip);
+        changed
+    }).unwrap_or(false);
+    if changed {
+        send(app, match strip {
+            Some(v) => json!({"op":"edge","enabled":true,"strip":&v[..4],"dock":&v[4..],"seq":0}),
+            None => json!({"op":"edge","enabled":false,"seq":0}),
+        });
+    }
     if let Ok(mut hidden) = state.hidden_for_fullscreen.lock() {
         if wanted == Layer::Hidden {
             if dock.is_visible().unwrap_or(false) {
@@ -308,14 +410,34 @@ pub fn apply_layer(app: &AppHandle) {
         }
     }
     if wanted == Layer::Hidden {
+        *last = None; // whatever comes next is applied from scratch
         return;
     }
-    let Ok(mut last) = state.layer.lock() else { return };
-    if *last == Some(wanted) || (last.is_none() && wanted == Layer::Normal && fullscreen.is_none()) {
+    if wanted == Layer::Behind {
+        // Every time: the active window may be a different one that also covers the bar.
+        if *last != Some(Layer::Behind) {
+            let _ = dock.set_always_on_top(false);
+        }
+        below_foreground(&dock);
+        *last = Some(wanted);
+        return;
+    }
+    if wanted == Layer::Topmost {
+        // The real window decides, not only the last layer applied: stepping aside places the dock with raw
+        // SetWindowPos calls (and Tauri applies its own change asynchronously), so a dock remembered as "topmost"
+        // could be left below the active window, e.g. when a reveal follows quickly after stepping aside.
+        ensure_topmost(&dock);
+    }
+    if wanted == Layer::Normal && is_topmost(&dock) {
+        *last = None; // the real window decides here too
+    } else if *last == Some(wanted) || (last.is_none() && wanted == Layer::Normal && fullscreen.is_none()) {
         *last = Some(wanted);
         return;
     }
     let _ = dock.set_always_on_top(wanted == Layer::Topmost);
+    if wanted == Layer::Normal {
+        leave_topmost(&dock);
+    }
     if wanted == Layer::Normal && fullscreen.is_some() {
         // «Mantener» during full screen: leaving the topmost band puts the dock above every normal window; place it
         // right below the full-screen (foreground) window instead.
@@ -338,12 +460,171 @@ fn below_foreground(dock: &WebviewWindow) {
 #[cfg(not(windows))]
 fn below_foreground(_: &WebviewWindow) {}
 
+/// The window toolkit skips the change when it believes it is already made, so the real window is corrected as well.
+#[cfg(windows)]
+fn is_topmost(dock: &WebviewWindow) -> bool {
+    dock.hwnd().is_ok_and(|h| unsafe { GetWindowLongPtrW(h.0 as _, -20) } & 0x8 != 0)
+}
+#[cfg(windows)]
+fn leave_topmost(dock: &WebviewWindow) {
+    if let Ok(h) = dock.hwnd() {
+        // HWND_NOTOPMOST; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+        unsafe { SetWindowPos(h.0 as _, -2isize as _, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200) };
+    }
+}
+#[cfg(not(windows))]
+fn is_topmost(_: &WebviewWindow) -> bool {
+    false
+}
+#[cfg(not(windows))]
+fn leave_topmost(_: &WebviewWindow) {}
+
+/// Puts the dock in the topmost band if it is not there, without activating it (no focus taken from the app).
+#[cfg(windows)]
+fn ensure_topmost(dock: &WebviewWindow) {
+    let Ok(hwnd) = dock.hwnd() else { return };
+    unsafe {
+        if GetWindowLongPtrW(hwnd.0 as _, -20 /* GWL_EXSTYLE */) & 0x8 /* WS_EX_TOPMOST */ == 0 {
+            // HWND_TOPMOST; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            SetWindowPos(hwnd.0 as _, -1isize as _, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+        }
+    }
+}
+#[cfg(not(windows))]
+fn ensure_topmost(_: &WebviewWindow) {}
+
 #[cfg(windows)]
 #[link(name = "user32")]
 extern "system" {
     fn AllowSetForegroundWindow(pid: u32) -> i32;
     fn GetForegroundWindow() -> *mut std::ffi::c_void;
+    fn GetWindowLongPtrW(hwnd: *mut std::ffi::c_void, index: i32) -> isize;
     fn SetWindowPos(hwnd: *mut std::ffi::c_void, after: *mut std::ffi::c_void, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+}
+
+/// «Aplicar» confirmation: the dock page painted the configuration with this fingerprint and, in companion mode, the
+/// Windows agent answers. Returns the behaviour in force; an error means the change is saved but NOT active.
+async fn confirm(app: &AppHandle, fingerprint: u64) -> Result<Value, String> {
+    let state = app.state::<Taskbar>();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    while *state.painted.lock().map_err(err)? != Some(fingerprint) {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("taskbar-not-applied".into());
+        }
+        tokio::time::sleep(Duration::from_millis(40)).await;
+    }
+    let (companion, hide, aside) = *state.policy.lock().map_err(err)?;
+    if companion {
+        let seq = state.seq.fetch_add(1, Ordering::Relaxed) + 1;
+        let (tx, rx) = oneshot::channel();
+        state.pending.lock().map_err(err)?.insert(seq, tx);
+        let sent = match state.agent.lock().await.as_mut() {
+            Some(a) => a.input.write_all(format!("{}\n", json!({"op":"ping","seq":seq})).as_bytes()).await.is_ok(),
+            None => false,
+        };
+        let answered = sent && matches!(tokio::time::timeout(Duration::from_secs(5), rx).await, Ok(Ok(None)));
+        if !answered {
+            state.pending.lock().map_err(err)?.remove(&seq);
+            return Err("taskbar-agent".into());
+        }
+    }
+    // The agent handles its lines in order: its answer comes after the result of any pending AppBar request.
+    let reserved = companion && state.snapshot.lock().map_err(err)?.get("appbar").is_some_and(|a| a["state"] == "on");
+    Ok(json!({"companion":companion,"hideFullscreen":hide,"stepAside":aside,"reserved":reserved}))
+}
+
+// ───────── Practice of the taskbar replacement ─────────
+//
+// The replacement itself stays blocked. This proves its recovery with a window of NexSpace's own: a separate process
+// (`--taskbar-guard`) hides and restores that window, never the Windows taskbar. It outlives this process on purpose
+// (no kill_on_drop): losing the host is one of the cases it must recover from.
+
+fn journal(app: &AppHandle) -> std::path::PathBuf {
+    crate::floating::evidence_root(app).join("taskbar-practice.json")
+}
+
+fn say(app: &AppHandle, value: Value) {
+    if let Ok(mut p) = app.state::<Taskbar>().practice.lock() {
+        *p = value.clone();
+    }
+    if let Some(w) = app.get_webview_window("organize") {
+        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('nx-practice',{{detail:{value}}}))"));
+    }
+}
+
+/// At startup: a journal left behind means NexSpace and its guard both ended while the practice bar was hidden. The bar
+/// was a window of the guard, so there is nothing to show again; the person is told the next time they look.
+pub fn recover_practice(app: &AppHandle) {
+    if std::fs::remove_file(journal(app)).is_ok() {
+        say(app, json!({"state":"restored","reason":"startup"}));
+    }
+}
+
+async fn practice(app: &AppHandle, action: &str) -> Result<Value, String> {
+    let state = app.state::<Taskbar>();
+    match action {
+        "status" => {}
+        "restore" => {
+            if let Some(input) = state.guard.lock().await.as_mut() {
+                let _ = input.write_all(b"restore\n").await;
+            }
+        }
+        "start" => {
+            let mut guard = state.guard.lock().await;
+            if guard.is_some() {
+                return Err("practice-running".into());
+            }
+            let exe = std::env::current_exe().map_err(|_| "core-path")?;
+            let dir = exe.parent().ok_or("core-path")?;
+            let mut child = Command::new(dir.join("core/NexSpace.CorePilot.exe"))
+                .arg("--taskbar-guard").arg(journal(app))
+                .creation_flags(0x08000000)
+                .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+                .spawn().map_err(|_| "practice-start")?;
+            *guard = Some(child.stdin.take().ok_or("practice-start")?);
+            let output = child.stdout.take().ok_or("practice-start")?;
+            drop(guard);
+            say(app, json!({"state":"starting"}));
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let mut lines = BufReader::new(output).lines();
+                let mut ended = false;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if let Ok(m) = serde_json::from_str::<Value>(&line) {
+                        ended |= matches!(m["state"].as_str(), Some("restored" | "refused"));
+                        say(&handle, m);
+                    }
+                }
+                let _ = child.wait().await;
+                *handle.state::<Taskbar>().guard.lock().await = None;
+                if !ended {
+                    // The guard failed: its window went with it, and the journal must not announce it again.
+                    let _ = std::fs::remove_file(journal(&handle));
+                    say(&handle, json!({"state":"restored","reason":"guard"}));
+                }
+            });
+            // Heartbeat from the window thread: if it stops answering, the guard hears nothing and restores.
+            let handle = app.clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    let (tx, rx) = oneshot::channel();
+                    let asked = handle.run_on_main_thread(move || drop(tx.send(()))).is_ok();
+                    let alive = asked && matches!(tokio::time::timeout(Duration::from_secs(2), rx).await, Ok(Ok(())));
+                    match handle.state::<Taskbar>().guard.lock().await.as_mut() {
+                        Some(input) if alive => {
+                            let _ = input.write_all(b"beat\n").await;
+                        }
+                        Some(_) => {}
+                        None => break,
+                    }
+                }
+            });
+        }
+        _ => return Err("invalid-request".into()),
+    }
+    let last = state.practice.lock().map_err(err)?.clone();
+    Ok(last)
 }
 
 #[tauri::command]
@@ -355,11 +636,23 @@ pub async fn taskbar(
     action: Option<String>,
     value: Option<f64>,
 ) -> Result<Value, String> {
+    let app = window.app_handle();
+    if window.label() == "organize" && op == "confirm" {
+        return confirm(app, value.filter(|v| v.is_finite() && *v >= 0.).ok_or("invalid-request")? as u64).await;
+    }
+    if window.label() == "organize" && op == "practice" {
+        return practice(app, action.as_deref().unwrap_or_default()).await;
+    }
     if !matches!(window.label(), "dock" | "dockpanel") {
         return Err("invalid-window".into());
     }
-    let app = window.app_handle();
     let state = app.state::<Taskbar>();
+    if op == "painted" {
+        if window.label() == "dock" {
+            *state.painted.lock().map_err(err)? = value.filter(|v| v.is_finite() && *v >= 0.).map(|v| v as u64);
+        }
+        return Ok(Value::Null);
+    }
     if op == "snapshot" {
         let mut snap = state.snapshot.lock().map_err(err)?.clone();
         let icons = state.icons.lock().map_err(err)?.clone();
@@ -385,7 +678,7 @@ pub async fn taskbar(
         }
         return Ok(json!({ "fit": v, "changed": changed }));
     }
-    if !matches!(op.as_str(), "activate" | "minimize" | "close" | "launch" | "media" | "start" | "settings" | "volume" | "refresh" | "icon") {
+    if !matches!(op.as_str(), "activate" | "minimize" | "close" | "launch" | "media" | "start" | "settings" | "volume" | "refresh" | "icon" | "shell" | "stats") {
         return Err("unsupported-operation".into());
     }
     if id.as_ref().is_some_and(|i| i.len() > 24 || !i.bytes().all(|b| b.is_ascii_digit()))
@@ -424,7 +717,7 @@ mod tests {
     use super::*;
 
     fn cfg(layout: &str, top: bool) -> Config {
-        Config { companion: true, layout: layout.into(), top, height: 64., width: 60., reserve: false, hide_fullscreen: true }
+        Config { companion: true, layout: layout.into(), top, height: 64., width: 60., reserve: false, hide_fullscreen: true, step_aside: true }
     }
 
     #[test]

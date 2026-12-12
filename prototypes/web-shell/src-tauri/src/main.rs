@@ -6,6 +6,7 @@ mod floating;
 mod material;
 mod pilot_session;
 mod placement;
+mod spacing;
 mod stress;
 mod taskbar;
 mod updater;

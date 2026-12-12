@@ -58,7 +58,7 @@ export async function beta2(t) {
   await until(async () => (await calls()).some((c) => c === "import:The Forest.url"), "No se importó.");
   check("B4 confirmar importa solo ese elemento", true);
   const imported = await menuOf("The Forest.url");
-  check("B4 un elemento importado lo indica y ya no ofrece importarse", /Importado/.test(imported?.text ?? "") && !imported?.items.some((i) => /Importar/.test(i)), imported?.text);
+  check("B4 un elemento importado lo indica y ya no ofrece importarse", /Administrado por NexSpace/.test(imported?.text ?? "") && !imported?.items.some((i) => /Importar/.test(i)), imported?.text);
 
   // ───────── B5 · Preferencia en Apariencia (borrador → Aplicar) ─────────
   await open("floating=organize", 520, 540, ".nx-organizer");
@@ -73,4 +73,17 @@ export async function beta2(t) {
   await read(`document.querySelector(".nx-look-bar .nx-btn.primary").click()`);
   await delay(300);
   check("B5 elegir «Mostrar todas» se guarda en el documento de apariencia", /"extensions":"show"/.test(await read(`window.__lg.ui().look ?? ""`)));
+
+  // ───────── B6 · Animaciones dentro de su contenedor (cambio de página, normal y «Mejoradas») ─────────
+  // Peor caso: cada animación en curso se detiene en su primer fotograma y se compara con el contenedor que recorta.
+  for (const motion of ["normal", "enhanced"]) {
+    await open(`floating=${G(1)}&n=40&${look({ motion })}`, 386, 272);
+    for (const [key, code, vk] of [["PageDown", "PageDown", 34], ["PageUp", "PageUp", 33]]) {
+      await read(`document.querySelector("[data-tile]").focus(), true`);
+      await t.key(key, code, vk);
+      const worst = await read(`(() => { let worst = 0; const names = []; for (const a of document.getAnimations()) { const el = a.effect?.target; if (!el || !a.animationName) continue; a.pause(); a.currentTime = 0; names.push(a.animationName); const card = el.closest(".nx-card"); const clip = el.closest(".nx-items") === el ? card : el.closest(".nx-items") ?? card; const r = el.getBoundingClientRect(); for (const box of [clip, card]) { const c = box.getBoundingClientRect(); worst = Math.max(worst, c.left - r.left, r.right - c.right, c.top - r.top, r.bottom - c.bottom); } a.play(); } return { worst: +worst.toFixed(1), names }; })()`);
+      check(`B6 ${motion}: ${key} no saca el contenido de su contenedor`, worst.worst <= 0.5 && worst.names.some((n) => /^nx-page-/.test(n)), JSON.stringify(worst));
+      await delay(450);
+    }
+  }
 }

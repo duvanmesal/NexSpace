@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="none">
+<!-- Neon Aurora (ADR-027): cinta de aurora verde que sube a turquesa y violeta, con un toque magenta y rayos verticales. -->
+<defs>
+<linearGradient id="g1" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#6dffbf" stop-opacity=".95"/><stop offset=".22" stop-color="#3ef0c4" stop-opacity=".55"/><stop offset=".55" stop-color="#2bb8e8" stop-opacity=".22"/><stop offset="1" stop-color="#a86bff" stop-opacity="0"/></linearGradient>
+<linearGradient id="g2" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff7fd8" stop-opacity=".75"/><stop offset=".3" stop-color="#b47bff" stop-opacity=".4"/><stop offset="1" stop-color="#5a6bff" stop-opacity="0"/></linearGradient>
+<pattern id="rayos" width="7" height="300" patternUnits="userSpaceOnUse"><rect width="2.2" height="300" fill="#fff" opacity=".55"/><rect x="4" width="1" height="300" fill="#fff" opacity=".3"/></pattern>
+<filter id="b" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="7"/></filter>
+<filter id="b2" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="2.2"/></filter>
+<mask id="m"><path d="M-20 150 C 60 70 120 170 200 118 S 330 60 420 104 L 420 -40 L -20 -40 Z" fill="#fff" filter="url(#b)"/></mask>
+</defs>
+<g filter="url(#b)">
+<path d="M-20 150 C 60 70 120 170 200 118 S 330 60 420 104 L 420 20 C 330 -10 260 50 200 40 S 60 0 -20 70 Z" fill="url(#g1)"/>
+<path d="M150 112 C 230 76 300 120 420 70 L 420 10 C 330 40 260 20 150 60 Z" fill="url(#g2)" opacity=".9"/>
+</g>
+<g mask="url(#m)" opacity=".5" filter="url(#b2)"><rect width="400" height="300" fill="url(#rayos)"/></g>
+<path d="M-20 150 C 60 70 120 170 200 118 S 330 60 420 104" fill="none" stroke="#b9ffe0" stroke-width="2.2" opacity=".55" filter="url(#b2)"/>
+</svg>
