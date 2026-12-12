@@ -1,0 +1,67 @@
+{
+  "product": "NexSpace",
+  "version": "0.3.0-beta.2",
+  "identifier": "com.duvanmesal.nexspace",
+  "architecture": "x64",
+  "commit": "bc66860 (ver build-manifest.json para el hash completo)",
+  "branch": "experiment/tauri-nexcore",
+  "date": "2026-12-11",
+  "note": "Build firmado del commit de la versión. El código de la aplicación es idéntico al del candidato 2f74afb4-1e3e3b86, sobre el que se ejecutaron las pruebas siguientes; el commit solo añadió documentación. Las verificaciones propias del build firmado (firma, hashes, manifiesto, payload) se registran en docs/release/0.3.0-beta.2/final/. El indicador dirty se debe a archivos locales del propietario ajenos al payload (ACCIONES_PILOTO.md, ACEPTACION_BETA.md, accepted-scenarios.json, carpetas de herramientas e informes antiguos borrados).",
+  "suites": [
+    {
+      "name": "TypeScript (tsc --noEmit)",
+      "result": "PASS",
+      "detail": "sin errores"
+    },
+    {
+      "name": "Frontend (npm test)",
+      "result": "PASS",
+      "detail": "125/125"
+    },
+    {
+      "name": "Rust (cargo test --release)",
+      "result": "PASS",
+      "detail": "49/49"
+    },
+    {
+      "name": ".NET UnitTests",
+      "result": "PASS",
+      "detail": "177/177"
+    },
+    {
+      "name": ".NET IntegrationTests",
+      "result": "PASS",
+      "detail": "62/62"
+    },
+    {
+      "name": "Arnés Liquid Glass (bench/Test-LiquidGlass.mjs)",
+      "result": "PASS",
+      "detail": "656/656"
+    },
+    {
+      "name": "Paquete, primer arranque y persistencia del candidato (Test-WindowsBeta persistence, sin instalar)",
+      "result": "PASS",
+      "evidence": "evidence/persistence-windows-beta.json"
+    },
+    {
+      "name": "Nueve estilos y dos formas de la barra en ventanas reales (build de laboratorio del mismo código)",
+      "result": "PASS",
+      "evidence": "docs/reports/NexSpace_Gama_Mineral_y_Neon_Aurora.pdf"
+    },
+    {
+      "name": "Instalación real del candidato sobre 0.3.0-beta.1 del propietario: copia previa a la migración, datos conservados",
+      "result": "PASS",
+      "evidence": "docs/release/0.3.0-beta.2/candidato/CANDIDATO.md"
+    }
+  ],
+  "blocked": [
+    "Desenfoque del escritorio: efectos de transparencia de Windows desactivados en este equipo (no se cambian)"
+  ],
+  "notTested": [
+    "Actualización real desde 0.3.0-beta.1 con el actualizador contra GitHub (se comprueba tras publicar)",
+    "Flujo del actualizador con clave de prueba (Release Test): preparado, pendiente de prueba manual",
+    "Ratón y teclado físicos, varios monitores, escalas 125/150 %, contraste alto real, lector de pantalla",
+    "Portátil con batería real"
+  ],
+  "failed": []
+}
