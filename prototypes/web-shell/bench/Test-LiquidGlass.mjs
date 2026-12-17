@@ -20,11 +20,19 @@ import { beta2Uso } from "./beta2-uso-regressions.mjs";
 import { menusBuscador } from "./menus-buscador-regressions.mjs";
 import { seleccionFilas } from "./seleccion-filas-regressions.mjs";
 import { bienvenida } from "./bienvenida-regressions.mjs";
+import { registros } from "./registros-regressions.mjs";
+import { estilosLogo } from "./estilos-logo-regressions.mjs";
+import { gifAdaptativo } from "./gif-adaptativo-regressions.mjs";
+import { widgetsV2 } from "./widgets-v2-regressions.mjs";
 import { neon } from "./neon-regressions.mjs";
 import { liquido } from "./liquido-regressions.mjs";
+import { apariencia } from "./apariencia-regressions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const shotsDir = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
+// --only <suite> runs a single suite (e.g. --only taskbar) while debugging; the full run is the evidence.
+const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
+const want = (name) => !only || only === name;
 const G = (n) => `group_00000000-0000-0000-0000-000000000001_10000000-0000-0000-0000-00000000000${n}`;
 
 async function findEdge() {
@@ -311,8 +319,8 @@ async function run(edge) {
 
     // ───────── 12. Organizador y búsqueda global ─────────
     await open("floating=organize", 520, 540, ".nx-organizer");
-    await click('[role="tab"][id="tab-search"]');
-    await click('input[aria-label="Buscar en todos los contenedores"]');
+    await click("#tab-search");
+    await click('input[aria-label="Buscar elementos, contenedores y ajustes"]');
     await type("juego");
     await until(() => read(`document.querySelectorAll(".nx-hit").length > 0`), "Sin resultados globales.");
     const owners = await read(`[...document.querySelectorAll(".nx-hit .nx-result-owner")].map(e => e.textContent)`);
@@ -321,18 +329,18 @@ async function run(edge) {
     await shot("17-busqueda-global", "dark");
     await click('input[type="checkbox"]');
     await click('.nx-search .nx-tool');
-    await click('input[aria-label="Buscar en todos los contenedores"]');
+    await click('input[aria-label="Buscar elementos, contenedores y ajustes"]');
     await type("app");
     await delay(300);
     check("incluir ocultos añade sus referencias", (await read(`[...document.querySelectorAll(".nx-hit .nx-result-owner")].some(e => e.textContent.includes("Aplicaciones"))`)));
-    await click('[role="tab"][id="tab-containers"]');
+    await click("#tab-space"); await click("#tab-containers");
     await shot("18-contenedores-tamanos", "dark");
     await read(`document.querySelector('button[data-action="equalize"]').scrollIntoView({ block: "center" })`);
     await delay(100);
     await click('button[data-action="equalize"]');
     await delay(200);
     check("«Igualar tamaños» invoca la distribución común", (await calls()).some((c) => c === "layout:standard"));
-    await click('[role="tab"][id="tab-look"]');
+    await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
     await shot("19-apariencia", "dark");
     // Apariencia 3.1: los cambios van a un borrador y se guardan con «Aplicar».
     await read(`document.getElementById("look-colors").click()`); await delay(150);
@@ -354,22 +362,28 @@ async function run(edge) {
     const unnamedOrganizer = await read(`[...document.querySelectorAll("button, input, select")].filter(e => !(e.getAttribute("aria-label") || e.textContent.trim() || e.title || e.labels?.length)).length`);
     check("todos los controles del organizador tienen nombre accesible", unnamedOrganizer === 0, `${unnamedOrganizer}`);
     // ───────── Regresiones de la iteración P0/P1 ─────────
-    await regressions({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    if (want("regressions")) await regressions({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     // ───────── Liquid Glass 2.0 (Fase 3) ─────────
-    await glass2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    if (want("glass2")) await glass2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     // ───────── Liquid Glass 3.1 ─────────
-    await glass3({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
-    await glass32({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    if (want("glass3")) await glass3({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    if (want("glass32")) await glass32({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     // ───────── NexDock Taskbar 1.0 ─────────
-    await taskbar({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    if (want("taskbar")) await taskbar({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
     // ───────── 0.3.0-beta.2 ─────────
-    await beta2Uso({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
-    await menusBuscador({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G, names, type });
-    await seleccionFilas({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G, names });
-    await bienvenida({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G });
-    await neon({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });
-    await liquido({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });
-    await beta2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    if (want("beta2Uso")) await beta2Uso({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
+    if (want("menusBuscador")) await menusBuscador({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G, names, type });
+    if (want("seleccionFilas")) await seleccionFilas({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G, names });
+    if (want("registros")) await registros({ page, read, rect, click, count, open, check, delay, until, calls, key, type, shot, G });
+    if (want("estilosLogo")) await estilosLogo({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G });
+    if (want("gifAdaptativo")) await gifAdaptativo({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G });
+    if (want("widgetsV2")) await widgetsV2({ page, read, rect, click, count, open, check, delay, until, calls, key, type, shot, G });
+    if (want("bienvenida")) await bienvenida({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G });
+    if (want("neon")) await neon({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });
+    if (want("liquido")) await liquido({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });
+    // ───────── 0.3.0-beta.3 · Apariencia simple, Personalizar NexDock, pie de página y barra vertical ─────────
+    if (want("apariencia")) await apariencia({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });
+    if (want("beta2")) await beta2({ page, read, rect, click, text, count, key, type, open, check, delay, until, calls, names, viewport, shot, G });
   } finally {
     if (page) { await page.send("Browser.close").catch(() => undefined); page.close(); } else browser.kill();
     await exited;

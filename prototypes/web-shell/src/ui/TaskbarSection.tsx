@@ -8,17 +8,21 @@ import type { Ui } from "../bridge";
 import { minimalBar, neonBar, normalizeLook, obsidianTone, serializeLook, type GlassId, type Look } from "../engine/look";
 import { DEFAULT_ORDER, DEFAULT_TASKBAR, MODULES, dateShown, effectiveModules, moveModule, setDate, setVariant, type BarShape, type ModuleId, type TaskbarConfig } from "../engine/taskbar";
 import { Segmented, Slider, type Edit } from "./AppearancePanel";
+import { squeezeNote, useSqueezed } from "../taskbar/squeezed";
 import { MediaArtChoice } from "./MediaArtChoice";
 import { GlassEdge, ObsidianArt, type ObsidianGeo, type ObsidianTone } from "../taskbar/Obsidian";
 import { ReplacementInfo } from "./ReplacementInfo";
 import type { useShell } from "./primitives";
+import type { ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
 
 type Act = (op: string, fields?: Record<string, unknown>) => Promise<void>;
-type Props = { saved: Ui; look: Look; edit: Edit; pickShape: (shape: BarShape) => Promise<unknown> | void; act: Act; sh: ReturnType<typeof useShell> };
+type Props = { saved: Ui; look: Look; edit: Edit; pickShape: (shape: BarShape) => Promise<unknown> | void; act: Act; sh: ReturnType<typeof useShell>; /** Options of the classic dock, shown instead of the bar's when «Clásico» is chosen. */ classic?: ReactNode; /** Horizontal or vertical (saved at once). */ orientation?: ReactNode };
 
 const yesNo = [{ value: "on", name: "Sí" }, { value: "off", name: "No" }] as const;
 
-export function TaskbarSection({ saved, look, edit, pickShape, act, sh }: Props) {
+export function TaskbarSection({ saved, look, edit, pickShape, act, sh, classic, orientation }: Props) {
+  const squeezed = useSqueezed();
   const t = look.taskbar;
   const set = (patch: Partial<TaskbarConfig>) => edit({ taskbar: { ...t, ...patch } });
   const on = t.mode === "companion";
@@ -41,9 +45,8 @@ export function TaskbarSection({ saved, look, edit, pickShape, act, sh }: Props)
 
   return (
     <>
-      <ShapeChoice value={stored.taskbar.mode === "companion" ? stored.taskbar.shape : null} tone={obsidianTone(look.glass)} neon={neonBar(look)} finish={minimalBar(look)} onPick={pickShape} />
       <div className="nx-group">
-        <h3 id="nx-h-tb-mode">Modo</h3>
+        <h3 id="nx-h-tb-mode">Tipo de NexDock</h3>
         <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-tb-mode" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
           <button type="button" role="radio" aria-checked={t.mode === "classic"} onClick={() => set({ mode: "classic" })}>
             Clásico<small>NexDock de siempre: categorías y accesos</small>
@@ -55,13 +58,60 @@ export function TaskbarSection({ saved, look, edit, pickShape, act, sh }: Props)
             Reemplazo<small>Todavía no disponible</small>
           </button>
         </div>
-        <p className="nx-note">NexDock Taskbar no oculta ni modifica la barra de tareas de Windows. Puedes cambiar entre Clásico y Barra complementaria cuando quieras: cada modo conserva sus ajustes.</p>
+        <p className="nx-note">Las opciones de abajo cambian con el tipo elegido. NexDock Taskbar no oculta ni modifica la barra de tareas de Windows. Puedes cambiar entre Clásico y Barra complementaria cuando quieras: cada tipo conserva sus ajustes.</p>
         <ReplacementInfo />
       </div>
 
-      <fieldset className="nx-group" disabled={!on} style={{ border: 0, padding: 0, margin: 0 }}>
+      {!on && classic}
+      {on && <ShapeChoice value={stored.taskbar.mode === "companion" ? stored.taskbar.shape : null} tone={obsidianTone(look.glass)} neon={neonBar(look)} finish={minimalBar(look)} onPick={pickShape} />}
+      {on && <fieldset className="nx-group" style={{ border: 0, padding: 0, margin: 0 }}>
         <h3 id="nx-h-tb-art">Reproducción</h3>
         <MediaArtChoice value={t.mediaArt} onChange={(mediaArt) => set({ mediaArt })} look={look} ui={saved} />
+        <Segmented label="Dónde está el reproductor" id="nx-h-tb-place" value={t.playerPlace} onChange={(playerPlace) => set({ playerPlace })}
+          options={[{ value: "bar", name: "En la barra" }, { value: "widget", name: "Widget" }]} />
+        <Segmented label="Sacarlo arrastrando" id="nx-h-tb-pull" value={t.playerPull ? "on" : "off"} onChange={(v) => set({ playerPull: v === "on" })} options={[...yesNo]} />
+        <p className="nx-note">El widget es el mismo reproductor en una pieza de vidrio propia sobre el escritorio. Tira del reproductor hacia fuera de la barra para soltarlo como widget; acerca el widget a la barra (o elige «Devolver a la barra» en su menú, con clic derecho) para devolverlo: la barra abre un hueco donde lo sueltas y lo absorbe.</p>
+        <Segmented label="Forma del widget" id="nx-h-tb-wkind" value={t.widgetKind} onChange={(widgetKind) => set({ widgetKind })}
+          options={[
+            { value: "actual", name: "Actual", hint: "Portada, título y dos líneas de letra" },
+            { value: "pill", name: "Píldora", hint: "Una línea: portada, título y la letra que suena" },
+            { value: "card", name: "Tarjeta", hint: "Portada grande, título y dos líneas de letra" },
+            { value: "lyrics", name: "Letra", hint: "La letra en grande, como un karaoke" },
+            { value: "disc", name: "Portada", hint: "La portada entera, con el título y la línea que suena" },
+            { value: "column", name: "Columna", hint: "Estrecha y alta, para un lado de la pantalla" },
+          ]} />
+        <Segmented label="Mostrar la letra" id="nx-h-tb-lyrics" value={t.lyrics ? "on" : "off"} onChange={(v) => set({ lyrics: v === "on" })} options={[...yesNo]} />
+        {t.lyrics && (
+          <>
+            <Segmented label="De dónde sale la letra" id="nx-h-tb-lysrc" value={t.lyricsSource} onChange={(lyricsSource) => set({ lyricsSource })}
+              options={[{ value: "web", name: "Automático", hint: "Primero tu archivo .lrc; si no hay, la busca en LRCLIB" }, { value: "lrc", name: "Solo archivos .lrc", hint: "Solo de la carpeta que elijas; nada en línea" }]} />
+            <div className="nx-field-row">
+              <span className="nx-field-label" id="nx-h-tb-lydir">Carpeta de letras</span>
+              <span className="nx-dp-row" style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
+                <span className="nx-note" style={{ margin: 0, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={t.lyricsFolder ?? undefined}>
+                  {t.lyricsFolder ?? "Ninguna"}
+                </span>
+                <button type="button" className="nx-btn" aria-describedby="nx-h-tb-lydir"
+                  onClick={() => sh.run(async () => { const folder = await invoke<string | null>("lyrics_folder"); if (folder) set({ lyricsFolder: folder }); })}>
+                  Elegir…
+                </button>
+                {t.lyricsFolder && <button type="button" className="nx-btn" aria-describedby="nx-h-tb-lydir" onClick={() => set({ lyricsFolder: null })}>Quitar</button>}
+              </span>
+            </div>
+            <p className="nx-note">
+              La letra se sigue línea a línea con la canción. NexSpace busca un archivo «Artista - Título.lrc» (o «Título.lrc») en la carpeta elegida y en dos niveles de subcarpetas; solo lo lee, nunca escribe ni mueve nada.
+              {t.lyricsSource === "web"
+                ? " Con «Automático», si no hay archivo, envía a LRCLIB (lrclib.net) el título, el artista, el álbum y la duración de la canción, y nada más. Las letras encontradas se guardan solo en memoria mientras NexSpace está abierto. Spotify y otros reproductores no comparten su propia letra con Windows, así que no se puede leer de ellos."
+                : " No se consulta ningún servicio en línea."}
+            </p>
+          </>
+        )}
+        <Segmented label="Olas al ritmo" id="nx-h-tb-waves" value={t.waves} onChange={(waves) => set({ waves })}
+          options={[{ value: "off", name: "Desactivadas" }, { value: "subtle", name: "Sutiles" }, { value: "vivid", name: "Vivas" }, { value: "storm", name: "Tormenta" }]} />
+        <p className="nx-note">El borde de la barra y del widget se mueve como el mar con lo que suena: los graves levantan olas grandes desde el reproductor, los agudos rizan la superficie y el volumen decide cuánto se agita. «Tormenta» deja que los valles entren en el vidrio y mueve también el otro borde. NexSpace analiza en memoria el sonido que sale por los altavoces solo mientras suena una canción: no lo graba, no lo guarda y no lo envía. Con la música en pausa o «Animaciones reducidas», el borde queda recto. Arrastra un borde del reproductor para ensancharlo (doble clic en el borde: ancho normal); arrástralo a lo largo de la barra para moverlo.</p>
+        <Segmented label="Reacción al ratón (Ónix y Diamante)" id="nx-h-tb-pointer" value={t.pointer} onChange={(pointer) => set({ pointer })}
+          options={[{ value: "liquid", name: "Vidrio líquido" }, { value: "light", name: "Luz que sigue al ratón" }]} />
+        <p className="nx-note">Con Ónix Eclipse y Diamante Nítido, el vidrio de la barra, del widget y de los contenedores se estira hacia el puntero, se hunde al pulsar y tiembla al soltar; los iconos cercanos se agrandan un poco. Los demás estilos conservan su luz.</p>
         <p className="nx-note">Si la canción no trae portada se muestra una nota musical; si no suena nada, «Sin reproducción». Los botones que la aplicación no admite aparecen atenuados.</p>
 
         <h3 id="nx-h-tb-modules">Módulos</h3>
@@ -70,14 +120,15 @@ export function TaskbarSection({ saved, look, edit, pickShape, act, sh }: Props)
             const spec = MODULES[m.id];
             return (
               <li key={m.id} className="nx-line">
-                <label className="grow" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <label className="grow" style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0, whiteSpace: "normal" /* long descriptions wrap instead of widening the whole section */ }}>
                   <input type="checkbox" checked={m.enabled} disabled={spec.essential} onChange={(e) => setModule(m.id, { enabled: e.target.checked })} />
                   <span>
                     <strong>{spec.name}</strong>
                     <small className="nx-note" style={{ display: "block", margin: 0 }}>{spec.description}{spec.essential ? " · siempre visible" : ""}</small>
+                    {squeezeNote(m.id, squeezed) && <small className="nx-note nx-warn" role="status" style={{ display: "block", margin: 0 }}>{squeezeNote(m.id, squeezed)}</small>}
                   </span>
                 </label>
-                {m.id !== "apps" && m.id !== "categories" && (
+                {m.id !== "apps" && m.id !== "categories" && m.id !== "logo" && (
                   <span className="nx-seg small" role="radiogroup" aria-label={"Variante de " + spec.name}>
                     <button type="button" role="radio" aria-checked={m.variant === "full"} onClick={() => set(setVariant(t, m.id, "full"))}>Completo</button>
                     <button type="button" role="radio" aria-checked={m.variant === "compact"} onClick={() => set(setVariant(t, m.id, "compact"))}>Compacto</button>
@@ -101,7 +152,7 @@ export function TaskbarSection({ saved, look, edit, pickShape, act, sh }: Props)
         <Segmented label="Posición" id="nx-h-tb-pos" value={t.position} onChange={(position) => set({ position })}
           options={[{ value: "bottom", name: "Abajo" }, { value: "top", name: "Arriba" }]} />
         <p className="nx-note">Ajustada y compacta miden solo lo que ocupan sus módulos, centradas abajo, dejando ver el escritorio a ambos lados. Si hay más aplicaciones de las que caben en el ancho máximo, se desplazan con los botones anterior y siguiente.</p>
-        <p className="nx-note">La orientación vertical se elige en NexDock › Disposición y coloca la barra en el borde izquierdo.</p>
+        {orientation}
 
         <h3>Aplicaciones</h3>
         <Segmented label="Agrupación" id="nx-h-tb-group" value={t.grouping} onChange={(grouping) => set({ grouping })}
@@ -157,7 +208,7 @@ export function TaskbarSection({ saved, look, edit, pickShape, act, sh }: Props)
         <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
           <button type="button" className="nx-btn" onClick={() => set({ ...DEFAULT_TASKBAR, mode: t.mode, shape: t.shape, pinned: t.pinned })}>Restablecer NexDock Taskbar</button>
         </div>
-      </fieldset>
+      </fieldset>}
     </>
   );
 }

@@ -7,9 +7,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { Compass } from "lucide-react";
 import type { Manifest, Ui } from "../bridge";
-import { ClassicBar } from "../Dock";
-import { Taskbar } from "../taskbar/Taskbar";
-import type { TaskbarData } from "../taskbar/useTaskbar";
+import { BarShot as DockShot } from "./BarPreview";
 import type { TaskbarMode } from "../engine/taskbar";
 import { GLASSES, PRESETS, darkOnly, minimalBar, neonBar, obsidianTone, serializeLook, type Look, type PresetId, type Theme } from "../engine/look";
 import type { TourStep } from "../engine/tour";
@@ -125,53 +123,6 @@ export function ThemeStep({ saved, draft, setDraft, busy, onContinue, onSkip }: 
   );
 }
 
-/** Example data for the preview of the bar with modules: invented and said so; nothing is read from the computer. */
-const example = (name: string, state: { active?: boolean; minimized?: boolean } = {}) =>
-  ({ id: name, app: name, name, title: name, icon: null, minimized: false, active: false, launchable: false, ...state });
-const SAMPLE_BAR: TaskbarData = {
-  agent: "running",
-  windows: [example("Navegador", { active: true }), example("Documento"), example("Correo", { minimized: true })],
-  media: { state: "none" },
-  system: { battery: { present: false, plugged: null, charging: false, percent: null }, network: { state: "internet", kind: "wifi", bars: 3 }, volume: { available: true, level: 40, muted: false } },
-  stats: null,
-  images: {},
-  clockEpoch: 0,
-};
-
-/** The real bar of each mode, drawn by its own component and scaled to fit; it cannot be used from here. */
-function DockShot({ mode, data, ui }: { mode: "classic" | "companion"; data: Manifest; ui: Ui }) {
-  const look = useMemo(() => lookOf(ui), [ui]);
-  const stage = useRef<HTMLDivElement>(null);
-  const bar = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (bar.current) paintPreview(bar.current, ui, look, { kind: "dock" });
-  }, [ui, look]);
-  useLayoutEffect(() => {
-    const box = stage.current, el = bar.current;
-    if (!box || !el) return;
-    const fit = () => {
-      const scale = Math.min(1, (box.clientWidth - 24) / el.offsetWidth);
-      el.style.transform = `translate(-50%, -50%) scale(${scale})`;
-      box.style.height = Math.round(el.offsetHeight * scale + 20) + "px";
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(box);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-  const flat = { ...data, vertical: false, selected: null };
-  return (
-    <div className="nx-dockshot" ref={stage} inert aria-hidden="true">
-      <div className="nx-dockshot-bar" ref={bar}>
-        {mode === "classic"
-          ? <ClassicBar data={flat} ui={ui} run={() => {}} />
-          : <Taskbar data={flat} config={{ ...look.taskbar, mode: "companion", layout: "centered", pinned: [], labels: false }} run={() => {}} sample={SAMPLE_BAR} tone={obsidianTone(look.glass)} neon={neonBar(look)} finish={minimalBar(look)} />}
-      </div>
-    </div>
-  );
-}
-
 const MODES = [
   { id: "classic", name: "NexDock clásico", text: "La barra de siempre: botones para organizar, buscar y abrir tus categorías." },
   { id: "companion", name: "Taskbar", text: "Una barra con módulos: búsqueda, categorías, aplicaciones abiertas, reproducción, red, volumen y hora." },
@@ -207,7 +158,7 @@ export function DockStep({ data, ui, mode, setMode, busy, problem, onBack, onCon
         <Progress stage="dock" />
         <div>
           <h2 id="nx-h-mode" ref={heading} tabIndex={-1}>¿Cómo quieres NexDock?</h2>
-          <p className="nx-note">Las dos opciones dejan intacta la barra de tareas de Windows. Puedes cambiar cuando quieras en Apariencia › NexDock Taskbar.</p>
+          <p className="nx-note">Las dos opciones dejan intacta la barra de tareas de Windows. Puedes cambiar cuando quieras en Apariencia › NexDock.</p>
         </div>
         {problem && (
           <p className="nx-note nx-warn" role="alert" ref={alert}>

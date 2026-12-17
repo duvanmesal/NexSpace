@@ -63,7 +63,7 @@ export async function glass2(t) {
 
   // Apariencia: selector y explicación del respaldo.
   await open(`floating=organize&${ui({ material: "glass" })}`, 520, 540, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(300);
   const radios = await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-material"] [role="radio"]')].map(b => b.textContent.trim())`);
   const orgMark = await read(`(() => { const m = document.querySelector(".nx-organizer .nx-head .nx-mark"); const r = m?.getBoundingClientRect(); return r ? [r.width, r.height, !!m.closest(".nx-mark-box")] : null; })()`);
@@ -77,12 +77,12 @@ export async function glass2(t) {
   check("G2 Apariencia explica por qué el nativo no está disponible, sin ofrecer cambiar Windows", /Efectos de transparencia/.test(note) && !/activar(é|emos)|se activará/i.test(note), note);
   check("G2 el organizador queda en cristal estándar mientras el nativo no está disponible", (await material())[0] === "glass");
   await open(`floating=organize&native=forced&${ui({ material: "native" })}`, 520, 540, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await until(async () => (await material())[0] === "native", "El nativo forzado no se aplicó.");
   const forcedNote = await read(`document.querySelector("#nx-material-status")?.textContent ?? ""`);
   check("G2 con el nativo activo (forzado en pruebas) el estado dice «activo», no «no disponible»", /activo/.test(forcedNote) && /Forzado/.test(forcedNote) && !/No disponible/.test(forcedNote), forcedNote);
   await open(`floating=organize&${ui({ material: "native" })}`, 520, 540, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(300);
   await shot("30-apariencia-materiales", "dark");
   let transition = "";
@@ -138,7 +138,7 @@ export async function glass2(t) {
     if (name === "horizontal") await shot("32-nexdock-horizontal", "dark");
   }
   await open(`floating=organize`, 520, 540, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await read(`document.getElementById("look-dock").click()`); await delay(150);
   const dockChoices = await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-dock-layout"] [role="radio"]')].map(b => b.textContent.trim())`);
   check("G4 Apariencia ofrece NexDock horizontal, vertical y compacto", ["Horizontal", "Vertical", "Compacto"].every((n) => dockChoices.some((c) => c.startsWith(n))), JSON.stringify(dockChoices));

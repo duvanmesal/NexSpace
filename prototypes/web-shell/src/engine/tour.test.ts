@@ -17,7 +17,7 @@ test("the tour follows the section the person opens", () => {
 test("the NexDock step describes the mode in use", () => {
   const dock = (mode: "classic" | "companion") => tourSteps(mode).find((s) => s.id === "dock")!;
   assert.equal(dock("classic").section, "dock");
-  assert.equal(dock("companion").section, "taskbar");
+  assert.equal(dock("companion").section, "dock", "0.3.0-beta.3: one NexDock section for both kinds");
   assert.match(dock("companion").title, /experimental/);
   assert.equal(tourSteps("classic").length, tourSteps("companion").length);
 });

@@ -1,0 +1,357 @@
+/*
+ * NexSpace · widgets-v2 (aprobado 2026-12-17): el Espacio de trabajo en tres secciones.
+ *
+ * Una cabecera con la búsqueda siempre a mano, las tres secciones en una columna a la izquierda (Mi espacio,
+ * Apariencia, Ajustes) y el contenido a la derecha. En Apariencia, que ya tiene su propia lista de apartados, la
+ * columna se queda en iconos para dejarle sitio. Sin pie: «Recuperar ventanas» vive en Ayuda y «Cerrar NexSpace» en
+ * Ajustes. Lo demás (colores, vidrio, tipografía) lo sigue poniendo el estilo elegido.
+ */
+.nx-app .nx-organizer.nx-ws[data-layout="sections"] {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-auto-rows: auto;
+}
+.nx-app .nx-organizer.nx-ws[data-layout="sections"][data-section="look"],
+.nx-app .nx-organizer.nx-ws[data-layout="sections"][data-searching] {
+  grid-template-columns: 56px minmax(0, 1fr);
+}
+.nx-ws[data-layout="sections"] > * {
+  grid-column: 1 / -1;
+}
+.nx-ws[data-layout="sections"] > .nx-tabs {
+  grid-column: 1;
+  grid-row: 2;
+}
+.nx-ws[data-layout="sections"] > .nx-panelbody {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+/* ── Cabecera: título, búsqueda, cerrar ── */
+.nx-ws .nx-head {
+  gap: var(--nx-sp-3);
+}
+.nx-ws .nx-head .nx-title {
+  flex: none;
+}
+.nx-app .nx-ws .nx-ws-find {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  max-width: 420px;
+  height: 34px;
+  margin-left: auto;
+  padding: 0 8px 0 12px;
+  border-radius: 9px;
+  font-weight: 400;
+  color: var(--nx-ink-3);
+  cursor: text;
+}
+.nx-ws .nx-ws-find svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.nx-ws .nx-ws-find kbd {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+  font: inherit;
+  font-size: 11px;
+  color: var(--nx-ink-3);
+}
+.nx-app .nx-ws .nx-ws-find[aria-pressed="true"] {
+  color: var(--nx-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+
+/* ── Las tres secciones, en columna ── */
+.nx-app .nx-ws[data-layout="sections"] > .nx-tabs {
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 10px;
+  overflow: visible auto;
+  border-bottom: 0;
+  border-right: 1px solid var(--nx-rule);
+}
+.nx-app .nx-ws[data-layout="sections"] .nx-tab {
+  flex: none;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+}
+.nx-ws[data-layout="sections"] .nx-tab svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-ws[data-layout="sections"] .nx-tab[aria-selected="true"] {
+  font-weight: var(--nx-fw-strong, 640);
+}
+.nx-app .nx-ws[data-layout="sections"] .nx-tab[aria-selected="true"]::after {
+  display: block !important;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  right: auto;
+  width: 3px;
+  height: auto;
+  border-radius: 3px;
+  background: var(--accent);
+}
+/* Apariencia (o la búsqueda) a lo ancho: la columna se queda en iconos, con el nombre para lectores y como ayuda. */
+.nx-ws:is([data-section="look"], [data-searching]) .nx-tab {
+  justify-content: center;
+  padding: 0;
+}
+.nx-ws:is([data-section="look"], [data-searching]) .nx-tab-name,
+.nx-ws:is([data-section="look"], [data-searching]) .nx-ws-profile span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.nx-ws .nx-ws-grow {
+  flex: 1;
+}
+.nx-app .nx-ws .nx-ws-profile {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--nx-ink);
+}
+.nx-ws .nx-ws-profile i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 640;
+}
+.nx-ws .nx-ws-profile small {
+  display: block;
+  font-size: 11px;
+  color: var(--nx-ink-3);
+}
+.nx-ws:is([data-section="look"], [data-searching]) .nx-ws-profile {
+  justify-content: center;
+  padding: 6px 0;
+}
+
+/* ── Cabecera de cada página ── */
+.nx-ws-page {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.nx-ws-page > div {
+  flex: 1;
+  min-width: 0;
+}
+.nx-ws-page h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.nx-ws-page p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--nx-ink-3);
+}
+.nx-ws .nx-ws-views {
+  align-self: flex-start;
+}
+
+/* ── Filas de Ajustes y de Widgets ── */
+.nx-ws-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nx-app .nx-ws .nx-ws-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  text-align: left;
+  color: var(--nx-ink);
+  font: inherit;
+}
+.nx-app .nx-ws button.nx-ws-row:is(:hover, :focus-visible),
+.nx-app .nx-ws label.nx-ws-row:hover {
+  background: var(--nx-hover);
+}
+.nx-ws-row > svg:first-child,
+.nx-ws-row .nx-ws-ico {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  padding: 7px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--nx-ink) 7%, transparent);
+  color: var(--nx-ink-2);
+}
+.nx-ws-row .nx-ws-tx {
+  flex: 1;
+  min-width: 0;
+}
+.nx-ws-row .nx-ws-tx b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 540;
+}
+.nx-ws-row .nx-ws-tx small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--nx-ink-3);
+}
+.nx-ws-row > svg:last-child:not(:first-child) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--nx-ink-3);
+}
+.nx-ws-row .nx-ws-tag {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--nx-ink-3);
+}
+.nx-ws-row input[role="switch"] {
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.nx-ws-quit {
+  margin-top: var(--nx-sp-3);
+  padding-top: var(--nx-sp-3);
+  border-top: 1px solid var(--nx-rule);
+}
+.nx-ws-quit .nx-ws-ico {
+  color: var(--nx-danger, #ff8a7a);
+}
+.nx-app .nx-ws .nx-ws-back {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  margin-left: -4px;
+  padding: 2px 6px 2px 2px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--nx-ink-2);
+}
+.nx-ws .nx-ws-back svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ── Búsqueda: el campo, los ajustes encontrados ── */
+.nx-ws-setting-hits mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 640;
+}
+
+@media (forced-colors: active) {
+  .nx-app .nx-ws[data-layout="sections"] .nx-tab[aria-selected="true"]::after {
+    background: Highlight;
+  }
+  .nx-ws .nx-ws-profile,
+  .nx-ws .nx-ws-find {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* Ventana estrecha: la columna se queda en iconos (la cuadrícula es la propia ventana, por eso va por anchura). */
+@media (max-width: 600px) {
+  .nx-app .nx-organizer.nx-ws[data-layout="sections"] {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+  .nx-app .nx-ws[data-layout="sections"] .nx-tab {
+    justify-content: center;
+    padding: 0;
+  }
+  .nx-ws .nx-ws-profile span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .nx-app .nx-ws .nx-ws-profile {
+    justify-content: center;
+    padding: 6px 0;
+  }
+  .nx-app .nx-ws .nx-ws-find kbd {
+    display: none;
+  }
+}
+
+/* La columna nunca se desborda: el botón de perfil ancla su nombre oculto, y en iconos las pestañas no exigen ancho. */
+.nx-app .nx-ws .nx-ws-profile {
+  position: relative;
+}
+.nx-app .nx-ws[data-layout="sections"] > .nx-tabs {
+  overflow-x: hidden;
+}
+.nx-app .nx-ws[data-layout="sections"]:is([data-section="look"], [data-searching]) > .nx-tabs {
+  padding-inline: 8px;
+}
+.nx-app .nx-ws[data-layout="sections"]:is([data-section="look"], [data-searching]) .nx-tab {
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .nx-app .nx-ws[data-layout="sections"] > .nx-tabs {
+    padding-inline: 8px;
+  }
+  .nx-app .nx-ws[data-layout="sections"] .nx-tab {
+    min-width: 0;
+  }
+}
+
+/* Sin pie, los avisos ya no se apoyan abajo (taparían los controles del final, como los de Registros) ni arriba del
+   contenido (taparían «Simple / Avanzado» de Apariencia): van en la cabecera, sobre la búsqueda (que sigue a mano con
+   Ctrl+K) y sin tapar el botón de cerrar. */
+.nx-app .nx-organizer.nx-ws[data-layout="sections"] .nx-toasts {
+  top: 4px;
+  bottom: auto;
+  left: auto;
+  right: 52px;
+  width: min(440px, calc(100% - 220px));
+}
+@media (max-width: 600px) {
+  .nx-app .nx-organizer.nx-ws[data-layout="sections"] .nx-toasts {
+    width: calc(100% - 64px);
+  }
+}

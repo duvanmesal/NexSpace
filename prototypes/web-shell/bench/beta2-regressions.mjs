@@ -62,7 +62,7 @@ export async function beta2(t) {
 
   // ───────── B5 · Preferencia en Apariencia (borrador → Aplicar) ─────────
   await open("floating=organize", 520, 540, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(200);
   await read(`document.getElementById("look-icons").click()`);
   await delay(200);

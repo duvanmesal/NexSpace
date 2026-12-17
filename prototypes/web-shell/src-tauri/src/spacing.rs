@@ -51,10 +51,22 @@ fn limits(item: &Item, area: Rect, free: Rect) -> (f64, f64) {
     let r = if item.over_dock { area } else { free };
     (r.y, bottom(&r))
 }
+/// Start frame of a container: inside the work area and, unless the user chose the dock's band, out of a vertical
+/// dock's column (the free area is narrower than the work area only when the dock stands at a side).
+fn start(item: &Item, area: Rect, free: Rect) -> Rect {
+    if item.fixed {
+        return item.home;
+    }
+    let mut r = item.home.fit(area);
+    if !item.over_dock && r.width <= free.width + EPS {
+        r.x = r.x.clamp(free.x, free.x + free.width - r.width);
+    }
+    r
+}
 
 /// Only pushes along the column. `None` when the containers of some column do not fit.
 pub fn push(items: &[Item], area: Rect, free: Rect, gap: f64) -> Option<Vec<Rect>> {
-    let mut out: Vec<Rect> = items.iter().map(|i| if i.fixed { i.home } else { i.home.fit(area) }).collect();
+    let mut out: Vec<Rect> = items.iter().map(|i| start(i, area, free)).collect();
     let ids = order(items);
     // Whether the container stays above this locked one (otherwise, below).
     let above = |i: usize, f: usize| items[i].home.y < items[f].home.y;
@@ -105,10 +117,10 @@ pub fn push(items: &[Item], area: Rect, free: Rect, gap: f64) -> Option<Vec<Rect
 fn nearest(home: Rect, taken: &[Rect], area: Rect, free: Rect, gap: f64) -> Option<Rect> {
     let start = home.fit(area);
     let clear = |r: &Rect| {
-        r.x >= area.x - EPS && r.x + r.width <= area.x + area.width + EPS && r.y >= free.y - EPS && bottom(r) <= bottom(&free) + EPS
+        r.x >= free.x - EPS && r.x + r.width <= free.x + free.width + EPS && r.y >= free.y - EPS && bottom(r) <= bottom(&free) + EPS
             && !taken.iter().any(|t| r.x < t.x + t.width + gap - EPS && t.x < r.x + r.width + gap - EPS && collide_y(r, t, gap))
     };
-    let mut xs = vec![start.x, area.x + gap, area.x + area.width - gap - start.width];
+    let mut xs = vec![start.x, free.x + gap, free.x + free.width - gap - start.width, start.x.clamp(free.x, (free.x + free.width - start.width).max(free.x))];
     let mut ys = vec![start.y, free.y + gap, bottom(&free) - gap - start.height];
     for t in taken {
         xs.extend([t.x, t.x + t.width + gap, t.x - gap - start.width, t.x + t.width - start.width]);
@@ -137,7 +149,7 @@ pub fn solve(items: &[Item], area: Rect, free: Rect, gap: f64, first: Option<usi
     if let Some(frames) = push(items, area, free, gap) {
         return Solved { frames, crowded: vec![] };
     }
-    let mut frames: Vec<Rect> = items.iter().map(|i| if i.fixed { i.home } else { i.home.fit(area) }).collect();
+    let mut frames: Vec<Rect> = items.iter().map(|i| start(i, area, free)).collect();
     let mut taken: Vec<Rect> = items.iter().filter(|i| i.fixed).map(|i| i.home).collect();
     let mut crowded = vec![];
     let mut ids = order(items);
@@ -265,6 +277,21 @@ mod tests {
         assert!(bottom(&r[1]) <= 940.);
     }
 
+    #[test]
+    fn a_vertical_dock_pushes_containers_sideways_out_of_its_column() {
+        // Dock column at the right edge: free area ends at x = 1820.
+        let free = Rect::new(0., 0., 1820., 1040.);
+        let r = push(&[it(1600., 100., 400., 300.), it(20., 100., 400., 300.)], AREA, free, GAP).unwrap();
+        assert_eq!(r[0].x, 1420., "it moves left until it clears the dock");
+        assert_eq!(r[1].x, 20., "the others stay");
+        assert_eq!(push(&[Item { over_dock: true, ..it(1500., 100., 400., 300.) }], AREA, free, GAP).unwrap()[0].x, 1500., "chosen by the user: it stays");
+        let r = push(&[lock(1500., 100., 400., 300.)], AREA, free, GAP).unwrap();
+        assert_eq!(r[0].x, 1500., "a locked one never moves");
+        // Dock at the left edge, and two containers that end in the same column after moving: they stack.
+        let left = Rect::new(100., 0., 1820., 1040.);
+        let r = push(&[it(0., 100., 400., 300.), it(100., 200., 400., 300.)], AREA, left, GAP).unwrap();
+        assert!(r.iter().all(|r| r.x >= 100.) && !collide(&r[0], &r[1], GAP));
+    }
     #[test]
     fn dropping_goes_below_beside_or_keeps_its_place() {
         let d = |a: Item| dropped(&[it(100., 100., 400., 300.), a], 1, AREA, AREA, GAP);

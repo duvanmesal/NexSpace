@@ -14,7 +14,7 @@ using Windows.Networking.Connectivity;
 /// taskbar companion: a failure here never takes the dock down, and closing stdin ends it (the host died).
 ///
 /// Output (stdout, one JSON object per line): <c>windows</c>, <c>icon</c>, <c>media</c>, <c>art</c>,
-/// <c>system</c>, <c>clock</c>, <c>fullscreen</c>, <c>appbar</c>, <c>ack</c>.
+/// <c>system</c>, <c>clock</c>, <c>fullscreen</c>, <c>appbar</c>, <c>timeline</c>, <c>lyrics</c>, <c>ack</c>.
 /// Input (stdin): commands from the host (activate, minimize, close, launch, media, start, settings, volume,
 /// appbar). Window titles and media metadata only travel to the host; they are never written to a log.
 ///
@@ -369,6 +369,7 @@ static class TaskbarAgent
                     if (key == 0) error = "unsupported-operation"; else Native.KeyTap(0x5B, (ushort)key);
                     break;
                 case "stats": ui?.Invoke(() => Usage.Run((double?)c["value"] == 1)); break;
+                case "levels": ui?.Invoke(() => Levels.Run((double?)c["value"] == 1)); break;
                 case "settings":
                     var uri = (string?)c["target"] switch
                     {
@@ -391,6 +392,9 @@ static class TaskbarAgent
                 case "ping": ui?.Invoke(() => FullScreen.Check(Native.GetForegroundWindow())); break; // the host confirms «Aplicar» with this answer
                 case "reveal-reset": Console.Error.WriteLine($"{DateTimeOffset.UtcNow:O} in reveal-reset"); ui?.BeginInvoke(Edge.Reset); break;
                 case "refresh": lastWindows = ""; ui?.BeginInvoke(Scan); SystemStatus.Publish(); Media.Republish(); break;
+                // reproductor-v4 · synced lyrics of the song on screen: a folder of .lrc files and, only when the user
+                // chose «También en línea», LRCLIB. Answered at once; the result arrives as a «lyrics» message.
+                case "lyrics": Lyrics.Request((string?)c["path"], (string?)c["action"] == "web"); break;
                 default: error = "unsupported-operation"; break;
             }
         }
@@ -614,23 +618,65 @@ static class Media
                 {
                     session.MediaPropertiesChanged -= OnProperties;
                     session.PlaybackInfoChanged -= OnPlayback;
+                    session.TimelinePropertiesChanged -= OnTimeline;
                 }
                 session = next;
                 if (session != null)
                 {
                     session.MediaPropertiesChanged += OnProperties;
                     session.PlaybackInfoChanged += OnPlayback;
+                    session.TimelinePropertiesChanged += OnTimeline;
                 }
             }
             await Publish();
+            if (session is { } current) Timeline(current);
         }
         catch (Exception e) { TaskbarAgent.Fail("media-attach", e); }
     }
 
     static void OnProperties(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => _ = Publish();
-    static void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => _ = Publish();
+    static void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) { _ = Publish(); Timeline(s); }
+    static void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) => Timeline(s);
 
-    public static void Republish() { last = ""; artKey = null; _ = Publish(); }
+    public static void Republish() { last = ""; lastTimeline = ""; artKey = null; _ = Publish(); if (session is { } s) Timeline(s); }
+
+    /// <summary>Title, artist, album and length (s) of the song on screen, for the lyrics; null without a session.</summary>
+    public static async Task<(string title, string artist, string album, double length)?> Current()
+    {
+        var s = session;
+        if (s is null) return null;
+        var props = await s.TryGetMediaPropertiesAsync();
+        var t = s.GetTimelineProperties();
+        return (props.Title ?? "", props.Artist ?? "", props.AlbumTitle ?? "", Math.Max(0, (t.EndTime - t.StartTime).TotalSeconds));
+    }
+
+    static string lastTimeline = "";
+    /// <summary>
+    /// reproductor-v4 · where the song is (s), how long it is and when Windows last said so (Unix ms), plus the speed.
+    /// Players only report it now and then (on play, pause and seek): the widget moves the position on by itself.
+    /// </summary>
+    static void Timeline(GlobalSystemMediaTransportControlsSession s)
+    {
+        try
+        {
+            var t = s.GetTimelineProperties();
+            var info = s.GetPlaybackInfo();
+            var message = new
+            {
+                t = "timeline",
+                position = Math.Round((t.Position - t.StartTime).TotalSeconds, 3),
+                length = Math.Round((t.EndTime - t.StartTime).TotalSeconds, 3),
+                at = t.LastUpdatedTime.ToUnixTimeMilliseconds(),
+                rate = info.PlaybackRate ?? 1.0,
+                playing = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
+            };
+            var text = JsonSerializer.Serialize(message);
+            if (text == lastTimeline) return;
+            lastTimeline = text;
+            TaskbarAgent.Emit(message);
+        }
+        catch (Exception e) { TaskbarAgent.Fail("media-timeline", e); }
+    }
 
     /// <summary>
     /// The cover is known by its own bytes, not by the title: players change the title first and the image a moment
@@ -694,6 +740,9 @@ static class Media
         catch (Exception e) { TaskbarAgent.Fail("media-read", e); }
         finally { Reading.Release(); }
     }
+
+    /// <summary>Program of the session on screen (as Windows names it, e.g. «Spotify» or «msedge»), for the level meter.</summary>
+    public static string? SourceApp => session is { } s ? Source(s.SourceAppUserModelId) : null;
 
     static string Source(string aumid)
     {
@@ -781,6 +830,265 @@ static class Usage
         if (text == last) return;
         last = text;
         TaskbarAgent.Emit(message);
+    }
+}
+
+/// <summary>
+/// 0.3.0-beta.3 · Loudness of what is playing, for the waves of NexDock: the peak meter Windows already keeps for each
+/// audio session (the one the volume mixer shows), read about 30 times a second only while the bar asks for it. The
+/// session of the program that owns the media session is preferred; if it cannot be matched, the meter of the default
+/// output device is used. Approved 2026-12-12 (reproductor-v3): the same readings also carry three bands (bass, mids,
+/// highs) from <see cref="Spectrum"/>, which listens to the mix in memory. Nothing is recorded, stored or sent: only
+/// four numbers between 0 and 1 leave this process.
+/// </summary>
+static class Levels
+{
+    static System.Windows.Forms.Timer? timer;
+    static Audio.IAudioMeterInformation? meter;
+    static long boundAt;
+    static string? boundFor;
+    static int quiet;
+
+    public static void Run(bool on)
+    {
+        if (!on) { timer?.Stop(); meter = null; Spectrum.Stop(); return; }
+        if (timer is { Enabled: true }) return; // already measuring (the bar asks again when no reading arrives)
+        Spectrum.Start();
+        if (timer is null)
+        {
+            timer = new System.Windows.Forms.Timer { Interval = 33 };
+            timer.Tick += (_, _) => Tick();
+        }
+        boundAt = 0;
+        timer.Start();
+    }
+
+    static void Tick()
+    {
+        var app = Media.SourceApp;
+        if (meter is null || app != boundFor || Environment.TickCount64 - boundAt > 4000) Bind(app);
+        float peak = 0;
+        try { if (meter != null && meter.GetPeakValue(out peak) != 0) peak = 0; }
+        catch (Exception e) { TaskbarAgent.Fail("levels", e); meter = null; }
+        // Silence is sent a few times and then no more, so a paused song costs nothing on the way.
+        quiet = peak < 0.002f ? quiet + 1 : 0;
+        if (quiet > 6) return;
+        var bands = Spectrum.Read();
+        if (bands is { } b)
+            TaskbarAgent.Emit(new { t = "levels", peak = Math.Round(Math.Clamp(peak, 0f, 1f), 3), bass = Math.Round(b.Bass, 3), mid = Math.Round(b.Mid, 3), high = Math.Round(b.High, 3) });
+        else
+            TaskbarAgent.Emit(new { t = "levels", peak = Math.Round(Math.Clamp(peak, 0f, 1f), 3) });
+    }
+
+    static void Bind(string? app)
+    {
+        boundAt = Environment.TickCount64;
+        boundFor = app;
+        meter = null;
+        try
+        {
+            var enumerator = (Audio.IMMDeviceEnumerator)new Audio.MMDeviceEnumerator();
+            if (enumerator.GetDefaultAudioEndpoint(0 /* render */, 1 /* multimedia */, out var device) != 0 || device is null) return;
+            if (app != null)
+            {
+                var iid = typeof(Audio.IAudioSessionManager2).GUID;
+                device.Activate(ref iid, 1 /* INPROC */, IntPtr.Zero, out var obj);
+                var sessions = (Audio.IAudioSessionManager2)obj;
+                if (sessions.GetSessionEnumerator(out var list) == 0 && list.GetCount(out var count) == 0)
+                {
+                    Audio.IAudioMeterInformation? fallback = null;
+                    for (var i = 0; i < count && meter is null; i++)
+                    {
+                        if (list.GetSession(i, out var control) != 0 || control is null) continue;
+                        if (control.GetProcessId(out var pid) != 0 || pid == 0) continue;
+                        string name;
+                        try { using var p = Process.GetProcessById((int)pid); name = p.ProcessName; } catch { continue; }
+                        if (!name.Equals(app, StringComparison.OrdinalIgnoreCase) && !name.StartsWith(app, StringComparison.OrdinalIgnoreCase)) continue;
+                        var m = (Audio.IAudioMeterInformation)control;
+                        if (control.GetState(out var state) == 0 && state == 1 /* active */) meter = m; else fallback ??= m;
+                    }
+                    meter ??= fallback;
+                }
+            }
+            if (meter is null)
+            {
+                var iid = typeof(Audio.IAudioMeterInformation).GUID;
+                device.Activate(ref iid, 1 /* INPROC */, IntPtr.Zero, out var obj);
+                meter = (Audio.IAudioMeterInformation)obj;
+            }
+        }
+        catch (Exception e) { TaskbarAgent.Fail("levels-bind", e); meter = null; }
+        Console.Error.WriteLine($"{DateTimeOffset.UtcNow:O} levels {(meter is null ? "none" : boundFor is null ? "device" : "bound")} {boundFor}");
+    }
+}
+
+/// <summary>
+/// Approved 2026-12-12 (docs/reports/mockups-reproductor/reproductor-v3.html, ADR-028): bass, mids and highs of what
+/// sounds, so the waves of NexDock follow the song (big waves on the bass, ripples on the highs). The mix of the default
+/// output device is read with WASAPI loopback on a background thread into a short ring (about 40 ms, in memory) and an
+/// FFT of the last 2048 samples gives three bands. Nothing is written, kept or sent: the samples are overwritten as
+/// they come, and only three numbers between 0 and 1 leave <see cref="Read"/>. It runs only while the bar asks for
+/// levels (a song plays); any failure leaves the bands out and the waves use the peak meter as before.
+/// </summary>
+static class Spectrum
+{
+    const int N = 2048;
+    static readonly object Gate = new();
+    static readonly float[] ring = new float[N];
+    static int head;
+    static long lastAt;
+    static Thread? thread;
+    static volatile bool running;
+    static int rate = 48000;
+    static readonly float[] re = new float[N], im = new float[N], window = MakeWindow();
+
+    public readonly record struct Bands(double Bass, double Mid, double High);
+
+    static float[] MakeWindow()
+    {
+        var w = new float[N];
+        for (var i = 0; i < N; i++) w[i] = (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (N - 1)));
+        return w;
+    }
+
+    public static void Start()
+    {
+        if (running) return;
+        running = true;
+        if (thread is { IsAlive: true }) return; // still winding down from a stop: it simply keeps listening
+        thread = new Thread(Capture) { IsBackground = true, Name = "nexdock-spectrum" };
+        thread.SetApartmentState(ApartmentState.MTA);
+        thread.Start();
+    }
+
+    public static void Stop()
+    {
+        running = false;
+        lock (Gate) { Array.Clear(ring); lastAt = 0; }
+    }
+
+    /// <summary>Bands of the last ~43 ms, or null when nothing was heard lately (silence, no device, failure).</summary>
+    public static Bands? Read()
+    {
+        int sr;
+        lock (Gate)
+        {
+            if (lastAt == 0 || Environment.TickCount64 - lastAt > 250) return null;
+            for (var i = 0; i < N; i++) { re[i] = ring[(head + i) % N] * window[i]; im[i] = 0; }
+            sr = rate;
+        }
+        Fft(re, im);
+        double Band(double lo, double hi)
+        {
+            int a = Math.Max(1, (int)(lo * N / sr)), z = Math.Min(N / 2 - 1, (int)Math.Ceiling(hi * N / sr));
+            double sum = 0;
+            for (var k = a; k <= z; k++) sum += Math.Sqrt(re[k] * re[k] + im[k] * im[k]);
+            return sum / Math.Max(1, z - a + 1);
+        }
+        // Magnitudes of a full-scale sine are ~N/4 after the Hann window: scale to 0..1 with a soft curve.
+        static double Scale(double m) => Math.Clamp(Math.Sqrt(m / (N / 4.0)) * 1.6, 0, 1);
+        return new Bands(Scale(Band(30, 150)), Scale(Band(150, 2000)), Scale(Band(4000, 12000) * 3));
+    }
+
+    static void Capture()
+    {
+        while (running)
+        {
+            try { Listen(); }
+            catch (Exception e) { TaskbarAgent.Fail("spectrum", e); }
+            // A changed or lost device: try again a little later (the host stops asking when the song stops).
+            for (var i = 0; i < 20 && running; i++) Thread.Sleep(100);
+        }
+    }
+
+    static void Listen()
+    {
+        var enumerator = (Audio.IMMDeviceEnumerator)new Audio.MMDeviceEnumerator();
+        if (enumerator.GetDefaultAudioEndpoint(0 /* render */, 1 /* multimedia */, out var device) != 0 || device is null) return;
+        var iid = typeof(Audio.IAudioClient).GUID;
+        device.Activate(ref iid, 1 /* INPROC */, IntPtr.Zero, out var obj);
+        var client = (Audio.IAudioClient)obj;
+        Marshal.ThrowExceptionForHR(client.GetMixFormat(out var format));
+        try
+        {
+            var tag = (ushort)Marshal.ReadInt16(format, 0);
+            int channels = Marshal.ReadInt16(format, 2), sampleRate = Marshal.ReadInt32(format, 4), bits = Marshal.ReadInt16(format, 14);
+            var isFloat = tag == 3 || tag == 0xFFFE && Marshal.PtrToStructure<Guid>(format + 24) == new Guid("00000003-0000-0010-8000-00aa00389b71");
+            var isPcm16 = !isFloat && bits == 16 && (tag == 1 || tag == 0xFFFE);
+            if (!(isFloat && bits == 32) && !isPcm16 || channels < 1) return;
+            lock (Gate) rate = sampleRate;
+            // Shared mode, loopback of the mix, a 100 ms buffer.
+            Marshal.ThrowExceptionForHR(client.Initialize(0, 0x00020000 /* LOOPBACK */, 1_000_000, 0, format, IntPtr.Zero));
+            var cid = typeof(Audio.IAudioCaptureClient).GUID;
+            Marshal.ThrowExceptionForHR(client.GetService(ref cid, out var cobj));
+            var capture = (Audio.IAudioCaptureClient)cobj;
+            Marshal.ThrowExceptionForHR(client.Start());
+            try
+            {
+                while (running)
+                {
+                    Thread.Sleep(15);
+                    while (running)
+                    {
+                        Marshal.ThrowExceptionForHR(capture.GetNextPacketSize(out var size));
+                        if (size == 0) break;
+                        Marshal.ThrowExceptionForHR(capture.GetBuffer(out var data, out var frames, out var flags, out _, out _));
+                        lock (Gate)
+                        {
+                            var silent = (flags & 0x2) != 0;
+                            for (var f = 0; f < frames; f++)
+                            {
+                                float v = 0;
+                                if (!silent)
+                                {
+                                    for (var c = 0; c < channels; c++)
+                                    {
+                                        var at = (f * channels + c) * (isFloat ? 4 : 2);
+                                        v += isFloat ? BitConverter.Int32BitsToSingle(Marshal.ReadInt32(data, at)) : Marshal.ReadInt16(data, at) / 32768f;
+                                    }
+                                    v /= channels;
+                                }
+                                ring[head] = v;
+                                head = (head + 1) % N;
+                            }
+                            if (frames > 0) lastAt = Environment.TickCount64;
+                        }
+                        capture.ReleaseBuffer(frames);
+                    }
+                }
+            }
+            finally { client.Stop(); }
+        }
+        finally { Marshal.FreeCoTaskMem(format); }
+    }
+
+    /// <summary>In-place radix-2 FFT.</summary>
+    static void Fft(float[] x, float[] y)
+    {
+        int n = x.Length;
+        for (int i = 1, j = 0; i < n; i++)
+        {
+            int bit = n >> 1;
+            for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) { (x[i], x[j]) = (x[j], x[i]); (y[i], y[j]) = (y[j], y[i]); }
+        }
+        for (var len = 2; len <= n; len <<= 1)
+        {
+            var ang = -2 * Math.PI / len;
+            float wr = (float)Math.Cos(ang), wi = (float)Math.Sin(ang);
+            for (var i = 0; i < n; i += len)
+            {
+                float cr = 1, ci = 0;
+                for (var k = 0; k < len / 2; k++)
+                {
+                    int a = i + k, b = a + len / 2;
+                    float tr = x[b] * cr - y[b] * ci, ti = x[b] * ci + y[b] * cr;
+                    x[b] = x[a] - tr; y[b] = y[a] - ti; x[a] += tr; y[a] += ti;
+                    var nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+                }
+            }
+        }
     }
 }
 
@@ -984,6 +1292,70 @@ static class Audio
         void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
     }
 
+    [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int shareMode, int streamFlags, long bufferDuration, long periodicity, IntPtr format, IntPtr sessionGuid);
+        [PreserveSig] int GetBufferSize(out uint frames);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out uint frames);
+        [PreserveSig] int IsFormatSupported(int shareMode, IntPtr format, out IntPtr closest);
+        [PreserveSig] int GetMixFormat(out IntPtr format);
+        [PreserveSig] int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod);
+        [PreserveSig] int Start();
+        [PreserveSig] int Stop();
+        [PreserveSig] int Reset();
+        [PreserveSig] int SetEventHandle(IntPtr handle);
+        [PreserveSig] int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+    }
+
+    [ComImport, Guid("C8ADBD64-E71E-48A0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioCaptureClient
+    {
+        [PreserveSig] int GetBuffer(out IntPtr data, out int frames, out int flags, out ulong devicePosition, out ulong qpcPosition);
+        [PreserveSig] int ReleaseBuffer(int frames);
+        [PreserveSig] int GetNextPacketSize(out int frames);
+    }
+
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioMeterInformation
+    {
+        [PreserveSig] int GetPeakValue(out float peak);
+    }
+
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr session, int flags, out IntPtr control);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr session, int flags, out IntPtr volume);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, out IAudioSessionControl2 session);
+    }
+
+    /// <summary>IAudioSessionControl followed by IAudioSessionControl2, in vtable order; only the state and the process are read.</summary>
+    [ComImport, Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioSessionControl2
+    {
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName(out IntPtr name);
+        [PreserveSig] int SetDisplayName(IntPtr name, IntPtr context);
+        [PreserveSig] int GetIconPath(out IntPtr path);
+        [PreserveSig] int SetIconPath(IntPtr path, IntPtr context);
+        [PreserveSig] int GetGroupingParam(out Guid grouping);
+        [PreserveSig] int SetGroupingParam(IntPtr grouping, IntPtr context);
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr client);
+        [PreserveSig] int GetSessionIdentifier(out IntPtr id);
+        [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
+        [PreserveSig] int GetProcessId(out uint pid);
+    }
+
     [ComImport, Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IAudioEndpointVolumeCallback
     {
@@ -1152,5 +1524,128 @@ static class TestWindow
             writer.DetachStream();
         }
         return Windows.Storage.Streams.RandomAccessStreamReference.CreateFromStream(stream);
+    }
+}
+
+/// <summary>
+/// reproductor-v4 (approved 2026-12-13) · Synced lyrics of the song on screen. First a folder of .lrc files the user
+/// chose (read only; nothing is written, moved or copied). Then, only if the user turned on «También en línea»,
+/// LRCLIB (https://lrclib.net): title, artist, album and length of the song are sent, nothing else. Results are kept
+/// in memory for this session only. Lyrics are never written to a log.
+/// </summary>
+static class Lyrics
+{
+    static readonly Dictionary<string, object> Cache = new();
+    static readonly SemaphoreSlim One = new(1, 1);
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(6) };
+    static int ticket;
+
+    static Lyrics() => Http.DefaultRequestHeaders.UserAgent.ParseAdd("NexSpace/0.3 (lyrics opt-in)");
+
+    public static void Request(string? folder, bool web) => _ = Find(folder, web, Interlocked.Increment(ref ticket));
+
+    static async Task Find(string? folder, bool web, int mine)
+    {
+        await One.WaitAsync();
+        try
+        {
+            if (mine != ticket) return; // a newer song already asked
+            var song = await Media.Current();
+            if (song is null) { TaskbarAgent.Emit(new { t = "lyrics", key = "", state = "none" }); return; }
+            var (title, artist, album, length) = song.Value;
+            var key = title + "\u0001" + artist;
+            var cacheKey = key + "\u0001" + (folder ?? "") + "\u0001" + web;
+            if (!Cache.TryGetValue(cacheKey, out var found))
+            {
+                found = FromFolder(folder, title, artist) ?? (web ? await FromWeb(title, artist, album, length) : null) ?? new { state = "none" };
+                if (Cache.Count > 64) Cache.Clear();
+                if (!JsonSerializer.Serialize(found).Contains("\"state\":\"error\"")) Cache[cacheKey] = found; // a failed lookup is retried later
+            }
+            TaskbarAgent.Emit(Merge(new { t = "lyrics", key }, found));
+        }
+        catch (Exception e) { TaskbarAgent.Fail("lyrics", e); }
+        finally { One.Release(); }
+    }
+
+    static JsonObject Merge(object head, object body)
+    {
+        var a = JsonSerializer.SerializeToNode(head)!.AsObject();
+        foreach (var (k, v) in JsonSerializer.SerializeToNode(body)!.AsObject()) a[k] = v?.DeepClone();
+        return a;
+    }
+
+    static string Clean(string s) => new string(s.Where(ch => !Path.GetInvalidFileNameChars().Contains(ch)).ToArray()).Trim().ToLowerInvariant();
+
+    static object? FromFolder(string? folder, string title, string artist)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder) || !Directory.Exists(folder) || title.Length == 0) return null;
+        var t = Clean(title);
+        var a = Clean(artist);
+        var wanted = new[] { $"{a} - {t}", $"{t} - {a}", t };
+        try
+        {
+            string? best = null;
+            var rank = int.MaxValue;
+            var seen = 0;
+            foreach (var file in Directory.EnumerateFiles(folder, "*.lrc", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2, IgnoreInaccessible = true }))
+            {
+                if (++seen > 5000) break;
+                var name = Path.GetFileNameWithoutExtension(file).Trim().ToLowerInvariant();
+                var i = Array.IndexOf(wanted, name);
+                if (i >= 0 && i < rank) { rank = i; best = file; if (i == 0) break; }
+            }
+            if (best is null || new FileInfo(best).Length > 512 * 1024) return null;
+            var lines = Parse(File.ReadAllText(best));
+            return lines.Count == 0 ? null : new { state = "synced", source = "lrc", lines };
+        }
+        catch (Exception e) { TaskbarAgent.Fail("lyrics-folder", e); return null; }
+    }
+
+    static async Task<object?> FromWeb(string title, string artist, string album, double length)
+    {
+        if (title.Length == 0 || artist.Length == 0) return null;
+        try
+        {
+            var q = $"track_name={Uri.EscapeDataString(title)}&artist_name={Uri.EscapeDataString(artist)}";
+            var url = $"https://lrclib.net/api/get?{q}" + (album.Length > 0 ? $"&album_name={Uri.EscapeDataString(album)}" : "") + (length > 0 ? $"&duration={Math.Round(length)}" : "");
+            using var res = await Http.GetAsync(url);
+            JsonNode? hit = null;
+            if (res.IsSuccessStatusCode) hit = JsonNode.Parse(await res.Content.ReadAsStringAsync());
+            else if ((int)res.StatusCode == 404)
+            {
+                using var search = await Http.GetAsync($"https://lrclib.net/api/search?{q}");
+                if (search.IsSuccessStatusCode && JsonNode.Parse(await search.Content.ReadAsStringAsync()) is JsonArray list)
+                    hit = list.FirstOrDefault(x => x?["syncedLyrics"] is JsonValue) ?? list.FirstOrDefault();
+            }
+            else return new { state = "error", source = "lrclib" };
+            if (hit is null) return null;
+            if (hit["instrumental"]?.GetValue<bool>() == true) return new { state = "instrumental", source = "lrclib" };
+            if (hit["syncedLyrics"]?.GetValue<string>() is { } synced && Parse(synced) is { Count: > 0 } lines) return new { state = "synced", source = "lrclib", lines };
+            if (hit["plainLyrics"]?.GetValue<string>() is { } plain && plain.Trim().Length > 0)
+                return new { state = "plain", source = "lrclib", text = plain.Length > 20000 ? plain[..20000] : plain };
+            return null;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return new { state = "error", source = "lrclib" }; }
+    }
+
+    /// <summary>[mm:ss.xx]line → (seconds, text), in time order. Tags like [ar:…] and the enhanced word stamps are dropped.</summary>
+    public static List<object[]> Parse(string text)
+    {
+        var stamp = new System.Text.RegularExpressions.Regex(@"\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]");
+        var words = new System.Text.RegularExpressions.Regex(@"<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>");
+        var lines = new List<(double t, string x)>();
+        foreach (var raw in text.Split('\n'))
+        {
+            var row = raw.TrimEnd('\r');
+            var marks = stamp.Matches(row);
+            if (marks.Count == 0) continue;
+            var x = words.Replace(row[(marks[^1].Index + marks[^1].Length)..], "").Trim();
+            if (x.Length > 300) x = x[..300];
+            foreach (System.Text.RegularExpressions.Match m in marks)
+                if (double.TryParse(m.Groups[2].Value.Replace(':', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sec))
+                    lines.Add((int.Parse(m.Groups[1].Value) * 60 + sec, x));
+            if (lines.Count > 2000) break;
+        }
+        return lines.OrderBy(l => l.t).Select(l => new object[] { Math.Round(l.t, 2), l.x }).ToList();
     }
 }

@@ -5,10 +5,11 @@ import { systemDark, useAppearance } from "./ui/appearance";
 import { Button, useShell } from "./ui/primitives";
 import { matchesShortcut } from "./engine/text";
 import { useState } from "react";
-import { minimalBar, neonBar, normalizeLook, obsidianTone } from "./engine/look";
+import { minimalBar, neonBar, normalizeLook, obsidianTone, serializeLook } from "./engine/look";
+import { playerMaterial } from "./taskbar/cover";
 import { Taskbar } from "./taskbar/Taskbar";
 import { taskbarCall } from "./taskbar/useTaskbar";
-import { fingerprint } from "./engine/taskbar";
+import { fingerprint, placeModule, type ModuleId } from "./engine/taskbar";
 import { useTourSpot } from "./ui/tour";
 
 export const OPEN_TAB_KEY = "nx-open-tab";
@@ -55,7 +56,7 @@ export function Dock() {
   useEffect(() => {
     if (welcome) sh.run(() => native("organize"));
   }, [welcome]);
-  const look = useAppearance(data?.ui, { kind: "dock" });
+  const look = useAppearance(data?.ui, { kind: "dock" }, undefined, true);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (matchesShortcut(e, ui.globalSearchShortcut)) {
@@ -76,7 +77,25 @@ export function Dock() {
   useEffect(() => {
     if (mark !== null) void taskbarCall("painted", { value: mark }).catch(() => {});
   }, [mark]);
-  if (data && taskbar.mode !== "classic") return <Taskbar data={data} config={taskbar} run={sh.run} tone={obsidianTone(current.glass)} neon={neonBar(current)} finish={minimalBar(current, systemDark())} />;
+  // 0.3.0-beta.3 · the player dragged to another gap of the bar: its place is saved like any other setting.
+  const placePlayer = (before: ModuleId | null) => {
+    if (!data) return;
+    const next = placeModule(taskbar, "media", before);
+    if (next !== taskbar) sh.run(() => request("setUi", { profile: data.profile, ui: { ...ui, look: serializeLook({ ...current, taskbar: next }) } }));
+  };
+  const sizePlayer = (px: number) => {
+    if (!data || px === taskbar.playerExtra) return;
+    sh.run(() => request("setUi", { profile: data.profile, ui: { ...ui, look: serializeLook({ ...current, taskbar: { ...taskbar, playerExtra: px } }) } }));
+  };
+  // reproductor-v3 · in the bar or as a widget, and where the widget was left.
+  const setPlayer = (patch: Partial<typeof taskbar>) => {
+    if (!data) return;
+    const next = { ...taskbar, ...patch };
+    if (JSON.stringify(next) === JSON.stringify(taskbar)) return;
+    sh.run(() => request("setUi", { profile: data.profile, ui: { ...ui, look: serializeLook({ ...current, taskbar: next }) } }));
+  };
+  if (data && taskbar.mode !== "classic")
+    return <Taskbar data={data} config={taskbar} run={sh.run} tone={obsidianTone(current.glass)} neon={neonBar(current)} finish={minimalBar(current, systemDark())} material={playerMaterial(current, systemDark())} onPlacePlayer={placePlayer} onPlayerExtra={sizePlayer} onPlayer={setPlayer} onLogo={setPlayer} />;
 
   return (
     <ClassicBar data={data} ui={ui} run={sh.run}>

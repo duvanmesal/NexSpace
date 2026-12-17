@@ -1,0 +1,58 @@
+/*
+ * NexSpace · «Colores del fondo de pantalla» (mockups-gif-adaptativo, aprobado 2026-12-16).
+ *
+ * Un tinte sobre el estilo elegido, solo en NexDock y los contenedores: `data-wall` lo pone ui/appearance.ts con
+ * la paleta del monitor de la ventana («on»: fondo con color; «grey»: fondo gris, solo el vidrio, sin tocar los
+ * acentos). Nunca con contraste alto. El cuerpo de los estilos con color propio (Neon y los minimalistas) toma el
+ * tinte del fondo (--ad-tint, ya oscurecido en engine/wallpaper.ts para que el texto blanco tenga 4,5:1); los demás
+ * estilos lo reciben por el motor (--nx-wash). La firma de cada estilo (su filo, su luz) se queda.
+ */
+
+/* Pista de las olas y luz refractada: los dos colores vivos del fondo. */
+html[data-wall="on"]:root {
+  --lq-c2: var(--ad-accent2, var(--ad-accent));
+  --nx-track-a: var(--ad-accent);
+  --nx-track-b: var(--ad-accent2, var(--ad-accent));
+}
+
+/* Neon: cuerpo del color del fondo y filo con sus dos colores vivos. */
+html[data-wall]:root[data-neon] {
+  --ng-cuerpo: linear-gradient(158deg, color-mix(in srgb, var(--ad-tint2) calc(var(--ng-a) * 100%), transparent) 0, color-mix(in srgb, var(--ad-tint) calc(var(--ng-a) * 100%), transparent) 52%, color-mix(in srgb, var(--ad-tint2) calc(var(--ng-a) * 100%), transparent) 100%);
+}
+html[data-wall="on"]:root[data-neon] {
+  --ng-borde: conic-gradient(from 300deg at 50% 50%, color-mix(in srgb, var(--ad-accent) 45%, #fff) 0, var(--ad-accent) 40deg, color-mix(in srgb, var(--ad-accent) 60%, var(--ad-accent2)) 120deg, var(--ad-accent2) 190deg, color-mix(in srgb, var(--ad-accent2) 60%, var(--ad-accent)) 270deg, color-mix(in srgb, var(--ad-accent) 45%, #fff) 360deg);
+}
+html[data-wall="on"]:root[data-neon] .nx-card.glass:not(.nx-taskbar) {
+  background-image:
+    radial-gradient(62% 74px at 24% -26px, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.06) 62%, transparent 100%),
+    var(--ng-pliegue),
+    radial-gradient(60% 70% at 0% 0%, color-mix(in srgb, var(--ad-accent) 22%, transparent), transparent 70%),
+    radial-gradient(70% 80% at 100% 100%, color-mix(in srgb, var(--ad-accent2, var(--ad-accent)) 30%, transparent), transparent 70%),
+    var(--ng-cuerpo) !important;
+}
+html[data-wall="on"]:root[data-neon="aurora"] .nx-card.glass:not(.nx-taskbar) {
+  background-image:
+    var(--ng-aurora),
+    radial-gradient(60% 60% at 0% 0%, color-mix(in srgb, var(--ad-accent) 14%, transparent), transparent 70%),
+    radial-gradient(70% 80% at 100% 100%, color-mix(in srgb, var(--ad-accent2, var(--ad-accent)) 22%, transparent), transparent 70%),
+    var(--ng-cuerpo) !important;
+}
+
+/* Minimalistas (menos Ágata, que ya toma su color del acento, que pasa a ser el del fondo). */
+html[data-wall]:root[data-min]:not([data-min="agate"]) {
+  --m-body: linear-gradient(180deg, color-mix(in srgb, var(--ad-tint) calc(var(--m-a) * 100%), transparent), color-mix(in srgb, var(--ad-tint2) calc(min(1, var(--m-a) + 0.06) * 100%), transparent));
+}
+html[data-wall]:root[data-min]:not([data-min="agate"]) .nx-shape-view .nx-ob-fill {
+  fill: color-mix(in srgb, var(--ad-tint) 62%, transparent);
+}
+
+/* Un fondo nuevo entra en 1,2 s (fundido de la ventana entera, solo opacidad) y nunca bloquea los clics. */
+html[data-wall-fade]::view-transition-group(root),
+html[data-wall-fade]::view-transition-old(root),
+html[data-wall-fade]::view-transition-new(root) {
+  animation-duration: 1.2s;
+  animation-timing-function: ease;
+}
+html[data-wall-fade]::view-transition {
+  pointer-events: none;
+}

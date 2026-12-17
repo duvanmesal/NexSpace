@@ -122,6 +122,34 @@ html[data-min="agate"] .nx-shape-view .nx-ob-fill{fill:var(--m-c-top)}
 html[data-min].nx-app .nx-choice>button:not([aria-checked=true]){border-color:transparent!important;box-shadow:none!important;background:none!important}
 html[data-min] .nx-group.nx-immediate svg,html[data-min] .nx-shape-text svg{color:var(--m-marca,#fff)!important}
 
+/* ── mockups-estilos-logo (aprobado el 2026-12-16): cada minimalista con su luz donde se usa y sus propios estados ──
+   Punto de página, foco y botón «siguiente» llevan la marca del estilo (antes: el acento, igual en los cuatro); los
+   iconos de los contenedores reciben una pizca de su luz en la base, sin placa. Docs: docs/reports/mockups-estilos-logo. */
+html[data-min]:is([data-min="dew"],[data-min="onyx"],[data-min="opal"],[data-min="agate"]) .nx-dot[aria-current=page]::before{background:var(--m-dot)!important;box-shadow:0 0 10px -2px var(--m-dot-glow,transparent)}
+html[data-min]:is([data-min="dew"],[data-min="onyx"],[data-min="opal"],[data-min="agate"]) :focus-visible{outline-color:var(--m-focus)!important}
+html[data-min]:is([data-min="dew"],[data-min="onyx"],[data-min="opal"],[data-min="agate"]) [data-pager-go=next]:not(:disabled){background:var(--m-sel)!important}
+html[data-min]:is([data-min="dew"],[data-min="onyx"],[data-min="opal"],[data-min="agate"]) .nx-tile>.nx-art{filter:drop-shadow(0 6px 10px var(--m-tile-glow,transparent))}
+/* Cuarzo Rocío: dos gotas de rocío nítidas en las esquinas, también en la barra clásica (en Inicio y en el reloj). */
+html[data-min="dew"]{--m-dot:#fff;--m-dot-glow:rgba(255,255,255,.7);--m-focus:#fff;
+ --m-luz:radial-gradient(14px 9px at 26px 7px,rgba(255,255,255,.75),transparent 70%),radial-gradient(46% 34px at 18% 0,rgba(255,255,255,.16),transparent),radial-gradient(18px 10px at calc(100% - 30px) calc(100% - 7px),rgba(255,255,255,.55),transparent 70%),radial-gradient(60% 46px at 80% 100%,rgba(255,255,255,.16),transparent),linear-gradient(180deg,rgba(255,255,255,.045),transparent 30%)}
+html[data-min="dew"] .nx-taskbar[data-shape=classic]{--m-luz:radial-gradient(22px 8px at 46px 5px,rgba(255,255,255,.8),transparent 70%),radial-gradient(160px 30px at 60px 0,rgba(255,255,255,.14),transparent),radial-gradient(22px 8px at calc(100% - 52px) calc(100% - 5px),rgba(255,255,255,.6),transparent 70%),radial-gradient(180px 30px at calc(100% - 70px) 100%,rgba(255,255,255,.12),transparent)}
+/* Ónix Eclipse: la media luna nace detrás de lo que suena (--nx-media-x lo pone la barra); en el contenedor, más alta y estrecha. */
+html[data-min="onyx"]{--m-dot:#ffd9a6;--m-dot-glow:rgba(255,190,120,.8);--m-focus:#ffe0b4;--m-tile-glow:rgba(255,190,120,.16)}
+html[data-min="onyx"] .nx-card.glass:not(.nx-taskbar){--m-rim:radial-gradient(38% 54px at 50% 0,#fff 0,#ffe2b8 30%,rgba(255,196,128,.4) 62%,transparent 100%),radial-gradient(30% 40px at 50% 100%,rgba(255,196,128,.22),transparent),linear-gradient(rgba(255,255,255,.08) 0 0);
+ --m-luz:radial-gradient(34% 70px at 50% -18px,rgba(255,214,160,.34),rgba(255,190,120,.08) 62%,transparent),radial-gradient(60% 60px at 50% calc(100% + 30px),rgba(255,180,110,.08),transparent)}
+html[data-min="onyx"] .nx-taskbar[data-shape=classic]{--m-rim:radial-gradient(150px 60px at var(--nx-media-x,50%) 0,#fff 0,#ffe2b8 30%,rgba(255,196,128,.35) 66%,transparent 100%),linear-gradient(rgba(255,255,255,.07) 0 0);--m-luz:radial-gradient(200px 44px at var(--nx-media-x,50%) -6px,rgba(255,214,160,.32),rgba(255,190,120,.06) 60%,transparent)}
+/* Ópalo Prisma: el prisma también en los estados (app activa, página, foco) y un haz descompuesto casi invisible. */
+html[data-min="opal"]{--m-dot:linear-gradient(90deg,#7fdcff,#b79bff,#ff9ec4,#ffd9a0);--m-dot-glow:rgba(183,155,255,.8);--m-focus:#cdbdff;--m-tile-glow:rgba(150,140,255,.14);
+ --m-luz:radial-gradient(240px 150px at 100% 0,rgba(255,150,200,.16),transparent),radial-gradient(240px 150px at 0 100%,rgba(96,200,255,.2),transparent),linear-gradient(118deg,transparent 46%,rgba(127,220,255,.05) 50%,rgba(183,155,255,.06) 54%,rgba(255,158,196,.05) 58%,transparent 62%)}
+html[data-min="opal"].nx-app .nx-taskbar .nx-tb-app[data-state=active]{background:linear-gradient(90deg,#7fdcff,#b79bff 45%,#ff9ec4 75%,#ffd9a0) 50% 100%/54% 2px no-repeat,radial-gradient(70% 70% at 50% 110%,rgba(183,155,255,.32),transparent),rgba(255,255,255,.08)!important}
+html[data-min="opal"] .nx-taskbar[data-shape=classic]{--m-luz:radial-gradient(260px 60px at 100% 0,rgba(255,150,200,.2),transparent),radial-gradient(260px 60px at 0 100%,rgba(96,200,255,.24),transparent)}
+/* Ágata Tinta: un solo color, con las vetas de la piedra muy tenues en la esquina del contenedor (no en la barra). */
+html[data-min="agate"]{--m-dot:var(--m-claro);--m-dot-glow:color-mix(in srgb,var(--m-c) 80%,transparent);--m-focus:var(--m-claro);--m-tile-glow:color-mix(in srgb,var(--m-c) 30%,transparent);
+ --m-luz:repeating-radial-gradient(circle at 108% 118%,transparent 0 16px,color-mix(in srgb,var(--m-claro) 6%,transparent) 16px 17.5px,transparent 17.5px 24px,color-mix(in srgb,var(--m-c) 10%,transparent) 24px 28px) 100% 100%/40% 46% no-repeat,radial-gradient(70% 50px at 30% 0,color-mix(in srgb,var(--m-claro) 16%,transparent),transparent)}
+html[data-min="agate"] .nx-taskbar[data-shape=classic]{--m-luz:radial-gradient(220px 40px at var(--nx-media-x,70%) -8px,color-mix(in srgb,var(--m-claro) 22%,transparent),transparent)}
+html[data-min="agate"].nx-app .nx-taskbar .nx-tb-start{background:radial-gradient(70% 60% at 50% 0,color-mix(in srgb,var(--m-claro) 55%,transparent),transparent 80%),color-mix(in srgb,var(--m-c) 40%,transparent)!important;box-shadow:inset 0 1px 0 color-mix(in srgb,var(--m-claro) 80%,transparent)!important}
+@media (forced-colors: active){html[data-min] .nx-dot[aria-current=page]::before{background:Highlight!important;box-shadow:none}html[data-min] .nx-tile>.nx-art{filter:none}}
+
 /* Muestras de los acabados en Apariencia › Estilos y materiales */
 .nx-app .nx-glasses :is([data-glass-option="dew"],[data-glass-option="onyx"],[data-glass-option="opal"],[data-glass-option="agate"]) .nx-preset-glass{border:1.5px solid transparent;border-radius:14px}
 .nx-app .nx-glasses [data-glass-option="dew"] .nx-preset-glass{background:radial-gradient(60% 40% at 20% 0,rgba(255,255,255,.2),transparent) padding-box,rgba(2,5,12,.62) padding-box,conic-gradient(from 296deg,#fff,rgba(255,255,255,.2) 50deg,rgba(255,255,255,.16) 130deg,#fff 180deg,rgba(255,255,255,.2) 228deg,#fff) border-box}

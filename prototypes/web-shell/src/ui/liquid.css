@@ -6,6 +6,8 @@
  *    esquina superior izquierda, más tenue. Fuerza: --lq («Reflejos» e «Intensidad»); 0 fuera de Liquid Glass.
  * 2. La selección que se desliza (`.nx-glide`).
  * 3. El degradado de las pistas: el color de la portada mezclado con los colores del estilo activo.
+ * 4. El pie de página de los contenedores (todos los estilos): flechas, como mucho cinco puntos y el contador en una
+ *    línea, en una fila propia que no se mueve.
  * Con contraste alto no se pinta nada.
  */
 @property --lx { syntax: "<length>"; inherits: true; initial-value: 0px; }
@@ -148,10 +150,11 @@ html[data-min="agate"] { --lq-spec: var(--m-claro); --lq-c2: var(--m-c); --nx-tr
     position: relative;
     isolation: isolate;
   }
-  /* Mejor aún: conservar tono y saturación y limitar solo la luminosidad. */
+  /* Mejor aún (0.3.0-beta.3): el tono de la portada con luminosidad 0,30–0,42 y croma 0,05–0,15. Ni gris sucio ni
+     color chillón, y el texto blanco por encima de 7:1 aunque la portada sea blanca (sale un pizarra). */
   @supports (color: oklch(from red l c h)) {
     .nx-app .nx-taskbar .nx-tb-media:not([data-empty]) {
-      --mt-a: oklch(from var(--tb-tone, var(--nx-track-a)) min(l, 0.6) c h);
+      --mt-a: oklch(from var(--tb-tone, var(--nx-track-a)) clamp(0.3, calc(l * 0.55), 0.42) clamp(0.05, c, 0.15) h);
       --mt-b: oklch(from var(--nx-track-b) min(l, 0.6) c h);
     }
   }
@@ -160,16 +163,37 @@ html[data-min="agate"] { --lq-spec: var(--m-claro); --lq-c2: var(--m-c); --nx-tr
     position: absolute;
     inset: -4px -4px -4px -5px;
     z-index: -1;
-    border-radius: 999px;
+    border-radius: 18px;
+    /* La luz nace detrás de la miniatura con el color de la portada y, hacia la derecha, se funde con el vidrio
+       del estilo; arriba, un velo del color del estilo. Un solo filo de luz; nada se anima. */
     background:
-      radial-gradient(56% 150% at 6% 50%, color-mix(in oklab, var(--mt-a) 58%, transparent), transparent 72%),
-      radial-gradient(40% 120% at 100% 100%, color-mix(in oklab, var(--mt-b) 30%, transparent), transparent 80%),
-      linear-gradient(100deg, color-mix(in oklab, var(--mt-a) 42%, transparent) 0%, color-mix(in oklab, var(--mt-b) 34%, transparent) 56%, color-mix(in oklab, var(--mt-b) 16%, transparent) 100%),
-      rgba(10, 8, 22, 0.46);
+      radial-gradient(64% 170% at 0% 50%, var(--mt-a) 0, color-mix(in oklab, var(--mt-a) 40%, transparent) 46%, transparent 74%),
+      radial-gradient(70% 130% at 44% -36%, color-mix(in oklab, var(--mt-b) 42%, transparent), transparent 70%),
+      linear-gradient(90deg, color-mix(in oklab, var(--mt-a) 66%, rgba(10, 14, 34, 0.86)) 0%, color-mix(in oklab, var(--mt-a) 28%, rgba(10, 14, 34, 0.86)) 50%, rgba(10, 14, 34, 0.86) 86%);
     box-shadow:
-      inset 0 0 0 1px color-mix(in oklab, var(--mt-a) 40%, rgba(255, 255, 255, 0.1)),
-      inset 0 1px 0 rgba(255, 255, 255, 0.2),
-      inset 0 -8px 14px -10px color-mix(in oklab, var(--mt-b) 60%, transparent);
+      inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 -10px 16px -12px rgba(0, 0, 0, 0.45),
+      0 8px 20px -12px rgba(0, 0, 0, 0.6);
+  }
+  .nx-app .nx-taskbar .nx-tb-media:not([data-empty]) .nx-tb-meta small {
+    color: rgba(235, 242, 255, 0.8);
+  }
+  /* Los controles, en su propia cápsula de vidrio oscuro: nunca flotan sobre la portada. */
+  .nx-app .nx-taskbar .nx-tb-media:not([data-empty]) .nx-tb-ctrl {
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(6, 10, 28, 0.38);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  /* In a column the tinted track stays inside the bar: a rounded tile around cover and controls, lit from the top. */
+  .nx-app .nx-taskbar[data-orientation="vertical"] .nx-tb-media:not([data-empty]):not([data-art="cover"][data-image="true"])::before {
+    inset: -6px 7px;
+    border-radius: 18px;
+    background:
+      radial-gradient(150% 56% at 50% 6%, color-mix(in oklab, var(--mt-a) 58%, transparent), transparent 72%),
+      linear-gradient(180deg, color-mix(in oklab, var(--mt-a) 42%, transparent) 0%, color-mix(in oklab, var(--mt-b) 30%, transparent) 70%, color-mix(in oklab, var(--mt-b) 14%, transparent) 100%),
+      rgba(10, 8, 22, 0.46);
   }
   html[data-theme="light"] .nx-app .nx-taskbar .nx-tb-media:not([data-empty]):not([data-art="cover"][data-image="true"])::before,
   html[data-theme="light"].nx-app .nx-taskbar:not([data-skin]) .nx-tb-media:not([data-empty]):not([data-art="cover"][data-image="true"])::before {
@@ -196,16 +220,65 @@ html[data-min="agate"] { --lq-spec: var(--m-claro); --lq-c2: var(--m-c); --nx-tr
       linear-gradient(180deg, color-mix(in oklab, var(--mt-a) 34%, rgba(26, 28, 48, 0.92)), rgba(16, 18, 34, 0.94)) padding-box,
       linear-gradient(150deg, color-mix(in oklab, var(--mt-a), #fff 25%), color-mix(in oklab, var(--mt-b), #fff 25%)) border-box;
   }
-  /* Con la portada de fondo: el velo toma los mismos colores y sigue igual de oscuro bajo el texto. */
-  .nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-cover::after {
-    background:
-      linear-gradient(90deg, color-mix(in oklab, var(--mt-a) 26%, transparent) 0%, color-mix(in oklab, var(--mt-b) 22%, transparent) 70%, color-mix(in oklab, var(--mt-b) 12%, transparent) 100%),
-      linear-gradient(90deg, rgba(7, 10, 18, 0.72) 0%, rgba(7, 10, 18, 0.62) 60%, rgba(7, 10, 18, 0.52) 100%);
-  }
-  .nx-app .nx-taskbar[data-shape="obsidian"][data-skin="neon"] .nx-tb-module[data-variant="full"] .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-cover::after {
-    background:
-      linear-gradient(90deg, transparent 40%, color-mix(in oklab, var(--mt-b) 26%, transparent) 70%, color-mix(in oklab, var(--mt-b) 18%, transparent)),
-      linear-gradient(90deg, transparent 48%, rgba(7, 9, 24, 0.76) 68%, rgba(7, 9, 24, 0.86)),
-      linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0, transparent 30%, transparent 68%, rgba(6, 6, 16, 0.45));
+}
+
+/* ───────── 4. Pie de página de los contenedores (0.3.0-beta.3) ─────────
+   Una fila propia (PAGER_HEIGHT, 38 px: la capacidad de cada página no cambia) bajo una línea fina: «‹», los puntos centrados, el contador y «›». Con más de cinco
+   páginas solo se ven cinco puntos (los extremos, más pequeños, indican que hay más) y el contador nunca se parte. */
+.nx-app .nx-pager:not(.nx-preview-card .nx-pager) {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto 28px;
+  align-items: center;
+  justify-items: center;
+  gap: 8px;
+  height: 38px; /* = PAGER_HEIGHT (engine/layout.ts) */
+  min-height: 38px;
+  padding: 0 12px;
+}
+.nx-app .nx-pager .nx-tool {
+  width: 28px;
+  height: 28px;
+}
+/* El tirador de tamaño ocupa la esquina (24 px a 4 px del borde): «›» queda siempre a su izquierda, entera. */
+.nx-app :has(> .nx-grip) .nx-pager:not(.nx-preview-card .nx-pager) {
+  padding-right: 32px;
+}
+.nx-app .nx-pager .nx-dots {
+  display: flex;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+}
+.nx-app .nx-pager .nx-dot {
+  width: 24px; /* área de clic mínima (WCAG 2.5.8) */
+  height: 24px;
+}
+.nx-app .nx-pager .nx-dot.edge::before {
+  width: 4px;
+  height: 4px;
+  opacity: 0.32;
+}
+/* El actual, una píldora de verdad (no un punto estirado): se lee igual de bien con cualquier estilo. */
+.nx-app .nx-pager .nx-dot[aria-current="page"]::before {
+  width: 16px;
+  height: 6px;
+  border-radius: 3px;
+  transform: none;
+  opacity: 1;
+  background: var(--accent);
+}
+.nx-app .nx-pager .nx-pagelabel,
+.nx-app .nx-pager .nx-pagejump {
+  justify-self: end;
+  min-width: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nx-app .nx-pager .nx-pagelabel {
+  padding: 2px 6px;
+}
+@media (forced-colors: active) {
+  .nx-app .nx-pager .nx-dot[aria-current="page"]::before {
+    background: Highlight;
   }
 }

@@ -19,7 +19,7 @@ test("normalizeTaskbar repairs, clamps, keeps every module once and never enable
   assert.equal(n.height, 96);
   assert.equal(n.width, 40);
   assert.equal(n.icon, DEFAULT_TASKBAR.icon);
-  assert.deepEqual(n.modules.map((m) => m.id).sort(), ["apps", "categories", "clock", "media", "start", "stats", "system"]);
+  assert.deepEqual(n.modules.map((m) => m.id).sort(), ["apps", "categories", "clock", "logo", "media", "start", "stats", "system"]);
   assert.equal(n.modules.find((m) => m.id === "stats")!.enabled, false, "widgets are off until the person adds them");
   assert.equal(n.modules.find((m) => m.id === "clock")!.enabled, true, "essential modules cannot be disabled");
   assert.deepEqual(n.modules.find((m) => m.id === "media"), { id: "media", enabled: false, variant: "compact" });
@@ -48,8 +48,15 @@ test("planDock compacts then hides by priority and never hides essential modules
   // Never wider than the room it was given (essential modules only, in compact form, at the minimum).
   const sum = narrow.modules.reduce((s, m) => s + m.size, 0);
   assert.ok(sum <= 560, String(sum));
-  const vertical = planDock(cfg, 900, { vertical: true, categories: 3 });
-  assert.ok(vertical.modules.every((m) => m.variant === "compact"));
+  // A vertical bar keeps the chosen variants when they fit, and compacts only what does not (the setting stays).
+  const tall = planDock(cfg, 1400, { vertical: true, categories: 3, apps: 3 });
+  assert.ok(tall.modules.every((m) => m.variant === cfg.modules.find((c) => c.id === m.id)!.variant), JSON.stringify(tall.modules));
+  const short = planDock(cfg, 700, { vertical: true, categories: 3, apps: 3 });
+  assert.ok(short.modules.some((m) => m.variant === "compact"));
+  assert.ok(cfg.modules.every((m) => m.variant === "full" || !m.enabled));
+  // Everything planned fits the column: no module spills out of the ends.
+  const used = short.modules.reduce((s, m) => s + m.size, 0) + (short.modules.length - 1) * (cfg.gap + 1) + 40;
+  assert.ok(used <= 700, String(used));
 });
 
 test("groupWindows merges pinned and running apps without duplicates and supports separate mode", () => {
@@ -174,4 +181,139 @@ test("a change of focus does not move the icons; new applications go last and pi
   const three = keepOrder(groupWindows(list("d", "c", "a"), pin, "grouped"), two.map((e) => e.key));
   assert.deepEqual(three.map((e) => e.pinned), [true, false, false, false]);
   assert.deepEqual(keys(three).slice(1), ["a", "c", "d"]);
+});
+
+test("0.3.0-beta.3 · the player can be placed in any gap and widened by dragging, with spare room only", async () => {
+  const { placeModule, PLAYER_EXTRA_MAX } = await import("./taskbar.ts");
+  const ids = (c: typeof DEFAULT_TASKBAR) => c.modules.map((m) => m.id).join();
+  assert.equal(ids(placeModule(DEFAULT_TASKBAR, "media", "apps")), "start,logo,categories,media,apps,stats,system,clock");
+  assert.equal(ids(placeModule(DEFAULT_TASKBAR, "media", "start")), "media,start,logo,categories,apps,stats,system,clock");
+  assert.equal(ids(placeModule(DEFAULT_TASKBAR, "media", null)), "start,logo,categories,apps,stats,system,clock,media");
+  assert.equal(placeModule(DEFAULT_TASKBAR, "media", "stats"), DEFAULT_TASKBAR, "already there: nothing changes");
+  assert.equal(placeModule(DEFAULT_TASKBAR, "media", "media"), DEFAULT_TASKBAR);
+  const wide = planDock(DEFAULT_TASKBAR, 1800, { apps: 3, categories: 3 });
+  const open = planDock(DEFAULT_TASKBAR, 1800, { apps: 3, categories: 3, extra: 180 });
+  const size = (p: typeof wide) => p.modules.find((m) => m.id === "media")!.size;
+  assert.equal(size(open), size(wide) + 180);
+  assert.equal(size(planDock({ ...DEFAULT_TASKBAR, playerExtra: 90 }, 1800, { apps: 3, categories: 3 })), size(wide) + 90, "the saved width is used");
+  assert.equal(size(planDock(DEFAULT_TASKBAR, 1800, { apps: 3, categories: 3, extra: 9999 })), size(wide) + PLAYER_EXTRA_MAX);
+  assert.deepEqual(open.modules.map((m) => m.id), wide.modules.map((m) => m.id), "opening never pushes a module out");
+  const tight = planDock(DEFAULT_TASKBAR, 900, { apps: 3, categories: 3, extra: PLAYER_EXTRA_MAX });
+  const tightClosed = planDock(DEFAULT_TASKBAR, 900, { apps: 3, categories: 3 });
+  assert.deepEqual(tight.modules.map((m) => m.id + m.variant), tightClosed.modules.map((m) => m.id + m.variant));
+  assert.ok(size(tight) - size(tightClosed) <= PLAYER_EXTRA_MAX);
+  assert.equal(size(tight) - size(tightClosed), tightClosed.playerRoom, "it grows up to the room there is, which the plan reports");
+  assert.equal(wide.playerRoom, PLAYER_EXTRA_MAX);
+  // At 1400 px the player is full but the apps can spare only a little: a bar that hugs its content may grow for it.
+  const snug = planDock(DEFAULT_TASKBAR, 1400, { apps: 3, categories: 3 });
+  const grown = planDock(DEFAULT_TASKBAR, 1400, { apps: 3, categories: 3, extra: 200, grow: 400 });
+  assert.ok(snug.playerRoom > 0 && snug.playerRoom < 200);
+  assert.equal(grown.playerRoom, PLAYER_EXTRA_MAX);
+  assert.equal(size(grown) - size(snug), 200);
+  assert.equal(grown.appsRoom, snug.appsRoom - snug.playerRoom, "the apps only give their spare room");
+  assert.equal(planDock(DEFAULT_TASKBAR, 900, { apps: 3, categories: 3, extra: 200, grow: 400 }).playerRoom, 0, "a compact player is not widened");
+  assert.equal(normalizeTaskbar({}).playerExtra, 0);
+  assert.equal(normalizeTaskbar({ playerExtra: 123.6 }).playerExtra, 124);
+  assert.equal(normalizeTaskbar({ playerExtra: 5000 }).playerExtra, PLAYER_EXTRA_MAX);
+  assert.equal(normalizeTaskbar({ playerExtra: -4 }).playerExtra, -4, "reproductor-v4: it may be narrower than normal");
+  assert.equal(normalizeTaskbar({ playerExtra: -5000 }).playerExtra, -258);
+  assert.equal(normalizeTaskbar({}).waves, "subtle");
+  assert.equal(normalizeTaskbar({ waves: "vivid" }).waves, "vivid");
+  assert.equal(normalizeTaskbar({ waves: "loud" }).waves, "subtle");
+  assert.equal(normalizeTaskbar({ waves: "storm" }).waves, "storm");
+});
+
+test("reproductor-v3: player place, pull-out, widget position and mouse reaction normalise safely", () => {
+  const d = normalizeTaskbar({});
+  assert.equal(d.playerPlace, "bar");
+  assert.equal(d.playerPull, true);
+  assert.equal(d.playerWidget, null);
+  assert.equal(d.pointer, "liquid");
+  assert.equal(normalizeTaskbar({ playerPlace: "widget" }).playerPlace, "widget");
+  assert.equal(normalizeTaskbar({ playerPlace: "desk" }).playerPlace, "bar");
+  assert.equal(normalizeTaskbar({ playerPull: false }).playerPull, false);
+  assert.equal(normalizeTaskbar({ playerPull: "no" }).playerPull, true);
+  assert.deepEqual(normalizeTaskbar({ playerWidget: { x: 120.4, y: -30.6 } }).playerWidget, { x: 120, y: -31 });
+  assert.equal(normalizeTaskbar({ playerWidget: { x: NaN, y: 4 } }).playerWidget, null);
+  assert.equal(normalizeTaskbar({ playerWidget: { x: 1e7, y: 4 } }).playerWidget, null);
+  assert.equal(normalizeTaskbar({ playerWidget: [1, 2] }).playerWidget, null);
+  assert.equal(normalizeTaskbar({ pointer: "light" }).pointer, "light");
+  assert.equal(normalizeTaskbar({ pointer: "laser" }).pointer, "liquid");
+});
+
+test("reproductor-v4 · the player can be made narrower than «Completo», down to PLAYER_MIN, and the apps get that room", async () => {
+  const { PLAYER_MIN, PLAYER_SHRINK_MAX, WIDGET_KINDS } = await import("./taskbar.ts");
+  const size = (p: ReturnType<typeof planDock>) => p.modules.find((m) => m.id === "media")!.size;
+  for (const look of [DEFAULT_TASKBAR, { ...DEFAULT_TASKBAR, mediaArt: "cover" as const }, { ...DEFAULT_TASKBAR, mediaArt: "cover" as const, shape: "classic" as const }]) {
+    const normal = planDock(look, 1800, { apps: 3, categories: 3 });
+    const narrow = planDock(look, 1800, { apps: 3, categories: 3, extra: -60 });
+    assert.equal(size(narrow), size(normal) - 60);
+    assert.equal(narrow.appsRoom, normal.appsRoom + 60, "the apps get the room the player gave");
+    assert.equal(normal.playerShrink, Math.min(PLAYER_SHRINK_MAX, size(normal) - PLAYER_MIN));
+    assert.equal(size(planDock(look, 1800, { apps: 3, categories: 3, extra: -9999 })), PLAYER_MIN, "never narrower than the smallest player");
+    assert.equal(size(planDock({ ...look, playerExtra: -100 }, 1800, { apps: 3, categories: 3 })), size(normal) - 100, "the saved width is used");
+  }
+  // A compact or vertical player is not narrowed (it has its own size).
+  assert.equal(planDock(DEFAULT_TASKBAR, 900, { apps: 3, categories: 3, extra: -100 }).playerShrink, 0);
+  assert.equal(planDock(DEFAULT_TASKBAR, 900, { vertical: true, apps: 3, categories: 3, extra: -100 }).playerShrink, 0);
+  // The widget settings come back as they were saved, and safely by default.
+  const n = normalizeTaskbar({});
+  assert.deepEqual([n.widgetKind, n.lyrics, n.lyricsSource, n.lyricsFolder], ["pill", true, "web", null], "the widget starts small and finds lyrics automatically (file first, then online)");
+  for (const k of WIDGET_KINDS) assert.equal(normalizeTaskbar({ widgetKind: k }).widgetKind, k);
+  assert.equal(normalizeTaskbar({ widgetKind: "huge" }).widgetKind, "pill");
+  assert.equal(normalizeTaskbar({ lyricsSource: "web", lyricsFolder: "C:\\Letras" }).lyricsSource, "web");
+  assert.equal(normalizeTaskbar({ lyricsFolder: 3 }).lyricsFolder, null);
+});
+
+test("mockups-estilos-logo · the logo is off by default, moves like the player, widens up to LOGO_EXTRA_MAX and keeps only safe picture names", async () => {
+  const { normalizeTaskbar, placeModule, planDock, logoSize, LOGO_EXTRA_MAX, LOGO_FILE, DEFAULT_TASKBAR } = await import("./taskbar.ts");
+  const d = normalizeTaskbar({});
+  assert.equal(d.modules.find((m) => m.id === "logo")!.enabled, false, "the logo is added in Personalizar NexDock › Módulos");
+  assert.deepEqual([d.logoExtra, d.logoImage, d.logoAnimate, d.logoFocus], [0, null, "always", "center"]);
+  // Older documents without the logo get it, switched off, after Inicio.
+  const old = normalizeTaskbar({ modules: [{ id: "start", enabled: true, variant: "full" }, { id: "clock", enabled: true, variant: "full" }] });
+  assert.equal(old.modules.find((m) => m.id === "logo")!.enabled, false);
+  // Only names NexSpace gives its copies: never a path.
+  for (const bad of ["C:\\Users\\x\\foto.gif", "../logo-0123456789abcdef.gif", "logo-0123456789abcdef.exe", "logo-xyz.png", 5])
+    assert.equal(normalizeTaskbar({ logoImage: bad }).logoImage, null, String(bad));
+  assert.equal(normalizeTaskbar({ logoImage: "logo-0123456789abcdef.gif" }).logoImage, "logo-0123456789abcdef.gif");
+  assert.ok(LOGO_FILE.test("logo-0123456789abcdef.webp"));
+  assert.equal(normalizeTaskbar({ logoExtra: 9999 }).logoExtra, LOGO_EXTRA_MAX);
+  assert.equal(normalizeTaskbar({ logoExtra: -40 }).logoExtra, 0);
+  assert.equal(normalizeTaskbar({ logoAnimate: "loop" }).logoAnimate, "always");
+  assert.equal(normalizeTaskbar({ logoFocus: "left" }).logoFocus, "left");
+  assert.equal(normalizeTaskbar({ logoFocus: "diagonal" }).logoFocus, "center");
+  // On the bar: anywhere, like the player.
+  const on = { ...DEFAULT_TASKBAR, modules: DEFAULT_TASKBAR.modules.map((m) => (m.id === "logo" ? { ...m, enabled: true } : m)) };
+  const ids = (c: typeof DEFAULT_TASKBAR) => c.modules.map((m) => m.id).join();
+  assert.equal(ids(placeModule(on, "logo", null)), "start,categories,apps,media,stats,system,clock,logo");
+  assert.equal(ids(placeModule(on, "logo", "clock")), "start,categories,apps,media,stats,system,logo,clock");
+  const plain = planDock(on, 1800, { apps: 3, categories: 3 });
+  const logo = plain.modules.find((m) => m.id === "logo")!;
+  assert.equal(logo.size, logoSize(on));
+  assert.ok(plain.logoRoom > 0 && plain.logoRoom <= LOGO_EXTRA_MAX, "a long bar has room for a longer logo");
+  const wide = planDock({ ...on, logoExtra: 120 }, 1800, { apps: 3, categories: 3 });
+  assert.equal(wide.modules.find((m) => m.id === "logo")!.size, logo.size + 120);
+  assert.equal(planDock(on, 1800, { apps: 3, categories: 3, vertical: true }).logoRoom, 0, "vertical bars do not widen it");
+  assert.equal(planDock(DEFAULT_TASKBAR, 1800, { apps: 3 }).modules.some((m) => m.id === "logo"), false, "off: not on the bar");
+});
+
+test("a «Completo» player is kept before compacting it: the apps scroll sooner and a hugging bar grows", () => {
+  // The case reported in the pilot: 1920 px at 80 %, «Fondo del reproductor» in Obsidian (490 px), 4+ apps.
+  const cfg = normalizeTaskbar({ mode: "companion", shape: "obsidian", layout: "centered", width: 80, icon: 30, mediaArt: "cover" });
+  const length = 1536 - 48;
+  for (const apps of [4, 6, 12]) {
+    const p = planDock(cfg, length, { categories: 3, apps, grow: 1920 - 64 - length });
+    assert.equal(p.modules.find((m) => m.id === "media")?.variant, "full", `${apps} apps`);
+    assert.deepEqual(p.squeezed, []);
+    assert.ok(p.appsRoom >= 2 * appPitch(30) + 56, "room for two icons and the arrows");
+  }
+  // A narrower screen: the bar grows past its «Ancho» to keep the player, and says how much.
+  const small = planDock(cfg, Math.round(1600 * 0.8) - 48, { categories: 3, apps: 6, grow: 1600 - 64 - (Math.round(1600 * 0.8) - 48) });
+  assert.equal(small.modules.find((m) => m.id === "media")?.variant, "full");
+  assert.ok(small.grown > 0);
+  // Without room even then (no growth allowed), it is compacted and reported as squeezed.
+  const tight = planDock(cfg, 900, { categories: 3, apps: 6 });
+  assert.equal(tight.modules.find((m) => m.id === "media")?.variant, "compact");
+  assert.ok(tight.squeezed.includes("media"));
 });

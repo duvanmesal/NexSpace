@@ -38,6 +38,9 @@ struct Runtime {
     /// The container dropped last, until the next layout uses it; and the ones left without room.
     dropped: Mutex<Option<String>>,
     crowded: Mutex<Vec<String>>,
+    /// Dock band last laid out, by monitor. When the dock arrives somewhere new (moved, made vertical), the containers
+    /// it lands on step aside; one the user drops over the band later may stay there.
+    band: Mutex<HashMap<String, Rect>>,
     managed: Option<PilotSession>,
     trace_lock: Mutex<()>,
     /// 0.3.0-beta.2 · kind of the dock panel on screen, and the kind/time of the last one that closed.
@@ -333,7 +336,7 @@ mod sizing_tests {
 fn window(app: &AppHandle, label: &str, title: &str, r: Rect) -> Result<WebviewWindow, String> {
     build(app, label, title, r, true)
 }
-fn build(app: &AppHandle, label: &str, title: &str, r: Rect, show: bool) -> Result<WebviewWindow, String> {
+pub(crate) fn build(app: &AppHandle, label: &str, title: &str, r: Rect, show: bool) -> Result<WebviewWindow, String> {
     let view = WebviewWindowBuilder::new(
         app,
         label,
@@ -450,6 +453,170 @@ pub(crate) fn warm_panel(app: &AppHandle) {
     });
 }
 
+/// reproductor-v3 (approved 2026-12-12) · The player as its own floating widget: one small FLOATING window, created
+/// hidden on first use and then only shown, moved and hidden. NexDock decides where it is and saves it in its
+/// settings; the widget only reports where it is dragged (and NexDock docks it when it is let go near the bar).
+/// It is not topmost and it has no taskbar button, like the containers. Positions are logical screen px.
+const PLAYER_VIEW: &str = "player";
+const PLAYER_SIZE: (f64, f64) = (392., 124.);
+/// reproductor-v4 · each form of the widget has its own size (glass + 20 px of room); NexDock says which one.
+static PLAYER_DIM: Mutex<(f64, f64)> = Mutex::new(PLAYER_SIZE);
+fn player_dim() -> (f64, f64) {
+    PLAYER_DIM.lock().map(|d| *d).unwrap_or(PLAYER_SIZE)
+}
+
+async fn ensure_player(app: &AppHandle) -> Result<WebviewWindow, String> {
+    for _ in 0..80 {
+        if let Some(view) = app.get_webview_window(PLAYER_VIEW) {
+            return Ok(view);
+        }
+        match build(app, PLAYER_VIEW, "Reproductor", Rect::new(0., 0., PLAYER_SIZE.0, PLAYER_SIZE.1), false) {
+            Ok(view) => {
+                view.set_skip_taskbar(true).map_err(err)?;
+                let (w, h) = player_dim();
+                view.set_size(tauri::LogicalSize::new(w, h)).map_err(err)?;
+                return Ok(view);
+            }
+            Err(e) if e == "label-closing" => tokio::time::sleep(Duration::from_millis(25)).await,
+            Err(e) => return Err(e),
+        }
+    }
+    Err("window-timeout".into())
+}
+
+/// A saved place on a monitor that is gone would leave the widget out of sight: then it goes above the bar's monitor.
+fn player_on_screen(app: &AppHandle, x: f64, y: f64) -> (f64, f64) {
+    let monitors = app.available_monitors().unwrap_or_default();
+    let dim = player_dim();
+    let (cx, cy) = (x + dim.0 / 2., y + dim.1 / 2.);
+    let seen = monitors.iter().any(|m| {
+        let s = m.scale_factor();
+        let (p, z) = (m.position(), m.size());
+        let (mx, my, mw, mh) = (p.x as f64 / s, p.y as f64 / s, z.width as f64 / s, z.height as f64 / s);
+        cx >= mx && cx <= mx + mw && cy >= my && cy <= my + mh
+    });
+    if seen {
+        return (x, y);
+    }
+    match placement::primary(app) {
+        Ok(m) => {
+            let s = m.scale_factor();
+            let work = placement::area(&m);
+            ((work.x + work.width / 2.) / s - dim.0 / 2., (work.y + work.height) / s - dim.1 - 96.)
+        }
+        Err(_) => (x, y),
+    }
+}
+
+fn tell_dock(app: &AppHandle, message: Value) {
+    if let Some(dock) = app.get_webview_window("dock") {
+        let _ = dock.eval(format!("window.dispatchEvent(new CustomEvent('nx-taskbar',{{detail:{message}}}))"));
+    }
+}
+
+fn hide_player(app: &AppHandle) {
+    if let Some(view) = app.get_webview_window(PLAYER_VIEW) {
+        if view.is_visible().unwrap_or(false) {
+            let _ = view.hide();
+            memory_target(&view, true);
+        }
+    }
+}
+
+/// show / move / hide / absorb come from NexDock; move / end / dock / glide / absorbed from the widget itself.
+/// reproductor-v4 · «absorb»: NexDock has opened the gap where the player goes back (x, y, w, h: that gap on the
+/// screen) and the widget shrinks into it, gliding its window there («glide», not reported). When it is inside it
+/// says «absorbed»: the window hides and NexDock shows the player in the gap, with the splash, in the same moment.
+#[tauri::command]
+async fn player_widget(window: WebviewWindow, op: String, x: Option<f64>, y: Option<f64>, w: Option<f64>, h: Option<f64>) -> Result<Value, String> {
+    let app = window.app_handle();
+    let from = window.label().to_owned();
+    let allowed = match from.as_str() {
+        "dock" => matches!(op.as_str(), "show" | "move" | "hide" | "absorb"),
+        PLAYER_VIEW => matches!(op.as_str(), "move" | "end" | "dock" | "glide" | "absorbed" | "kind"),
+        _ => false,
+    };
+    if !allowed {
+        return Err("invalid-window".into());
+    }
+    let at = match (x, y) {
+        (Some(x), Some(y)) if x.is_finite() && y.is_finite() && x.abs() < 1e5 && y.abs() < 1e5 => Some((x.round(), y.round())),
+        _ => None,
+    };
+    let size = match (w, h) {
+        (Some(w), Some(h)) if (40. ..=900.).contains(&w) && (40. ..=900.).contains(&h) => Some((w.round(), h.round())),
+        (None, None) => None,
+        _ => return Err("invalid-request".into()),
+    };
+    match op.as_str() {
+        "show" => {
+            let (x, y) = at.ok_or("invalid-request")?;
+            if let Some(dim) = size {
+                if let Ok(mut d) = PLAYER_DIM.lock() {
+                    *d = dim;
+                }
+            }
+            let (x, y) = player_on_screen(app, x, y);
+            let view = ensure_player(app).await?;
+            let dim = player_dim();
+            view.set_size(tauri::LogicalSize::new(dim.0, dim.1)).map_err(err)?;
+            view.set_position(tauri::LogicalPosition::new(x, y)).map_err(err)?;
+            if !view.is_visible().unwrap_or(false) {
+                memory_target(&view, false);
+                view.show().map_err(err)?;
+            }
+        }
+        "move" | "end" => {
+            let (x, y) = at.ok_or("invalid-request")?;
+            if let Some(view) = app.get_webview_window(PLAYER_VIEW) {
+                view.set_position(tauri::LogicalPosition::new(x, y)).map_err(err)?;
+            }
+            if from == PLAYER_VIEW {
+                tell_dock(app, json!({"t": "player-widget", "phase": if op == "end" { "end" } else { "move" }, "x": x, "y": y}));
+            }
+        }
+        "hide" => hide_player(app),
+        // reproductor-v4 · a click on the widget: NexDock (which may save settings; the widget may not) picks the next form.
+        // widgets-v2 · from its menu, a given form (x = its place in the list); a plain click passes none.
+        "kind" => tell_dock(app, match x.filter(|v| v.is_finite() && (0. ..6.).contains(v)) {
+            Some(i) => json!({"t": "player-kind", "to": i.round() as u64}),
+            None => json!({"t": "player-kind"}),
+        }),
+        "glide" => {
+            let (x, y) = at.ok_or("invalid-request")?;
+            if let Some(view) = app.get_webview_window(PLAYER_VIEW) {
+                view.set_position(tauri::LogicalPosition::new(x, y)).map_err(err)?;
+            }
+        }
+        "absorb" => {
+            let (x, y) = at.ok_or("invalid-request")?;
+            let (w, h) = size.ok_or("invalid-request")?;
+            match app.get_webview_window(PLAYER_VIEW).filter(|v| v.is_visible().unwrap_or(false)) {
+                Some(view) => {
+                    let message = json!({"t": "absorb", "x": x, "y": y, "w": w, "h": h});
+                    view.eval(format!("window.dispatchEvent(new CustomEvent('nx-player',{{detail:{message}}}))")).map_err(err)?;
+                }
+                // Nothing to animate: the player simply appears in the bar.
+                None => tell_dock(app, json!({"t": "player-arrived"})),
+            }
+        }
+        "absorbed" => {
+            hide_player(app);
+            tell_dock(app, json!({"t": "player-arrived"}));
+        }
+        "dock" => {
+            // reproductor-v4 · NexDock answers with «absorb» (the widget shrinks into the bar); without it, it just hides.
+            if app.get_webview_window("dock").is_some() {
+                tell_dock(app, json!({"t": "player-dock"}));
+            } else {
+                hide_player(app);
+            }
+        }
+        _ => return Err("unsupported-operation".into()),
+    }
+    Ok(Value::Null)
+}
+
 /// Menus of the containers and categories live in this one reused window, so no container cuts them.
 const MENU_VIEW: &str = "menu";
 /// Transparent room around the menu, CSS px (`PAD` in MenuWindow.tsx).
@@ -532,7 +699,9 @@ async fn menu(window: WebviewWindow, op: String, serial: u64, payload: Option<Va
     if label != MENU_VIEW {
         match op.as_str() {
             "show" => {
-                if !matches!(scope_of(app, &label), Some((kind, _, _)) if kind == "group" || kind == "category") {
+                // widgets-v2 · the player widget and the desktop widgets own a menu too (their right-click menu).
+                let widget = label == PLAYER_VIEW || crate::desk::kind_of(&label).is_some();
+                if !widget && !matches!(scope_of(app, &label), Some((kind, _, _)) if kind == "group" || kind == "category") {
                     return Err("invalid-window".into());
                 }
                 let mut payload = payload.ok_or("invalid-request")?;
@@ -729,7 +898,8 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     let scale = dock_monitor.scale_factor();
     let vertical = data["vertical"] == true;
     // NexDock Taskbar 1.0: in companion mode the dock is a modular bar sized by its own preferences.
-    let bar = taskbar::config(&data);
+    let mut bar = taskbar::config(&data);
+    bar.grow = taskbar::grown(app);
     let dock = if bar.companion {
         taskbar::frame(work, scale, &bar, vertical, taskbar::reserved(app), taskbar::fitted(app))
     } else {
@@ -887,15 +1057,32 @@ impl Spot {
 /// Work area without the band of a horizontal dock.
 fn free_area(work: Rect, dock: Option<Rect>, gap: f64) -> Rect {
     let mut free = work;
-    if let Some(d) = dock.filter(|d| d.width >= d.height) {
-        if d.y + d.height / 2. >= work.y + work.height / 2. {
-            free.height = (d.y - gap - work.y).clamp(1., work.height);
-        } else {
-            let top = (d.y + d.height + gap).clamp(work.y, work.y + work.height - 1.);
-            free = Rect::new(work.x, top, work.width, work.y + work.height - top);
+    match dock {
+        Some(d) if d.width >= d.height => {
+            if d.y + d.height / 2. >= work.y + work.height / 2. {
+                free.height = (d.y - gap - work.y).clamp(1., work.height);
+            } else {
+                let top = (d.y + d.height + gap).clamp(work.y, work.y + work.height - 1.);
+                free = Rect::new(work.x, top, work.width, work.y + work.height - top);
+            }
         }
+        // A vertical NexDock takes a column at the left or right edge: the containers keep out of that band.
+        Some(d) => {
+            if d.x + d.width / 2. >= work.x + work.width / 2. {
+                free.width = (d.x - gap - work.x).clamp(1., work.width);
+            } else {
+                let left = (d.x + d.width + gap).clamp(work.x, work.x + work.width - 1.);
+                free = Rect::new(left, work.y, work.x + work.width - left, work.height);
+            }
+        }
+        None => {}
     }
     free
+}
+
+/// Whether a container frame enters the dock's band (it is outside the free area).
+fn over_band(home: &Rect, height: f64, free: &Rect) -> bool {
+    home.y < free.y || home.y + height > free.y + free.height || home.x < free.x || home.x + home.width > free.x + free.width
 }
 
 /// Adaptive height of a container (physical px): what it wants, one row, the page indicator if a first row less
@@ -914,6 +1101,8 @@ struct Stage {
     item: crate::spacing::Item,
     saved: (f64, f64),
     grow: Option<Grow>,
+    /// The dock arrived over it: it steps aside and the new place becomes its home.
+    evicted: bool,
 }
 impl Stage {
     /// One row less (the pager then needs its place), or None at one row.
@@ -1067,7 +1256,7 @@ fn separate(app: &AppHandle, data: &Value) -> Result<Vec<Spot>, String> {
                 pager: if f.paged { 0. } else { PAGER_LOGICAL * scale },
                 least: MIN_FIT_LOGICAL * scale,
             });
-        let stage = Stage { index, label, item, saved, grow };
+        let stage = Stage { index, label, item, saved, grow, evicted: false };
         match lists.iter_mut().find(|(m, _)| m.name() == monitor.name()) {
             Some((_, list)) => list.push(stage),
             None => lists.push((monitor, vec![stage])),
@@ -1081,9 +1270,35 @@ fn separate(app: &AppHandle, data: &Value) -> Result<Vec<Spot>, String> {
         let gap = crate::spacing::GAP * scale;
         let band = dock.as_ref().filter(|(at, _)| at.as_ref() == monitor.name()).map(|(_, r)| *r);
         let free = free_area(work, band, gap);
+        // The band changed since the last layout (the dock moved, or turned vertical): what it now covers moves away.
+        let arrived = {
+            let mut last = state.band.lock().map_err(err)?;
+            let key = monitor_key(&monitor);
+            let changed = match (band, last.get(&key)) {
+                (Some(b), Some(prev)) => b != *prev,
+                (Some(_), None) => true,
+                _ => false,
+            };
+            let before = last.get(&key).copied();
+            match band {
+                Some(b) if ready => { last.insert(key, b); }
+                None if ready => { last.remove(&key); }
+                _ => {}
+            }
+            changed.then(|| before.map(|b| free_area(work, Some(b), gap)))
+        };
         for s in &mut stages {
             let height = if s.grow.is_some() { MIN_FIT_LOGICAL * scale } else { s.item.home.height };
-            s.item.over_dock = s.item.home.y < free.y || s.item.home.y + height > free.y + free.height;
+            s.item.over_dock = over_band(&s.item.home, height, &free);
+            // It was not over the previous band (or there was none): the user did not choose the dock's place.
+            if s.item.over_dock && !s.item.fixed && ready {
+                if let Some(prev) = arrived {
+                    if prev.is_none_or(|p| !over_band(&s.item.home, height, &p)) {
+                        s.item.over_dock = false;
+                        s.evicted = true;
+                    }
+                }
+            }
         }
         if let Some(at) = dropped.as_ref().and_then(|d| stages.iter().position(|s| &s.label == d)).filter(|&i| !stages[i].item.fixed) {
             let items: Vec<_> = stages.iter().map(|s| s.item.clone()).collect();
@@ -1111,7 +1326,8 @@ fn separate(app: &AppHandle, data: &Value) -> Result<Vec<Spot>, String> {
             let at = rect.position();
             let moved = !s.item.fixed && present && (f64::from(at.x) != s.saved.0.round() || f64::from(at.y) != s.saved.1.round());
             let placed = if moved { (f64::from(at.x), f64::from(at.y)) } else { s.saved };
-            homes.insert(s.label.clone(), Home { home: (s.item.home.x, s.item.home.y), placed, monitor: if moved { monitor_key(&monitor) } else { key.into() } });
+            let home = if s.evicted && moved { (rect.x, rect.y) } else { (s.item.home.x, s.item.home.y) };
+            homes.insert(s.label.clone(), Home { home, placed, monitor: if moved { monitor_key(&monitor) } else { key.into() } });
             if let (Some(grow), Some(f)) = (s.grow, fitted.get_mut(&s.label)) {
                 f.granted = if (rect.height - grow.wanted).abs() < 0.5 { f.wanted.max(rect.height / scale) } else { rect.height / scale };
             }
@@ -1140,6 +1356,14 @@ async fn place_for_layout(window: &WebviewWindow, rect: Rect, saved_monitor: &st
     place(window, rect)
 }
 fn authorized(label: &str, owner: Option<(String, String, String)>, r: &Action) -> bool {
+    // widgets-v2 · the desktop widgets read the settings; Accesos also reads and opens the references it shows.
+    if crate::desk::kind_of(label).is_some() {
+        return crate::desk::may_ask(label, &r.op, r.category);
+    }
+    // The player widget only reads the settings (its style and its waves).
+    if label == PLAYER_VIEW {
+        return r.op == "manifest";
+    }
     // The taskbar panel (calendar, window list, search results) reads the library and opens what it finds.
     if label == "dockpanel" && (matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi" | "findSystem" | "findIcons" | "openFound") || owner.is_none()) {
         return matches!(r.op.as_str(), "manifest" | "searchAll" | "open" | "setUi" | "findSystem" | "findIcons" | "openFound");
@@ -1354,6 +1578,10 @@ fn trace_displays(app: &AppHandle, stage: &str, detail: Value) {
 }
 
 fn native_drop(win: &tauri::Window, event: &DragDropEvent) {
+    // mockups-estilos-logo · a picture dropped on NexDock goes to the logo (the page decides whether it fell on it).
+    if win.label() == "dock" {
+        return crate::logo::drag(win, event);
+    }
     let app = win.app_handle();
     let label = win.label();
     let accepted = scope_of(app, label).is_some_and(|(kind, _, _)| matches!(kind.as_str(), "group" | "category"));
@@ -1492,6 +1720,50 @@ async fn pick(window: WebviewWindow, folder: bool, item: Option<String>) -> Resu
     }
     Ok(())
 }
+/// reproductor-v4 · «Carpeta de letras» in the settings: only chooses a folder and returns its path. Nothing is read
+/// here; NexCore later reads .lrc files from it (never writes, moves or copies anything).
+#[tauri::command]
+async fn lyrics_folder(window: WebviewWindow) -> Result<Option<String>, String> {
+    if window.label() != "organize" {
+        return Err("invalid-window".into());
+    }
+    let owner = window.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || rfd::FileDialog::new().set_parent(&owner).set_title("Carpeta con archivos de letra (.lrc)").pick_folder())
+        .await
+        .map_err(err)?;
+    Ok(picked.filter(|p| p.is_absolute()).map(|p| p.to_string_lossy().into_owned()).filter(|p| p.len() < 400))
+}
+/// Drag of the Espacio de trabajo window: the point held in the header stays under the physical cursor (also when the
+/// monitor's DPI changes) and the window stays inside the work area. Its position is not saved (it opens centred).
+fn move_organizer(window: &WebviewWindow, phase: &str, resize: bool) -> Result<Value, String> {
+    if resize || !matches!(phase, "begin" | "update" | "end") {
+        return Err("unsupported-operation".into());
+    }
+    let app = window.app_handle();
+    let state = app.state::<Runtime>();
+    let label = window.label().to_owned();
+    if phase == "begin" {
+        let start = placement::frame(window)?;
+        let cursor = placement::cursor()?;
+        let scale = window.scale_factor().map_err(err)?;
+        state.gestures.lock().map_err(err)?.insert(label, Gesture { start, cursor, resize: false, scale });
+        return Ok(Value::Null);
+    }
+    let gesture = {
+        let mut gestures = state.gestures.lock().map_err(err)?;
+        if phase == "end" { gestures.remove(&label) } else { gestures.get(&label).copied() }
+    };
+    let Some(gesture) = gesture else { return Ok(Value::Null) };
+    let cursor = placement::cursor()?;
+    let monitor = app.monitor_from_point(cursor.0, cursor.1).map_err(err)?.unwrap_or(placement::primary(app)?);
+    let ratio = monitor.scale_factor() / gesture.scale;
+    let mut rect = gesture.start;
+    rect.x = cursor.0 - (gesture.cursor.0 - gesture.start.x) * ratio;
+    rect.y = cursor.1 - (gesture.cursor.1 - gesture.start.y) * ratio;
+    rect.width *= ratio;
+    rect.height *= ratio;
+    place(window, rect.fit(placement::area(&monitor))).map(|_| Value::Null)
+}
 #[tauri::command]
 async fn frame(
     window: WebviewWindow,
@@ -1500,6 +1772,10 @@ async fn frame(
     dx: f64,
     dy: f64,
 ) -> Result<Value, String> {
+    // Espacio de trabajo: moved by its header like a container (begin / update / end), never resized or saved.
+    if window.label() == "organize" {
+        return move_organizer(&window, &phase, resize);
+    }
     let (kind, p, id) = scope(window.label()).ok_or("invalid-window")?;
     if kind != "group" {
         return Err("invalid-window".into());
@@ -2029,6 +2305,8 @@ async fn surface(
                 "windows" => (340., 300.),
                 "search" => (460., 460.),
                 "menu" => (280., 260.),
+                // mockups-estilos-logo · the logo's menu: picture, animation, framing, move, size, remove.
+                "logo" => (300., 720.),
                 "start" => (300., 260.),
                 "system" => (320., 424.),
                 _ => return Err("unsupported-operation".into()),
@@ -2215,7 +2493,7 @@ pub fn run() {
     let builder = if beta::ENABLED { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
     builder
         .manage(updater::Updates::default())
-        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, menu, layout, material, taskbar::taskbar, updater::updates])
+        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, menu, layout, material, player_widget, lyrics_folder, taskbar::taskbar, updater::updates, crate::logs::log, crate::logs::logs_read, crate::logs::logs_verbose, crate::logs::logs_folder, crate::report::report_preview, crate::report::report_create, crate::report::report_reveal, crate::logo::logo_take, crate::logo::logo_pick, crate::logo::logo_read, crate::logo::logo_clear, crate::logo::logo_move, crate::wallpaper::wallpaper_sample, crate::wallpaper::wallpaper_pick_image, crate::desk::desk_widget])
         .on_window_event(|win, event| {
             if matches!(event, WindowEvent::Destroyed) {
                 if let Ok(mut work) = win.state::<Runtime>().gestures.lock() {
@@ -2277,6 +2555,15 @@ pub fn run() {
                 if label == MENU_VIEW {
                     api.prevent_close();
                     close_menu(win.app_handle(), true);
+                } else if let Some(kind) = crate::desk::kind_of(&label) {
+                    // widgets-v2 · Alt+F4 on a desktop widget takes it off the desktop (its own data stays).
+                    api.prevent_close();
+                    let _ = crate::desk::disable(win.app_handle(), kind);
+                } else if label == PLAYER_VIEW {
+                    // Closing the widget (Alt+F4) puts the player back in the bar.
+                    api.prevent_close();
+                    hide_player(win.app_handle());
+                    tell_dock(win.app_handle(), json!({"t": "player-dock"}));
                 } else if label == "dock" {
                     api.prevent_close();
                     let tracing = PilotSession::tray_tracing();
@@ -2321,6 +2608,8 @@ pub fn run() {
                 menu::{Menu, MenuItem},
                 tray::TrayIconBuilder,
             };
+            // mockups-gif-adaptativo · hears Windows' «the wallpaper changed»; reads nothing until a window asks.
+            crate::wallpaper::watch(app.handle().clone());
             let beta_data = if beta::ENABLED {
                 let Some(paths) = BetaPaths::open(app.handle())? else {
                     app.handle().exit(0);
@@ -2350,6 +2639,16 @@ pub fn run() {
                 ))
             };
             std::fs::create_dir_all(&root)?;
+            // Registro común (plan R1): beta → data/logs; piloto → evidence; otro → la carpeta temporal de la ejecución.
+            crate::logs::open(&root);
+            crate::logo::open(&root);
+            crate::desk::open(&root);
+            crate::desk::restore(app.handle());
+            crate::logs::info("host", "host.start", "NexSpace arrancó", json!({
+                "version": app.package_info().version.to_string(),
+                "build": option_env!("NEXSPACE_BUILD_ID").unwrap_or("unversioned"),
+                "mode": if beta_data.is_some() { "beta" } else if managed.is_some() { "pilot" } else { "lab" }
+            }));
             let diagnostic = std::env::args().any(|a| {
                 a.starts_with("--floating-cycles=")
                     || matches!(a.as_str(), "--verify-floating-ipc" | "--floating-lifecycle")
@@ -2501,6 +2800,7 @@ pub fn run() {
                     Ok::<_, String>(manifest)
                 }.await;
                 if let Err(error) = started {
+                    crate::logs::error("host", "host.startup", &error, Value::Null);
                     if let Some(paths) = a.try_state::<BetaPaths>() {
                         let _ = std::fs::write(paths.data.join("logs/startup-error.txt"), error);
                         a.exit(1);
@@ -2532,6 +2832,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("NexSpace floating host")
         .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                crate::logs::info("host", "host.exit", "NexSpace se cerró", Value::Null);
+                crate::logs::flush(std::time::Duration::from_millis(300));
+            }
             if beta::ENABLED && matches!(event, tauri::RunEvent::Exit) {
                 if let Some(core) = app.try_state::<Core>() {
                     tauri::async_runtime::block_on(core.shutdown());
@@ -2784,5 +3088,15 @@ mod dock_popup_tests {
         assert!(!authorized("dockpanel", showing(A), &req("renameGroup", Some(A))));
         // The panel operations keep working while a category is shown.
         assert!(authorized("dockpanel", showing(A), &req("manifest", None)));
+    }
+
+    /// reproductor-v3 · the player widget only reads the settings: nothing of the library, nothing that writes.
+    #[test]
+    fn the_player_widget_only_reads_the_settings() {
+        assert!(authorized("player", None, &req("manifest", None)));
+        for op in ["setUi", "page", "remove", "import", "searchAll", "renameGroup"] {
+            assert!(!authorized("player", None, &req(op, Some(A))), "{op}");
+            assert!(!authorized("player", None, &req(op, None)), "{op}");
+        }
     }
 }

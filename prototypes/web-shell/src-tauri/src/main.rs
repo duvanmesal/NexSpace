@@ -2,7 +2,11 @@
 
 mod core;
 mod beta;
+mod desk;
 mod floating;
+mod logs;
+mod logo;
+mod report;
 mod material;
 mod pilot_session;
 mod placement;
@@ -12,6 +16,8 @@ mod taskbar;
 mod updater;
 mod validation;
 mod visibility;
+mod wallengine;
+mod wallpaper;
 use core::{cancel_core, core_request, Core, Request};
 use serde::Deserialize;
 use std::{fs, path::PathBuf, sync::Mutex};

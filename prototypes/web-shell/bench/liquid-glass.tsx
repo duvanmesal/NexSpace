@@ -50,6 +50,36 @@ let spacing = 8;
 let collapsed = params.get("collapsed") === "1";
 let list = params.get("list") === "1";
 const calls: string[] = [];
+// Registros (plan R2): registro simulado con líneas inventadas. Al abrir, 2400; cada lectura en vivo añade una
+// (?logs=quiet: ninguna).
+const demoLog = { n: 0, verbose: 0 };
+const DEMO_EVENTS: [string, string, string, string, unknown?][] = [
+  ["info", "host", "host.start", "NexSpace arrancó", { version: "0.3.0", mode: "pilot" }],
+  ["debug", "taskbar", "taskbar.out.foreground", "", { rect: [0, 0, 1920, 1080] }],
+  ["error", "taskbar", "taskbar.fail", "media.attach", { type: "COMException", hresult: "0x80004005" }],
+  ["info", "taskbar", "taskbar.levels", "device", undefined],
+  ["error", "ui:dock", "ui.error", "TypeError: no se pudo leer la portada de <ruta>", { site: "index-3f9a.js:12:345" }],
+  ["warn", "core", "core.backup", "No se pudo crear la copia de seguridad", { type: "IOException" }],
+  ["error", "core", "core.request", "missing", { id: 42 }],
+  ["info", "host", "logs.verbose", "Registro detallado activado", { minutes: 30 }],
+];
+const demoLine = (n: number, at: number) => {
+  const [lvl, src, ev, msg, data] = DEMO_EVENTS[n % DEMO_EVENTS.length];
+  return JSON.stringify({ t: new Date(at).toISOString(), lvl, src, ev, msg, ...(data === undefined ? {} : { data }), session: "demo", n });
+};
+const demoLogs = (after: number | null) => {
+  const now = Date.now();
+  let lines: string[] = [];
+  if (after === null) {
+    const start = demoLog.n;
+    for (let i = 1; i <= 2400; i++) lines.push(demoLine(start + i, now - (2400 - i) * 1000));
+    demoLog.n = start + 2400;
+  } else if (params.get("logs") !== "quiet") {
+    demoLog.n++;
+    lines = [demoLine(demoLog.n, now)];
+  }
+  return { lines, last: demoLog.n, gap: false, now, verboseUntil: demoLog.verbose, folder: true };
+};
 const ownerId = () => (location.search.match(/floating=\w+_[^_]+_([^&]+)/)?.[1] ?? G1);
 const items = (id = ownerId()) => lib[id] ?? lib[G1];
 const row = (i: Item, index: number) => ({ id: i.id, name: i.name, status: i.status, kind: i.kind, key: "k" + i.id, index, category: i.category, file: i.file, friendly: i.friendly, origin: i.origin });
@@ -80,6 +110,14 @@ const TASKBAR: any = {
   },
   media: params.get("media") === "0" ? { t: "media", state: "none" } : { t: "media", state: "session", status: "playing", title: params.get("song") === "long" ? "Título de demostración larguísimo para comprobar que no corta los controles ni el reloj · DEMO" : "Pista de demostración · DEMO", artist: "NexSpace (sesión de prueba)", source: "NexSpace.Demo", art: params.get("cover") ? "c1" : null, can: { play: false, pause: true, toggle: true, next: true, previous: false } },
   system: { t: "system", battery: { present: false, plugged: null, charging: false, percent: null }, network: { state: "local", kind: "ethernet", bars: null }, volume: { available: true, level: 40, muted: false } },
+  // reproductor-v4 · posición y letra simuladas (texto inventado para el arnés, DEMO). ?lyrics=none|instrumental|error.
+  timeline: { t: "timeline", position: Number(params.get("at") ?? 9), length: 200, at: Date.now(), rate: 1, playing: params.get("paused") !== "1" },
+  lyrics: params.get("media") === "0" ? null : params.get("lyrics") && params.get("lyrics") !== "synced"
+    ? { t: "lyrics", key: (params.get("song") === "long" ? "Título de demostración larguísimo para comprobar que no corta los controles ni el reloj · DEMO" : "Pista de demostración · DEMO") + "\u0001NexSpace (sesión de prueba)", state: params.get("lyrics"), source: "lrclib" }
+    : {
+        t: "lyrics", key: (params.get("song") === "long" ? "Título de demostración larguísimo para comprobar que no corta los controles ni el reloj · DEMO" : "Pista de demostración · DEMO") + "\u0001NexSpace (sesión de prueba)", state: "synced", source: "lrc",
+        lines: [[0, ""], [4, "Primera línea de prueba del arnés"], [8, "la segunda llega cuando toca"], [12, "palabra a palabra se enciende"], [16, "una frase bastante más larga para comprobar que el texto no se sale del vidrio"], [21, ""], [25, "y vuelve la letra · DEMO"], [29, "última línea de la demostración"]],
+      },
   images: {
     "icon:app:c:\demo\notas.exe": glyph("#3b82f6", "N"),
     "icon:app:c:\demo\visor.exe": glyph("#a855f7", "V"),
@@ -131,6 +169,101 @@ Object.assign(window, {
         if (fields.op === "arrange") return { moved: fields.moves?.length ?? 0 };
         return;
       }
+      if (command === "logs_read") { calls.push("logs_read:" + (fields.after === null ? "all" : "after")); return demoLogs(fields.after); }
+      if (command === "logs_verbose") { calls.push("logs_verbose:" + fields.minutes); demoLog.verbose = fields.minutes ? Date.now() + fields.minutes * 60000 : 0; return demoLog.verbose; }
+      if (command === "logs_folder") { calls.push("logs_folder"); return; }
+      if (command === "log") { if (String(fields.ev).startsWith("ui.dock.")) calls.push("log:" + fields.ev); return; }
+      // Informar de un problema (plan R3): vista previa con líneas simuladas; ?pick=cancel simula cerrar el selector de carpeta.
+      if (command === "report_preview") {
+        calls.push("report_preview");
+        (window as any).__lg.report = fields;
+        const lines = Array.from({ length: 12 }, (_, i) => demoLine(i + 1, fields.from + i * 60_000));
+        return { token: "demo-token", from: new Date(fields.from).toISOString(), to: new Date(fields.to).toISOString(), settings: fields.settings, lines,
+          system: { nexspace: { version: "0.3.0", build: "demo" }, windows: { build: 26300, transparency: true, highContrast: false, composition: true }, webview2: "143.0.0.0", monitors: [{ width: 1920, height: 1080, scale: 1, primary: true }] } };
+      }
+      if (command === "report_create") {
+        calls.push("report_create");
+        (window as any).__lg.created = fields;
+        return params.get("pick") === "cancel" ? null : { file: "NexSpace-informe-20261216-131500.zip" };
+      }
+      if (command === "report_reveal") { calls.push("report_reveal"); return; }
+      // mockups-estilos-logo · imagen propia del logo simulada: un degradado generado aquí (nunca un archivo del usuario).
+      // ?logo=bad simula un archivo que no es una imagen.
+      if (command === "logo_take" || command === "logo_pick") {
+        calls.push(command + (command === "logo_take" ? ":" + fields.token : ""));
+        if (params.get("logo") === "bad") throw "logo-format";
+        return "logo-00112233aabbccdd.png";
+      }
+      if (command === "logo_read") {
+        calls.push("logo_read:" + fields.name);
+        const c = document.createElement("canvas");
+        c.width = 160; c.height = 60;
+        const g = c.getContext("2d")!;
+        if (params.get("logoimg") === "dark") {
+          // mockups-gif-adaptativo · un «GIF» oscuro: fondo negro con un disco de luz (generado, nunca del usuario).
+          g.fillStyle = "#000"; g.fillRect(0, 0, 160, 60);
+          const disk = g.createRadialGradient(80, 30, 4, 80, 30, 46);
+          disk.addColorStop(0, "#fff7d8"); disk.addColorStop(0.35, "#ffb648"); disk.addColorStop(0.7, "rgba(255,90,20,.5)"); disk.addColorStop(1, "rgba(0,0,0,0)");
+          g.fillStyle = disk; g.fillRect(0, 0, 160, 60);
+          return c.toDataURL("image/png");
+        }
+        const grad = g.createLinearGradient(0, 0, 160, 60);
+        grad.addColorStop(0, "#ff5ea8"); grad.addColorStop(1, "#5ec8ff");
+        g.fillStyle = grad; g.fillRect(0, 0, 160, 60);
+        return c.toDataURL("image/png");
+      }
+      // mockups-gif-adaptativo · fondo de pantalla simulado (?wall=sunset|forest|grey|none, ?slides=fast|slow):
+      // píxeles BGRA de un fondo generado aquí, como los daría el host. Nunca se lee una imagen del usuario.
+      if (command === "wallpaper_sample") {
+        calls.push("wallpaper_sample:" + fields.carousel);
+        const kind = params.get("wall") ?? "sunset";
+        if (kind === "none") throw "wallpaper-unavailable";
+        const paint = (k: string, w: number, h: number) => {
+          const c = document.createElement("canvas");
+          c.width = w; c.height = h;
+          const g = c.getContext("2d")!;
+          const sky = g.createLinearGradient(0, 0, 0, h);
+          const stops: Record<string, string[]> = {
+            sunset: ["#1c1440", "#5a2a6e", "#e8743c", "#ffc47a"],
+            forest: ["#0e2418", "#1d4a2c", "#3f7a48", "#c9dc96"],
+            ocean: ["#06142e", "#0d3a6a", "#1f8fb8", "#9fe6f0"],
+            grey: ["#3c3c3c", "#777777", "#a8a8a8", "#d0d0d0"],
+          };
+          (stops[k] ?? stops.sunset).forEach((s, i, all) => sky.addColorStop(i / (all.length - 1), s));
+          g.fillStyle = sky; g.fillRect(0, 0, w, h);
+          const d = g.getImageData(0, 0, w, h).data, out: number[] = [];
+          for (let i = 0; i < d.length; i += 4) out.push(d[i + 2], d[i + 1], d[i], 255);
+          return out;
+        };
+        const slides = params.get("slides");
+        const slideshow = { on: !!slides, tickMs: slides === "fast" ? 60_000 : slides === "slow" ? 30 * 60_000 : 0 };
+        const step = Number((window as any).__lg.wallStep ?? 0);
+        const photo = slides ? ["sunset", "forest", "ocean"][step % 3] : kind;
+        return {
+          pixels: paint(photo, 48, 27),
+          carousel: fields.carousel && slides ? ["sunset", "forest", "ocean"].flatMap((k) => paint(k, 24, 14)) : null,
+          slideshow,
+          // ?wallsrc=engine: el fondo viene de la vista previa de Wallpaper Engine (simulada).
+          source: params.get("wallsrc") === "engine" ? "wallpaper-engine" : "windows",
+        };
+      }
+      // «Tomar colores de una imagen…»: una imagen generada aquí (océano); ?pick=cancel cierra el diálogo, ?pick=bad falla.
+      if (command === "wallpaper_pick_image") {
+        calls.push("wallpaper_pick_image");
+        if (params.get("pick") === "cancel") return null;
+        if (params.get("pick") === "bad") throw "wallpaper-image";
+        const c = document.createElement("canvas");
+        c.width = 48; c.height = 27;
+        const g = c.getContext("2d")!;
+        const sea = g.createLinearGradient(0, 0, 0, 27);
+        ["#06142e", "#0d3a6a", "#1f8fb8", "#9fe6f0"].forEach((s, i) => sea.addColorStop(i / 3, s));
+        g.fillStyle = sea; g.fillRect(0, 0, 48, 27);
+        const d = g.getImageData(0, 0, 48, 27).data, out: number[] = [];
+        for (let i = 0; i < d.length; i += 4) out.push(d[i + 2], d[i + 1], d[i], 255);
+        return { pixels: out };
+      }
+      if (command === "logo_clear") { calls.push("logo_clear"); return; }
+      if (command === "logo_move") { calls.push("logo_move"); dispatchEvent(new CustomEvent("nx-logo-move")); return; }
       if (command === "frame") {
         calls.push("frame:" + fields.phase + (fields.phase.startsWith("fit") ? ":" + fields.dy : ""));
         // El host responde con el alto que da la pantalla.
@@ -138,10 +271,28 @@ Object.assign(window, {
         if (fields.phase.startsWith("fit")) return { wanted: fields.dy, granted: Math.min(fields.dy || window.innerHeight, Number(params.get("room")) || Infinity) };
         return;
       }
+      // reproductor-v3 · ventana del widget simulada: se anota cada operación y su posición.
+      if (command === "player_widget") { calls.push("player_widget:" + fields.op); (window as any).__lg.widget = fields; return null; }
+      // widgets-v2 · widgets del escritorio simulados: cuáles están puestos y lo que guarda cada uno, solo en memoria.
+      if (command === "desk_widget") {
+        const desk = ((window as any).__lg.desk ??= { on: (params.get("desk") ?? "").split(",").filter(Boolean), data: {} as Record<string, unknown> });
+        const self = (params.get("floating") ?? "").startsWith("widget-") ? params.get("floating")!.slice(7) : "";
+        calls.push("desk_widget:" + fields.op + (fields.kind ? ":" + fields.kind + ":" + fields.on : ""));
+        switch (fields.op) {
+          case "list": return { on: desk.on };
+          case "set": desk.on = fields.on ? [...new Set([...desk.on, fields.kind])] : desk.on.filter((k: string) => k !== fields.kind); return { on: desk.on };
+          case "read": return desk.data[self] ?? null;
+          case "save": desk.data[self] = fields.data; return null;
+          case "move": case "end": return null;
+          case "close": desk.on = desk.on.filter((k: string) => k !== self); return null;
+          case "load": return { cpu: 23, memory: { used: 9_400_000_000, total: 16_000_000_000 }, disk: { free: 182_000_000_000, total: 476_000_000_000, drive: "C:" } };
+        }
+        throw "unsupported-operation";
+      }
       if (command === "pick") { calls.push(fields?.item ? "pick:relink:" + fields.item : "pick"); return; }
       if (command === "taskbar") {
         // NexDock Taskbar 1.0 · agente simulado (DEMO): ventanas, multimedia y sistema ficticios, marcados como demostración.
-        if (fields.op !== "painted" && fields.op !== "confirm") calls.push("taskbar:" + fields.op + (fields.id ? ":" + fields.id : "") + (fields.action ? ":" + fields.action : "") + (fields.op === "fit" ? ":" + fields.value : ""));
+        if (fields.op !== "painted" && fields.op !== "confirm") calls.push(fields.op === "fit" ? `taskbar:fit:${fields.value}:${fields.action ?? 0}` : "taskbar:" + fields.op + (fields.id ? ":" + fields.id : "") + (fields.action ? ":" + fields.action : ""));
         // «Aplicar» espera esta confirmación; agent=dead simula un agente que no responde.
         if (fields.op === "confirm") {
           if (params.get("agent") === "dead") throw "taskbar-agent";

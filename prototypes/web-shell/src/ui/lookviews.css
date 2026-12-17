@@ -1,0 +1,475 @@
+/*
+ * 0.3.0-beta.3 · Apariencia en dos niveles y «Personalizar NexDock» (mockups 4–6 aprobados el 2026-12-12).
+ * - Cabecera: título, selector Simple / Opciones avanzadas y una línea con el estilo y los cambios sin aplicar.
+ * - Simple: vista previa grande a la izquierda y cinco decisiones a la derecha.
+ * - Opciones avanzadas: las nueve secciones de siempre, con buscador, un punto donde algo difiere y, en ventanas
+ *   anchas, la vista previa fija a la derecha.
+ * - Personalizar NexDock: la barra real como vista previa, sus ajustes en una columna y los módulos en otra.
+ * Solo tokens; con contraste alto se usan los colores del sistema y con movimiento reducido nada se anima.
+ */
+
+/* ───────── Rejilla y cabecera ───────── */
+.nx-look {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "head head" "nav main" "bar bar";
+}
+.nx-look:is([data-view="simple"], [data-view="nexdock"]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "head" "main" "bar";
+}
+.nx-look-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--nx-sp-2) var(--nx-sp-3);
+  padding: var(--nx-sp-3) var(--nx-sp-4) var(--nx-sp-2);
+  border-bottom: 1px solid var(--nx-rule);
+}
+.nx-look-h {
+  margin: 0;
+  font-size: 18px;
+  font-weight: var(--nx-fw-strong);
+  color: var(--nx-ink);
+}
+.nx-look-sum {
+  margin: 0 0 0 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-app .nx-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 4px;
+  border-radius: var(--nx-r-sm);
+  color: var(--accent);
+  font-size: var(--nx-fs-md);
+}
+.nx-app .nx-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nx-link svg {
+  width: 15px;
+  height: 15px;
+}
+.nx-look-bar .nx-look-back {
+  margin-right: var(--nx-sp-2);
+}
+
+/* Un punto: este ajuste o esta sección difiere del valor del estilo o del predeterminado. */
+.nx-changed {
+  flex: none;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.nx-app .nx-look-nav button {
+  display: flex;
+  align-items: center;
+  gap: var(--nx-sp-2);
+}
+.nx-app .nx-look-nav button .nx-changed {
+  margin-left: auto;
+}
+
+/* ───────── Opciones avanzadas ───────── */
+.nx-look-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin: 0 0 var(--nx-sp-2);
+  padding: 0 var(--nx-sp-2);
+  border-radius: var(--nx-r-sm);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+  color: var(--nx-ink-3);
+}
+.nx-look-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.nx-look-search svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.nx-app .nx-look-search input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--nx-ink);
+  font: inherit;
+  font-size: var(--nx-fs-md);
+}
+.nx-look-nav > .nx-note {
+  margin: 4px var(--nx-sp-2);
+}
+/* Ventana ancha: la vista previa queda fija a la derecha mientras se recorre la sección. */
+@container (min-width: 920px) {
+  .nx-look[data-view="advanced"] .nx-look-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 330px);
+    align-items: start;
+    gap: var(--nx-sp-4);
+  }
+  .nx-look[data-view="advanced"] .nx-look-main > .nx-preview {
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: 0;
+  }
+  .nx-look[data-view="advanced"] .nx-look-section {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+
+/* ───────── Apariencia simple ───────── */
+.nx-simple {
+  display: grid;
+  grid-template-columns: minmax(250px, 330px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--nx-sp-5);
+}
+.nx-simple-side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-3);
+}
+.nx-simple-more {
+  display: flex;
+  align-items: center;
+  gap: var(--nx-sp-3);
+  padding: var(--nx-sp-3);
+  border-radius: var(--nx-r-md);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+}
+.nx-simple-more p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nx-simple-more strong {
+  font-size: var(--nx-fs-md);
+  font-weight: var(--nx-fw-strong);
+}
+.nx-simple-more small {
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink-2);
+}
+.nx-simple-more .nx-btn {
+  flex: none;
+}
+.nx-simple-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-5);
+  min-width: 0;
+}
+.nx-simple-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--nx-sp-2);
+  min-width: 0;
+}
+.nx-simple-block h3 {
+  margin: 0;
+  font-size: var(--nx-fs-md);
+  font-weight: var(--nx-fw-strong);
+  color: var(--nx-ink);
+}
+.nx-simple-block > .nx-note {
+  margin: 0;
+}
+.nx-simple-group {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nx-simple-group > .nx-field-label {
+  font-size: var(--nx-fs-sm);
+}
+.nx-simple .nx-glasses {
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+}
+.nx-simple .nx-glasses .nx-preset-swatch {
+  height: 58px;
+}
+/* En Simple basta el nombre: la descripción sigue en Opciones avanzadas › Estilos y materiales. */
+.nx-simple .nx-glasses .nx-preset small {
+  display: none;
+}
+.nx-simple-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--nx-sp-5);
+}
+.nx-simple-chips {
+  align-self: flex-start;
+}
+.nx-simple .nx-swatches {
+  align-items: center;
+}
+@container (max-width: 760px) {
+  .nx-simple {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nx-simple-side {
+    position: static;
+  }
+  .nx-simple-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ───────── Personalizar NexDock ───────── */
+.nx-ndc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-4);
+}
+.nx-ndc-preview > header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--nx-sp-2) var(--nx-sp-3);
+  margin-bottom: var(--nx-sp-2);
+}
+.nx-ndc-preview h3 {
+  margin: 0;
+  font-size: var(--nx-fs-md);
+  font-weight: var(--nx-fw-strong);
+}
+.nx-ndc-preview header .nx-note {
+  margin: 2px 0 0;
+}
+.nx-ndc-preview .nx-dockshot {
+  border-radius: var(--nx-r-card);
+  box-shadow: inset 0 0 0 1px var(--nx-rule);
+}
+.nx-ndc-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--nx-sp-5);
+}
+.nx-ndc-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-3);
+  min-width: 0;
+}
+.nx-ndc-col .nx-immediate {
+  margin: 0;
+}
+fieldset.nx-ndc-modules {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nx-ndc-modules legend {
+  padding: 0;
+  font-size: var(--nx-fs-md);
+  font-weight: var(--nx-fw-strong);
+  color: var(--nx-ink);
+}
+.nx-ndc-modules > .nx-note {
+  margin: 0;
+}
+.nx-ndc-modules ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nx-ndc-modules li {
+  display: flex;
+  align-items: center;
+  gap: var(--nx-sp-2);
+  min-height: 46px;
+  padding: 6px var(--nx-sp-2) 6px var(--nx-sp-3);
+  border-radius: var(--nx-r-md);
+  background: var(--nx-control-bg);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+}
+.nx-ndc-mod-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nx-ndc-mod-name strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--nx-fs-md);
+  font-weight: var(--nx-fw-medium);
+}
+.nx-ndc-mod-name small {
+  font-size: var(--nx-fs-xs);
+  color: var(--nx-ink-2);
+}
+/* The bar had to show this module smaller (or hide it): said here so the setting does not seem to do nothing. */
+.nx-ndc-mod-name small.nx-ndc-squeezed {
+  margin-top: 2px;
+  padding-left: 7px;
+  color: var(--nx-ink);
+  line-height: 1.3;
+  box-shadow: inset 2px 0 0 #f5b041; /* the same amber mark as .nx-warn: readable on light and dark */
+}
+@media (forced-colors: active) {
+  .nx-ndc-mod-name small.nx-ndc-squeezed {
+    color: CanvasText;
+  }
+}
+.nx-ndc-modules li[data-enabled="false"] :is(.nx-ndc-mod-name, .nx-seg) {
+  opacity: 0.55;
+}
+.nx-ndc-move {
+  display: flex;
+}
+.nx-ndc-more {
+  align-self: flex-start;
+}
+@container (max-width: 760px) {
+  .nx-ndc-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Interruptor: encendido = acento y botón a la derecha; el estado también lo dice aria-checked. */
+.nx-app .nx-switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--nx-r-pill);
+  background: rgba(127, 140, 170, 0.28);
+  box-shadow: inset 0 0 0 1px var(--nx-control-edge);
+}
+.nx-switch::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--nx-ink);
+  transition: transform var(--nx-dur) var(--nx-ease);
+}
+.nx-app .nx-switch[aria-checked="true"] {
+  background: var(--accent);
+  box-shadow: none;
+}
+.nx-switch[aria-checked="true"]::after {
+  transform: translateX(18px);
+  background: var(--accent-ink);
+}
+.nx-app .nx-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (forced-colors: active) {
+  .nx-changed {
+    background: Highlight;
+  }
+  .nx-app .nx-switch {
+    border: 1px solid ButtonText;
+    background: Canvas;
+  }
+  .nx-switch::after {
+    background: ButtonText;
+  }
+  .nx-app .nx-switch[aria-checked="true"] {
+    background: Highlight;
+  }
+  .nx-switch[aria-checked="true"]::after {
+    background: HighlightText;
+  }
+  .nx-ndc-modules li,
+  .nx-simple-more {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* Ventana estrecha: cabecera, selector de sección, contenido y barra, uno bajo otro. */
+@container (max-width: 620px) {
+  .nx-look[data-view="advanced"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "head" "nav" "main" "bar";
+  }
+  .nx-look-sum {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+/* La vista previa de la barra en vertical: ancha como su altura configurada, larga como su contenido. */
+.nx-app .nx-dockshot[data-orientation="vertical"] .nx-taskbar {
+  width: var(--tb-h);
+  height: auto;
+}
+
+/* mockups-gif-adaptativo · «Colores del fondo de pantalla» (Colores y tema). */
+.nx-wall-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nx-sp-3, 12px);
+}
+.nx-wall-head .nx-note {
+  margin: 0;
+}
+.nx-wall-head .nx-switch {
+  flex: none;
+}
+.nx-wall-palette {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+.nx-wall-chip {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.nx-wall-palette .nx-note {
+  margin: 0 0 0 4px;
+}
+@media (forced-colors: active) {
+  .nx-wall-chip {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+}

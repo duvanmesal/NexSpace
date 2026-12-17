@@ -35,3 +35,19 @@ test("the light of the cover takes its colour, and stays neutral with a grey or 
   assert.equal(coverTone(px([128, 128, 128], [10, 10, 10])), "#cfdcff");
   assert.equal(coverTone([]), "#cfdcff");
 });
+
+test("mockups-estilos-logo · flatten follows barPath (the waves ride on the real outline) and is cheap", async () => {
+  const { barPath, flatten } = await import("./obsidian.ts");
+  const parts = [{ from: 0, to: 300, inset: 0 }, { from: 300, to: 900, inset: 8 }, { from: 900, to: 1200, inset: 0 }];
+  const d = barPath(0, 0, 64, parts, 20);
+  const pts = flatten(d);
+  assert.ok(pts.length > 20);
+  assert.deepEqual(pts[0], pts[pts.length - 1], "closed");
+  const topAt = (x: number) => Math.min(...pts.slice(1).flatMap((q, i) => { const p = pts[i]; if ((p[0] - x) * (q[0] - x) > 0 || p[0] === q[0]) return []; return [p[1] + ((q[1] - p[1]) * (x - p[0])) / (q[0] - p[0])]; }));
+  assert.ok(Math.abs(topAt(150)) < 0.5, "the raised part touches the top: " + topAt(150));
+  assert.ok(Math.abs(topAt(600) - 8) < 0.5, "the slim part is 8 px lower: " + topAt(600));
+  assert.ok(Math.max(...pts.map((p) => p[1])) <= 64.01 && Math.min(...pts.map((p) => p[0])) >= -0.01);
+  const t0 = performance.now();
+  for (let i = 0; i < 200; i++) flatten(d);
+  assert.ok((performance.now() - t0) / 200 < 2, "well under a frame (the SVG did it in about 500 ms)");
+});

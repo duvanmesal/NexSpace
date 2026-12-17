@@ -149,7 +149,7 @@
     padding: 0 calc(var(--tb-pad) - 2px);
   }
   .nx-app .nx-taskbar.nx-taskbar.nx-taskbar[data-shape="obsidian"][data-orientation="vertical"].nx-card.nx-dock {
-    padding: calc(var(--tb-pad) + 2px) 0;
+    padding: max(calc(var(--tb-pad) + 2px), calc(var(--tb-h) * 0.2)) 0;
   }
   /* Con otro estilo, su propio vidrio recortado a la silueta y con el filo siguiéndola */
   .nx-app .nx-taskbar.nx-taskbar.nx-taskbar[data-shape="obsidian"]:not([data-skin]).nx-card.nx-dock {
@@ -214,46 +214,12 @@
     height: min(46px, calc(var(--tb-h) - 14px));
     min-width: 0;
   }
-  .nx-app .nx-taskbar[data-shape="obsidian"][data-skin="neon"] .nx-tb-media[data-art="cover"] {
-    align-self: stretch;
-    height: 100%;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-    overflow: visible;
-  }
-  .nx-app .nx-taskbar[data-shape="obsidian"][data-skin="neon"] .nx-tb-module[data-variant="full"] .nx-tb-media[data-art="cover"][data-image="true"] {
-    padding-left: 138px;
-  }
-  .nx-taskbar[data-shape="obsidian"][data-skin="neon"] .nx-tb-cover {
-    inset: 0 auto 0 -12px;
-    width: 216px;
-    overflow: hidden;
-    -webkit-mask: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.1) 6%, rgba(0, 0, 0, 0.42) 13%, rgba(0, 0, 0, 0.82) 20%, #000 27%, #000 56%, rgba(0, 0, 0, 0.36) 78%, transparent 100%);
-    mask: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.1) 6%, rgba(0, 0, 0, 0.42) 13%, rgba(0, 0, 0, 0.82) 20%, #000 27%, #000 56%, rgba(0, 0, 0, 0.36) 78%, transparent 100%);
-  }
-  /* Si la reproducción es lo primero de la barra, la portada sigue su extremo redondo. */
-  .nx-taskbar[data-shape="obsidian"][data-skin="neon"] .nx-tb-module[data-module="media"]:first-of-type .nx-tb-cover {
-    border-radius: var(--tb-radius) 0 0 var(--tb-radius);
-    left: calc(2px - var(--tb-pad));
-  }
-  .nx-taskbar[data-shape="obsidian"][data-skin="neon"] .nx-tb-module[data-variant="compact"] .nx-tb-cover {
-    inset: 5px 0;
-    width: auto;
-    border-radius: 16px;
-    -webkit-mask: none;
-    mask: none;
-  }
-  .nx-taskbar[data-shape="obsidian"][data-skin="neon"] .nx-tb-module[data-variant="full"] .nx-tb-cover::after {
-    /* El velo de la derecha mantiene legible el título aunque la portada sea blanca. */
-    background: linear-gradient(90deg, transparent 48%, rgba(7, 9, 24, 0.74) 68%, rgba(7, 9, 24, 0.86)), linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0, transparent 30%, transparent 68%, rgba(6, 6, 16, 0.45));
-  }
   .nx-taskbar[data-shape="obsidian"] .nx-tb-time {
     font-size: clamp(14px, calc(var(--tb-h) * 0.28), 22px);
     letter-spacing: -0.01em;
   }
   .nx-taskbar[data-shape="obsidian"][data-orientation="vertical"] .nx-tb-time {
-    font-size: 13px;
+    font-size: 15px;
   }
 }
 

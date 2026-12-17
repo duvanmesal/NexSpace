@@ -35,6 +35,8 @@ pub struct Config {
     pub hide_fullscreen: bool,
     /// 0.3.0-beta.2 · «apartarse»: step behind the active window that covers the bar (default). false: «mantener».
     pub step_aside: bool,
+    /// 0.3.0-beta.3 · logical px the bar may grow past `width` % because the person widened the player (horizontal).
+    pub grow: f64,
 }
 
 pub fn config(data: &Value) -> Config {
@@ -53,6 +55,7 @@ pub fn config(data: &Value) -> Config {
         reserve: t["reserve"] == true,
         hide_fullscreen: t["fullscreen"] != "keep",
         step_aside: t["overlap"] != "keep",
+        grow: 0.,
     }
 }
 
@@ -64,18 +67,18 @@ pub fn config(data: &Value) -> Config {
 pub fn frame(work: Rect, scale: f64, cfg: &Config, vertical: bool, reserved: Option<Rect>, fit: Option<f64>) -> Rect {
     let margin = 8. * scale;
     let thick = (cfg.height + 20.) * scale;
-    let hug = |room: f64| {
-        let max = (room * cfg.width / 100.).min(room - 2. * margin);
+    let hug = |room: f64, grow: f64| {
+        let max = (room * cfg.width / 100. + grow * scale).min(room - 2. * margin);
         fit.map(|f| (f + 20.) * scale).unwrap_or(max).clamp((240. * scale).min(max), max)
     };
     if vertical {
         if cfg.layout == "extended" {
             return Rect::new(work.x + margin, work.y + margin, thick, work.height - 2. * margin).fit(work);
         }
-        let h = hug(work.height);
+        let h = hug(work.height, 0.);
         return Rect::new(work.x + margin, work.y + (work.height - h) / 2., thick, h).fit(work);
     }
-    let width = if cfg.layout == "extended" { work.width - 2. * margin } else { hug(work.width) };
+    let width = if cfg.layout == "extended" { work.width - 2. * margin } else { hug(work.width, cfg.grow.clamp(0., 320.)) };
     let x = work.x + (work.width - width) / 2.;
     if let Some(band) = reserved {
         return Rect::new(x, band.y + (band.height - thick) / 2., width, thick);
@@ -87,6 +90,11 @@ pub fn frame(work: Rect, scale: f64, cfg: &Config, vertical: bool, reserved: Opt
 /// Natural length last reported by the bar (logical px), if any.
 pub fn fitted(app: &AppHandle) -> Option<f64> {
     *app.state::<Taskbar>().fit.lock().ok()?
+}
+
+/// Extra length the bar last asked for because its player was widened (logical px).
+pub fn grown(app: &AppHandle) -> f64 {
+    app.state::<Taskbar>().grow.lock().map(|g| *g).unwrap_or(0.)
 }
 
 struct Agent {
@@ -107,6 +115,8 @@ pub struct Taskbar {
     pub hidden_for_fullscreen: Mutex<bool>,
     /// Natural length of the bar's content reported by the dock (logical px).
     fit: Mutex<Option<f64>>,
+    /// 0.3.0-beta.3 · how far the widened player lets the bar grow past its maximum (logical px, with `fit`).
+    grow: Mutex<f64>,
     /// 0.3.0-beta.2 · monitor (physical px) of the full-screen foreground window, as last reported by the agent.
     fullscreen: Mutex<Option<Rect>>,
     /// (companion, hide in full screen, step aside) from the appearance document.
@@ -127,7 +137,7 @@ pub struct Taskbar {
 }
 
 fn surfaces(app: &AppHandle) -> Vec<WebviewWindow> {
-    ["dock", "dockpanel"].iter().filter_map(|l| app.get_webview_window(l)).collect()
+    ["dock", "dockpanel", "player"].iter().filter_map(|l| app.get_webview_window(l)).collect()
 }
 fn forward(app: &AppHandle, message: &Value) {
     let script = format!("window.dispatchEvent(new CustomEvent('nx-taskbar',{{detail:{}}}))", message);
@@ -210,10 +220,15 @@ fn start(app: &AppHandle) -> Result<Agent, String> {
         .creation_flags(0x08000000)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(log.map(Stdio::from).unwrap_or_else(Stdio::null))
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| "taskbar-agent")?;
+    // taskbar.log (pilot only) keeps its lines; the common log gets failures always and the visibility trail only
+    // while «Registro detallado» is on.
+    if let Some(stderr) = child.stderr.take() {
+        crate::logs::follow("taskbar", stderr, log);
+    }
     let pid = child.id().unwrap_or(0);
     if let Ok(mut s) = app.state::<Taskbar>().snapshot.lock() {
         s.remove("agent");
@@ -240,6 +255,7 @@ fn start(app: &AppHandle) -> Result<Agent, String> {
             }
         }
         apply_layer(&handle);
+        crate::logs::warn("host", "taskbar.agent.stopped", "El agente de la barra terminó", json!({"pid": pid}));
         if let Ok(mut s) = state.snapshot.lock() {
             s.insert("agent".into(), json!("stopped"));
         }
@@ -269,6 +285,16 @@ async fn receive(app: &AppHandle, message: Value) {
                 }
                 icons.insert(format!("{kind}:{key}"), message["data"].clone());
             }
+        }
+        "levels" => {
+            // 0.3.0-beta.3 · loudness and bands for the waves (~30 a second while playing): only the bar and the
+            // player widget draw them.
+            for label in ["dock", "player"] {
+                if let Some(w) = app.get_webview_window(label).filter(|w| w.is_visible().unwrap_or(false)) {
+                    let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('nx-taskbar',{{detail:{}}}))", message));
+                }
+            }
+            return;
         }
         "fullscreen" => {
             // 0.3.0-beta.2: the agent reports the monitor of the full-screen window; the policy decides (only the
@@ -318,7 +344,7 @@ async fn receive(app: &AppHandle, message: Value) {
         }
         _ => {}
     }
-    if matches!(kind.as_str(), "windows" | "media" | "system") {
+    if matches!(kind.as_str(), "windows" | "media" | "system" | "timeline" | "lyrics") {
         if let Ok(mut s) = state.snapshot.lock() {
             s.insert(kind.clone(), message.clone());
         }
@@ -643,8 +669,13 @@ pub async fn taskbar(
     if window.label() == "organize" && op == "practice" {
         return practice(app, action.as_deref().unwrap_or_default()).await;
     }
-    if !matches!(window.label(), "dock" | "dockpanel") {
+    if !matches!(window.label(), "dock" | "dockpanel" | "player") {
         return Err("invalid-window".into());
+    }
+    // reproductor-v3 · the player widget reads the media session, controls it and asks for the levels of its waves;
+    // reproductor-v4 · and for the lyrics of the song (the agent reads the song from the session itself).
+    if window.label() == "player" && !matches!(op.as_str(), "snapshot" | "media" | "levels" | "lyrics") {
+        return Err("unsupported-operation".into());
     }
     let state = app.state::<Taskbar>();
     if op == "painted" {
@@ -662,11 +693,15 @@ pub async fn taskbar(
     if op == "fit" {
         // The bar hugs its content: store the natural length and re-place the dock when it really changed.
         let v = value.filter(|v| v.is_finite() && (100. ..=10000.).contains(v)).ok_or("invalid-request")?.round();
+        // `action` carries the px a widened player lets the bar grow past its maximum (0..320).
+        let grow = action.as_deref().and_then(|a| a.parse::<f64>().ok()).filter(|g| g.is_finite()).unwrap_or(0.).clamp(0., 320.).round();
         let changed = {
             let mut f = state.fit.lock().map_err(err)?;
-            let changed = f.map_or(true, |old| (old - v).abs() >= 2.);
+            let mut g = state.grow.lock().map_err(err)?;
+            let changed = f.map_or(true, |old| (old - v).abs() >= 2.) || (*g - grow).abs() >= 2.;
             if changed {
                 *f = Some(v);
+                *g = grow;
             }
             changed
         };
@@ -678,7 +713,7 @@ pub async fn taskbar(
         }
         return Ok(json!({ "fit": v, "changed": changed }));
     }
-    if !matches!(op.as_str(), "activate" | "minimize" | "close" | "launch" | "media" | "start" | "settings" | "volume" | "refresh" | "icon" | "shell" | "stats") {
+    if !matches!(op.as_str(), "activate" | "minimize" | "close" | "launch" | "media" | "start" | "settings" | "volume" | "refresh" | "icon" | "shell" | "stats" | "levels" | "lyrics") {
         return Err("unsupported-operation".into());
     }
     if id.as_ref().is_some_and(|i| i.len() > 24 || !i.bytes().all(|b| b.is_ascii_digit()))
@@ -687,6 +722,25 @@ pub async fn taskbar(
     {
         return Err("invalid-request".into());
     }
+    // The bar and its panel may both want the use of the computer: it is measured while either of them wants it
+    // (one of them closing no longer stops the other's).
+    let value = if op == "stats" { Some(if want_stats(window.label(), value == Some(1.)) { 1. } else { 0. }) } else { value };
+    agent_call(app, &op, id, path, action, value).await
+}
+
+/// Windows that want the use of the computer (the bar's Equipo module and its panel).
+static STATS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+fn want_stats(label: &str, on: bool) -> bool {
+    let Ok(mut s) = STATS.lock() else { return on };
+    s.retain(|l| l != label);
+    if on {
+        s.push(label.to_owned());
+    }
+    !s.is_empty()
+}
+
+async fn agent_call(app: &AppHandle, op: &str, id: Option<String>, path: Option<String>, action: Option<String>, value: Option<f64>) -> Result<Value, String> {
+    let state = app.state::<Taskbar>();
     let seq = state.seq.fetch_add(1, Ordering::Relaxed) + 1;
     let (tx, rx) = oneshot::channel();
     state.pending.lock().map_err(err)?.insert(seq, tx);
@@ -717,7 +771,7 @@ mod tests {
     use super::*;
 
     fn cfg(layout: &str, top: bool) -> Config {
-        Config { companion: true, layout: layout.into(), top, height: 64., width: 60., reserve: false, hide_fullscreen: true, step_aside: true }
+        Config { companion: true, layout: layout.into(), top, height: 64., width: 60., reserve: false, hide_fullscreen: true, step_aside: true, grow: 0. }
     }
 
     #[test]
@@ -743,6 +797,11 @@ mod tests {
         let capped = frame(work, 1., &cfg("centered", false), false, None, Some(3000.));
         assert_eq!(capped.width, 1152.);
         assert_eq!(capped.x, (1920. - 1152.) / 2.);
+        // A widened player lets the bar grow past that maximum, never past the work area.
+        let wide = Config { grow: 200., ..cfg("centered", false) };
+        assert_eq!(frame(work, 1., &wide, false, None, Some(3000.)).width, 1352.);
+        assert_eq!(frame(work, 1., &Config { grow: 9999., width: 100., ..cfg("centered", false) }, false, None, Some(3000.)).width, 1904.);
+        assert_eq!(frame(work, 1., &wide, true, None, Some(3000.)).height, 1032. * 60. / 100., "vertical bars never grow");
         // Before the first report the bar takes the maximum; a tiny report is held at a minimum.
         assert_eq!(frame(work, 1., &cfg("centered", false), false, None, None).width, 1152.);
         assert_eq!(frame(work, 1., &cfg("centered", false), false, None, Some(100.)).width, 240.);

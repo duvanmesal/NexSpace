@@ -50,11 +50,20 @@ export async function liquido(t) {
   await open(`floating=${G(1)}&n=12&${ui({ preset: "solid" })}`, 400, 288);
   check("L2 fuera de Liquid Glass no hay luz", !(await card()).lqShown);
   for (const glass of ["clear", "frost", "reflect", "aurora", "dew", "onyx", "opal", "agate"]) {
-    await open(`floating=${G(1)}&n=12&${ui({ glass })}`, 400, 288);
+    // reproductor-v3 · Diamante y Ónix reaccionan como vidrio líquido; su luz vuelve con «Luz que sigue al ratón».
+    const own = glass === "clear" || glass === "onyx";
+    await open(`floating=${G(1)}&n=12&${ui({ glass, ...(own ? { taskbar: { pointer: "light" } } : {}) })}`, 400, 288);
     await move(30, 270);
     await delay(450);
     const c = await card();
-    check(`L2 ${glass}: también lleva la luz`, c.lqShown && c.rimOpacity > 0, JSON.stringify(c));
+    check(`L2 ${glass}: también lleva la luz${own ? " (con «Luz que sigue al ratón»)" : ""}`, c.lqShown && c.rimOpacity > 0, JSON.stringify(c));
+    if (own) {
+      await open(`floating=${G(1)}&n=12&${ui({ glass })}`, 400, 288);
+      await move(30, 270);
+      await delay(450);
+      const v = await card();
+      check(`L2 ${glass}: con «Vidrio líquido» (por defecto) la luz no se pinta`, !v.lqShown && (await read(`document.documentElement.dataset.pointer`)) === "liquid", JSON.stringify(v));
+    }
     await shot(`l2-luz-${glass}`, "photo");
   }
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
@@ -70,9 +79,10 @@ export async function liquido(t) {
       mods: [...n.querySelectorAll(".nx-tb-module")].map(m => m.dataset.module).join() }; })()`);
   const dock = (tb = {}, look = {}, extra = "") => open(`floating=dock&${extra}${ui({ glass: "opal", ...look, taskbar: { mode: "companion", ...tb } })}`, 1600, 84, ".nx-tb-module");
   for (const glass of ["dew", "onyx", "opal", "agate"]) {
-    await dock({ shape: "classic" }, { glass });
+    const light = glass === "onyx" ? { pointer: "light" } : {};
+    await dock({ shape: "classic", ...light }, { glass });
     const c = await bar();
-    await dock({ shape: "obsidian" }, { glass });
+    await dock({ shape: "obsidian", ...light }, { glass });
     const o = await bar();
     check(`L3 ${glass}: las dos formas llevan el acabado; Obsidian dibuja su filo con sus colores`, c.skin === null && o.skin === null && c.svgs === 0 && o.svgs === 1 && o.finish === glass && c.bg === o.bg, JSON.stringify([c, o]));
     check(`L3 ${glass}: la luz sigue la silueta esculpida`, o.lq && o.ring && c.lq && !c.ring, JSON.stringify([c, o]));
@@ -81,7 +91,7 @@ export async function liquido(t) {
   await dock({ shape: "obsidian" }, { glass: "neon" });
   const neonBar = await bar();
   check("L3 Neon conserva su vidrio y recibe la misma luz", neonBar.skin === "neon" && neonBar.lq && neonBar.ring, JSON.stringify(neonBar));
-  const natural = await read(`(() => { const n = document.querySelector("nav.nx-taskbar"), k = [...n.children].filter(x => !x.matches(".nx-ob, .nx-ob-probe, .nx-lq")); return k.length; })()`);
+  const natural = await read(`(() => { const n = document.querySelector("nav.nx-taskbar"), k = [...n.children].filter(x => !x.matches(".nx-ob, .nx-ob-probe, .nx-lq, .nx-tb-wglow")); return k.length; })()`);
   check("L3 la capa de luz no cuenta como módulo al medir la barra", natural === (await read(`document.querySelectorAll("nav.nx-taskbar > .nx-tb-module, nav.nx-taskbar > .nx-tb-sep").length`)));
 
   // ───────── L4 · Pistas con el color de su portada y del estilo ─────────
@@ -113,7 +123,7 @@ export async function liquido(t) {
 
   // ───────── L5 · La selección que se desliza ─────────
   await open(`floating=organize&${ui({ glass: "opal" })}`, 900, 640, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(400);
   const ghosts = () => read(`document.querySelectorAll(".nx-glide").length`);
   await read(`document.getElementById("look-colors").click()`);
@@ -125,7 +135,7 @@ export async function liquido(t) {
   check("L5 la sección elegida recupera su propio fondo", (await read(`document.getElementById("look-colors").style.background`)) === "");
   await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
   await open(`floating=organize&${ui({ glass: "opal" })}`, 900, 640, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(300);
   await read(`document.getElementById("look-colors").click()`);
   check("L5 con movimiento reducido no se desliza", (await ghosts()) === 0);

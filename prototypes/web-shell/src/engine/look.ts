@@ -12,6 +12,7 @@
 import { contrast, ensureContrast, mix, parseHex, readableInk, toHex, type Rgb } from "./color.ts";
 
 import { DEFAULT_TASKBAR, normalizeTaskbar, type TaskbarConfig } from "./taskbar.ts";
+import { DEFAULT_WALLPAPER, normalizeWallpaper, parseRgb, type WallPalette, type WallpaperLook } from "./wallpaper.ts";
 
 export const LOOK_VERSION = 1;
 export const PRESET_IDS = ["liquid", "frosted", "fluent", "minimal", "solid"] as const;
@@ -40,6 +41,9 @@ export const minimalBar = (look: { preset: string; glass: GlassId; theme: Theme 
 /** The bar follows the style chosen in «Estilos y materiales», whatever its shape: is that style Neon? */
 export const neonBar = (look: { preset: string; glass: GlassId }) => look.preset === "liquid" && isNeon(look.glass);
 /** Neon glass of the bar: the clearer one only with «Aurora». */
+/** reproductor-v3 · Ónix Eclipse and Diamante Nítido: the glass reacts to the mouse like a liquid (instead of the light that follows it). */
+export const liquidPointer = (look: { preset: string; glass: GlassId; taskbar?: { pointer?: string } }) =>
+  look.preset === "liquid" && (look.glass === "onyx" || look.glass === "clear") && look.taskbar?.pointer !== "light";
 export const obsidianTone = (glass: GlassId): "neon" | "aurora" => (glass === "aurora" ? "aurora" : "neon");
 export type Theme = "dark" | "light" | "system";
 export type Shadow = "none" | "soft" | "normal" | "deep";
@@ -104,12 +108,14 @@ export interface Look extends Surface, Layout {
   rows: Record<string, number>;
   /** NexDock Taskbar 1.0 · mode, modules, layout and behaviour of the dock (not part of visual profiles). */
   taskbar: TaskbarConfig;
+  /** mockups-gif-adaptativo · «Colores del fondo de pantalla»: NexDock and the containers take the wallpaper's colours. */
+  wallpaper: WallpaperLook;
   /** Step at which the welcome resumes. NexCore sets «pending» in a brand-new library; gone once it was completed or left. */
   welcome?: "pending" | "dock" | "offer";
 }
 export type DockLook = Partial<Omit<Surface, "intensity">> & { spacing?: number; indicators?: "dot" | "bar" | "none" };
 export type ContainerLook = Partial<Omit<Surface, "intensity">> & Partial<Layout>;
-export type ProfileBody = Omit<Look, "v" | "containers" | "profiles" | "profile" | "sizing" | "frame" | "rows" | "taskbar" | "welcome">;
+export type ProfileBody = Omit<Look, "v" | "containers" | "profiles" | "profile" | "sizing" | "frame" | "rows" | "taskbar" | "wallpaper" | "welcome">;
 export interface AppearanceProfile {
   id: string;
   name: string;
@@ -295,6 +301,7 @@ export const DEFAULT_LOOK: Look = {
   frame: "standard",
   rows: {},
   taskbar: DEFAULT_TASKBAR,
+  wallpaper: DEFAULT_WALLPAPER,
 };
 
 /** Built-in profiles: never stored, never deletable. Applying one replaces the global visual choices. */
@@ -405,7 +412,7 @@ function bodyPart(raw: Record<string, unknown>, base: Look): ProfileBody {
 }
 
 export function profileBody(look: Look): ProfileBody {
-  const { v: _v, containers: _c, profiles: _p, profile: _id, sizing: _s, frame: _f, rows: _r, taskbar: _t, welcome: _w, ...body } = look as Look;
+  const { v: _v, containers: _c, profiles: _p, profile: _id, sizing: _s, frame: _f, rows: _r, taskbar: _t, wallpaper: _wp, welcome: _w, ...body } = look as Look;
   return JSON.parse(JSON.stringify(body)) as ProfileBody;
 }
 
@@ -451,6 +458,7 @@ export function normalizeLook(input: unknown, legacy?: LegacyUi): Look {
   for (const [id, value] of Object.entries(obj(raw.rows)).slice(0, 400))
     if (ID.test(id) && ROW_CHOICES.includes(value as number) && value !== DEFAULT_ROWS) look.rows[id] = value as number;
   look.taskbar = normalizeTaskbar(raw.taskbar);
+  look.wallpaper = normalizeWallpaper(raw.wallpaper);
   return look;
 }
 
@@ -460,6 +468,8 @@ export const serializeLook = (look: Look) => JSON.stringify(look);
 
 export interface Effective extends Surface, Layout {
   glass: GlassId;
+  /** Only read for the mouse reaction of Ónix and Diamante (absent in previews built by hand). */
+  taskbar?: { pointer?: string };
   theme: Theme;
   motion: Motion;
   menus: "match" | "solid";
@@ -510,6 +520,11 @@ export interface Env {
    * floor is computed for that text under the full reflection. Containers and NexDock are not dense (see lookTokens).
    */
   dense?: boolean;
+  /**
+   * mockups-gif-adaptativo · the wallpaper palette of this window's monitor and its strength (0..100). It tints the
+   * glass (the opacity floor below is then computed for that tint, so text stays legible) and gives the accent.
+   */
+  wall?: { palette: WallPalette; strength: number };
 }
 
 export interface TokenResult {
@@ -567,7 +582,10 @@ export function lookTokens(e: Effective, env: Env, globalAccent: string): TokenR
   const minimal = liquid && dark && isMineral(e.glass);
   const glass: GlassId = darkOnly(e.glass) && !neon && !minimal ? "clear" : e.glass;
   const p = presetSpec({ preset: e.preset, glass });
-  const tint = dark ? p.tint.dark : p.tint.light;
+  const wallK = env.wall ? Math.max(0, Math.min(1, env.wall.strength / 100)) : 0;
+  const ownTint = dark ? p.tint.dark : p.tint.light;
+  const tint: Rgb = env.wall ? mix(ownTint, parseRgb(dark ? env.wall.palette.tint : env.wall.palette.light), wallK) : ownTint;
+  if (env.wall?.palette.accent && !e.accent) globalAccent = env.wall.palette.accent;
   const k = Math.min(1.6, Math.max(0, e.intensity / 60)); // 60 = the preset as designed
   const reflections = (e.reflections ?? p.reflections) / 100;
   const reflection = (dark ? 0.07 : 0.5) * reflections * Math.min(1.2, k);
@@ -698,6 +716,8 @@ export function lookTokens(e: Effective, env: Env, globalAccent: string): TokenR
       glass,
       ...(neon ? { neon: e.glass } : {}),
       ...(minimal ? { min: e.glass } : {}),
+      // The style as drawn: in the light theme the dark-only styles are Diamante, and behave as it does too.
+      ...(liquidPointer({ preset: e.preset, glass, taskbar: e.taskbar }) ? { pointer: "liquid" } : {}),
       theme: dark ? "dark" : "light",
       icons: e.iconStyle,
       labels: e.labels,

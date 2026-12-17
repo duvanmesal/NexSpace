@@ -1,0 +1,1223 @@
+/*
+ * NexSpace 0.3.0-beta.3 · Reproductor de NexDock.
+ * «Fondo»: la portada se ve a través del material del estilo (mockup aprobado docs/reports/mockups-reproductor/
+ * integracion.html). Capas, de atrás adelante: brillo del color de la canción → imagen recortada por su foco y fundida
+ * en los dos extremos → tinte hacia el estilo (mix-blend color, 12–45 % según la distancia de tono) → velo bajo el
+ * texto y los controles → reflejo superior. Los controles van en una lente de vidrio y el aro de reproducir toma el
+ * color de la portada solo cuando combina con el estilo. Los valores del material son del estilo, no de la canción.
+ * También: el reproductor abierto con un clic, el reproductor mientras se mueve y el lienzo de las olas.
+ */
+
+/* ───────── Valores de cada material ───────── */
+.nx-tb-media[data-material="electric"] {
+  --pl-mat: #0a0d22; --pl-blur: 1.2px; --pl-sat: 0.95; --pl-bri: 0.78; --pl-con: 1.05; --pl-imgop: 0.9;
+  --pl-grade: linear-gradient(90deg, #8a6bff, #3fc3ff 60%, #c77dff);
+  --pl-scrim: rgba(6, 8, 26, 0.82); --pl-scrim-end: rgba(6, 8, 26, 0.45); --pl-sheen: rgba(255, 255, 255, 0.13);
+  --pl-rim: linear-gradient(100deg, rgba(120, 220, 255, 0.55), rgba(255, 255, 255, 0.12) 45%, rgba(190, 140, 255, 0.5));
+  --pl-fg: #fff; --pl-fg2: rgba(236, 240, 255, 0.82); --pl-tsh: 0 1px 3px rgba(0, 0, 0, 0.6);
+  --pl-lens: rgba(10, 14, 40, 0.42); --pl-lens-hi: rgba(255, 255, 255, 0.16); --pl-lens-rim: rgba(255, 255, 255, 0.12);
+  --pl-disc: rgba(14, 16, 40, 0.7); --pl-disc-fg: #fff; --pl-hover: rgba(255, 255, 255, 0.16);
+}
+.nx-tb-media[data-material="aurora"] {
+  --pl-mat: #061619; --pl-blur: 1.2px; --pl-sat: 0.92; --pl-bri: 0.78; --pl-con: 1.05; --pl-imgop: 0.9;
+  --pl-grade: linear-gradient(90deg, #33e6c9, #4fb8ff 55%, #8f6bff);
+  --pl-scrim: rgba(4, 16, 20, 0.82); --pl-scrim-end: rgba(4, 16, 20, 0.45); --pl-sheen: rgba(255, 255, 255, 0.12);
+  --pl-rim: linear-gradient(100deg, rgba(109, 255, 191, 0.55), rgba(255, 255, 255, 0.12) 45%, rgba(143, 107, 255, 0.45));
+  --pl-fg: #fff; --pl-fg2: rgba(232, 255, 248, 0.82); --pl-tsh: 0 1px 3px rgba(0, 0, 0, 0.6);
+  --pl-lens: rgba(4, 22, 26, 0.42); --pl-lens-hi: rgba(255, 255, 255, 0.16); --pl-lens-rim: rgba(255, 255, 255, 0.12);
+  --pl-disc: rgba(6, 24, 28, 0.7); --pl-disc-fg: #fff; --pl-hover: rgba(255, 255, 255, 0.16);
+}
+.nx-tb-media[data-material="clear"] {
+  --pl-mat: #e9eef7; --pl-blur: 7px; --pl-sat: 0.9; --pl-bri: 1.12; --pl-con: 0.92; --pl-imgop: 0.85;
+  --pl-grade: linear-gradient(90deg, #b9ccff, #e6edff);
+  --pl-scrim: rgba(244, 247, 253, 0.86); --pl-scrim-end: rgba(244, 247, 253, 0.55); --pl-sheen: rgba(255, 255, 255, 0.65);
+  --pl-rim: linear-gradient(180deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.35));
+  --pl-fg: #0d1424; --pl-fg2: rgba(13, 20, 36, 0.72); --pl-tsh: none;
+  --pl-lens: rgba(255, 255, 255, 0.55); --pl-lens-hi: rgba(255, 255, 255, 0.9); --pl-lens-rim: rgba(13, 20, 36, 0.08);
+  --pl-disc: #fff; --pl-disc-fg: #0d1424; --pl-hover: rgba(13, 20, 36, 0.08);
+}
+.nx-tb-media[data-material="onyx"] {
+  --pl-mat: #111317; --pl-blur: 10px; --pl-sat: 0.55; --pl-bri: 0.7; --pl-con: 1; --pl-imgop: 0.85;
+  --pl-grade: linear-gradient(90deg, #4a505c, #2a2e36);
+  --pl-scrim: rgba(14, 15, 19, 0.8); --pl-scrim-end: rgba(14, 15, 19, 0.5); --pl-sheen: rgba(255, 255, 255, 0.07);
+  --pl-rim: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.05));
+  --pl-fg: #eef1f6; --pl-fg2: rgba(238, 241, 246, 0.7); --pl-tsh: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --pl-lens: rgba(255, 255, 255, 0.05); --pl-lens-hi: rgba(255, 255, 255, 0.09); --pl-lens-rim: rgba(255, 255, 255, 0.08);
+  --pl-disc: rgba(255, 255, 255, 0.9); --pl-disc-fg: #111317; --pl-hover: rgba(255, 255, 255, 0.1);
+}
+/* Fluent, Diamante u otro estilo oscuro sin neón: un vidrio azul pizarra neutro. */
+.nx-tb-media[data-material="plain"] {
+  --pl-mat: #0e1220; --pl-blur: 3px; --pl-sat: 0.9; --pl-bri: 0.76; --pl-con: 1.04; --pl-imgop: 0.88;
+  --pl-grade: linear-gradient(90deg, #8fb4ff, #a89bff);
+  --pl-scrim: rgba(10, 13, 26, 0.8); --pl-scrim-end: rgba(10, 13, 26, 0.45); --pl-sheen: rgba(255, 255, 255, 0.11);
+  --pl-rim: linear-gradient(100deg, rgba(160, 196, 255, 0.4), rgba(255, 255, 255, 0.1) 45%, rgba(176, 160, 255, 0.36));
+  --pl-fg: #fff; --pl-fg2: rgba(234, 239, 252, 0.8); --pl-tsh: 0 1px 3px rgba(0, 0, 0, 0.55);
+  --pl-lens: rgba(10, 14, 30, 0.4); --pl-lens-hi: rgba(255, 255, 255, 0.14); --pl-lens-rim: rgba(255, 255, 255, 0.1);
+  --pl-disc: rgba(14, 18, 34, 0.72); --pl-disc-fg: #fff; --pl-hover: rgba(255, 255, 255, 0.15);
+}
+
+/* ───────── La cápsula: portada → material → armonía → velo → luz ───────── */
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] {
+  --nx-focus: var(--pl-fg);
+  gap: 10px;
+  padding: 0 6px 0 14px;
+  background: var(--pl-mat);
+  color: var(--pl-fg);
+  box-shadow: none;
+}
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: var(--pl-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+/* La portada es el fondo: sin miniatura repetida. */
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] > .nx-tb-art {
+  display: none;
+}
+.nx-tb-cover {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.nx-tb-cover > * {
+  position: absolute;
+  inset: 0;
+}
+.nx-pl-glow {
+  background:
+    radial-gradient(46% 170% at 100% 50%, var(--pl-song, transparent), transparent 72%),
+    radial-gradient(30% 150% at 0% 50%, var(--pl-song, transparent), transparent 72%);
+}
+.nx-pl-img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% var(--pl-focus, 42%);
+  -webkit-user-drag: none;
+  filter: blur(var(--pl-blur)) saturate(var(--pl-sat)) brightness(var(--pl-bri)) contrast(var(--pl-con));
+  opacity: var(--pl-imgop);
+  transform: scale(1.08);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22%, #000 80%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 22%, #000 80%, transparent 100%);
+}
+.nx-pl-grade {
+  background: var(--pl-grade);
+  mix-blend-mode: color;
+  opacity: var(--pl-tint, 0.3);
+}
+/* Bajo el título el velo se mantiene tanto como haga falta para 4,5:1 (--pl-keep, calculado con la claridad de la
+   portada); con una portada que ya contrasta, se abre y la imagen se ve en el centro. */
+.nx-pl-scrim {
+  background: linear-gradient(90deg, var(--pl-scrim) 0%, var(--pl-scrim) 26%, color-mix(in srgb, var(--pl-scrim) var(--pl-keep, 80%), transparent) 62%, var(--pl-scrim-end) 100%);
+}
+.nx-pl-sheen {
+  background: linear-gradient(180deg, var(--pl-sheen), transparent 46%);
+}
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-meta b {
+  font-size: 14px;
+  font-weight: 640;
+  color: var(--pl-fg);
+  text-shadow: var(--pl-tsh);
+}
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-meta small {
+  font-size: 12px;
+  color: var(--pl-fg2);
+  text-shadow: var(--pl-tsh);
+}
+/* Los controles, en una lente de vidrio. */
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-ctrl {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--pl-lens);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+  backdrop-filter: blur(10px) saturate(1.3);
+  box-shadow: inset 0 1px 0 var(--pl-lens-hi), inset 0 0 0 1px var(--pl-lens-rim);
+}
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-btn {
+  color: var(--pl-fg);
+}
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-btn:hover:not(:disabled) {
+  background: var(--pl-hover);
+  color: var(--pl-fg);
+}
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-play {
+  border: 0;
+  border-radius: 50%;
+  background: var(--pl-disc);
+  color: var(--pl-disc-fg);
+  box-shadow: inset 0 0 0 1.5px var(--pl-ring, rgba(255, 255, 255, 0.6)), inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 3px 8px -3px rgba(0, 0, 0, 0.6);
+}
+.nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-play:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--pl-disc), var(--pl-ring, #fff) 14%);
+  color: var(--pl-disc-fg);
+}
+
+/* Compacto: no hay título, así que la portada se ve entera detrás de la lente (sin fundido ni velo de texto). */
+.nx-app .nx-taskbar .nx-tb-module[data-variant="compact"] .nx-tb-media[data-art="cover"][data-image="true"] {
+  padding: 0 6px;
+}
+.nx-tb-module[data-variant="compact"] .nx-pl-img img {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.nx-tb-module[data-variant="compact"] .nx-pl-scrim {
+  background: var(--pl-scrim-end);
+}
+
+/* ───────── Ensanchar: se sujeta un borde del reproductor y se arrastra (sin animar el ancho) ───────── */
+.nx-taskbar .nx-tb-module[data-module="media"] {
+  position: relative;
+}
+/* Una barra no es texto: pulsar y arrastrar mueve el reproductor, nunca selecciona el título. */
+.nx-taskbar {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nx-taskbar img {
+  -webkit-user-drag: none;
+}
+.nx-taskbar .nx-tb-module[data-module="media"]:not([data-lifted]) {
+  cursor: grab;
+}
+.nx-tb-grip {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  width: 14px;
+  z-index: 2;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.nx-tb-grip[data-side="start"] {
+  left: -7px;
+}
+.nx-tb-grip[data-side="end"] {
+  right: -7px;
+}
+/* El asa: una píldora de luz del color del aro, visible al pasar por encima o mientras se arrastra. */
+.nx-tb-grip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 26px;
+  margin: -13px 0 0 -2px;
+  border-radius: 999px;
+  background: var(--pl-ring, var(--accent));
+  box-shadow: 0 0 10px color-mix(in oklab, var(--pl-ring, var(--accent)) 70%, transparent);
+  opacity: 0;
+  transform: scaleY(0.6);
+  transition: opacity var(--nx-dur-fast, 110ms) ease-out, transform var(--nx-dur-fast, 110ms) ease-out;
+}
+.nx-tb-module[data-module="media"]:hover .nx-tb-grip::after {
+  opacity: 0.45;
+  transform: scaleY(0.8);
+}
+.nx-tb-grip:hover::after,
+.nx-tb-module[data-resizing] .nx-tb-grip::after {
+  opacity: 1;
+  transform: none;
+}
+.nx-taskbar:has(.nx-tb-module[data-resizing]) {
+  cursor: ew-resize;
+}
+/* reproductor-v4 · estrechado por debajo de «Completo»: con poco sitio solo queda el título (el artista sigue en la
+   descripción accesible y en la información sobre herramientas). */
+.nx-taskbar .nx-tb-module[data-narrow="tight"] .nx-tb-meta small {
+  display: none;
+}
+.nx-taskbar .nx-tb-module[data-expanded] .nx-tb-meta b,
+.nx-taskbar .nx-tb-module[data-expanded] .nx-tb-meta small {
+  text-overflow: clip;
+}
+.nx-taskbar .nx-tb-module[data-module="media"]:focus-visible {
+  outline: 2px solid var(--nx-focus, var(--accent));
+  outline-offset: -2px;
+  border-radius: 16px;
+}
+
+/* ───────── Mientras se mueve ───────── */
+.nx-taskbar[data-moving] {
+  cursor: grabbing;
+}
+.nx-taskbar .nx-tb-module[data-lifted] {
+  z-index: 3;
+  cursor: grabbing;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.45));
+}
+.nx-taskbar .nx-tb-module[data-lifted] .nx-tb-media {
+  outline: 2px solid color-mix(in oklab, var(--pl-ring, var(--accent)) 80%, transparent);
+  outline-offset: 1px;
+}
+.nx-taskbar[data-moving] .nx-tb-module:not([data-lifted]) {
+  will-change: transform;
+}
+
+/* ───────── Olas: un lienzo que nunca recibe el ratón ───────── */
+/* El vidrio de la barra recoge un reflejo tenue del agua sobre el reproductor (Waves.tsx fija opacidad, x y color). */
+.nx-taskbar:has(> .nx-tb-wglow) {
+  isolation: isolate;
+}
+.nx-tb-wglow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(260px 70% at var(--wg-x, 50%) 0%, var(--wg-c, transparent), transparent 72%);
+}
+.nx-taskbar[data-position="top"] > .nx-tb-wglow {
+  background: radial-gradient(260px 70% at var(--wg-x, 50%) 100%, var(--wg-c, transparent), transparent 72%);
+}
+.nx-tb-waves {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .nx-tb-wglow,
+  .nx-tb-grip::after,
+  .nx-tb-cover,
+  .nx-tb-waves {
+    display: none;
+  }
+  .nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] {
+    background: Canvas;
+    border: 1px solid CanvasText;
+  }
+  .nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] :is(b, small, .nx-tb-btn) {
+    color: CanvasText;
+    text-shadow: none;
+  }
+  .nx-app .nx-taskbar .nx-tb-media[data-art="cover"][data-image="true"] .nx-tb-play {
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: inset 0 0 0 1px ButtonText;
+  }
+  .nx-taskbar .nx-tb-module[data-lifted] .nx-tb-media {
+    outline-color: Highlight;
+  }
+}
+
+/* ───────── reproductor-v3 · vidrio líquido (Ónix y Diamante) y widget del reproductor ───────── */
+/* With «Vidrio líquido» the glass itself reacts to the mouse: the light that follows the pointer is not drawn. */
+html[data-pointer="liquid"] .nx-lq {
+  display: none !important;
+}
+/* The bent rim of the containers (ui/liquidGlass.ts): over the glass, under nothing that takes the mouse. */
+.nx-lg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 7;
+  pointer-events: none;
+  border-radius: inherit;
+}
+/* The player widget: one piece of glass (372 × 104) inside a window with 10 px of room for its waves. */
+.nx-app.role-player,
+.nx-app.role-player body,
+.nx-app.role-player #root {
+  background: transparent;
+}
+.nx-app.role-player #root {
+  padding: 10px;
+  height: 100vh;
+  box-sizing: border-box;
+}
+.nx-app .nx-taskbar.nx-pw {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0 10px;
+  border-radius: 26px;
+  cursor: grab;
+  touch-action: none;
+}
+.nx-app .nx-taskbar.nx-pw:active {
+  cursor: grabbing;
+}
+.nx-app .nx-taskbar.nx-pw:focus-visible {
+  outline: 2px solid var(--accent, #62dcff);
+  outline-offset: -3px;
+}
+.nx-pw > .nx-tb-module[data-module="media"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 84px;
+}
+.nx-pw .nx-tb-media {
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+}
+.nx-pw .nx-tb-media .nx-tb-art {
+  width: 68px;
+  height: 68px;
+  border-radius: 16px;
+}
+.nx-pw .nx-tb-media .nx-tb-meta b {
+  font-size: 15px;
+}
+.nx-app .nx-taskbar.nx-pw .nx-pw-dock {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  opacity: 0.72;
+}
+.nx-app .nx-taskbar.nx-pw .nx-pw-dock svg {
+  width: 14px;
+  height: 14px;
+}
+.nx-app .nx-taskbar.nx-pw .nx-pw-dock:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+@media (forced-colors: active) {
+  .nx-lg {
+    display: none;
+  }
+}
+
+/* ── reproductor-v4 (approved 2026-12-13) · the six forms of the widget, its synced lyrics and the way back. ── */
+.nx-app .nx-taskbar.nx-pw {
+  border-radius: var(--pw-r, 26px);
+  isolation: isolate;
+  transform-origin: center;
+}
+.nx-pw .nx-pw-bg {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.nx-pw .nx-pw-bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(22px) saturate(1.15) brightness(0.55);
+  transform: scale(1.3);
+  opacity: 0.55;
+}
+.nx-pw .nx-pw-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(6, 8, 20, 0.12), rgba(6, 8, 20, 0.58));
+}
+.nx-pw-body {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  color: var(--nx-ink);
+}
+.nx-pw-cov {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.nx-pw-cov img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.nx-pw-cov svg {
+  width: 40%;
+  height: 40%;
+  opacity: 0.7;
+}
+.nx-pw-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.nx-pw-meta b,
+.nx-pw-meta small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-pw-meta b {
+  font-size: 15px;
+  font-weight: 640;
+}
+.nx-pw-meta small {
+  font-size: 12.5px;
+  color: var(--nx-ink-2);
+}
+.nx-pw-ctl {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.nx-pw-ctl .nx-tb-btn {
+  width: 36px;
+  height: 36px;
+}
+.nx-pw-ctl .nx-tb-play {
+  width: 42px;
+  height: 42px;
+}
+.nx-pw-ctl[data-small] .nx-tb-btn {
+  width: 30px;
+  height: 30px;
+}
+.nx-pw-ctl[data-small] .nx-tb-play {
+  width: 34px;
+  height: 34px;
+}
+
+/* Actual: the bar's player with the lyrics under it. */
+.nx-app .nx-taskbar.nx-pw[data-kind="actual"][data-lyrics] {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 12px 10px;
+}
+.nx-pw[data-kind="actual"][data-lyrics] > .nx-tb-module[data-module="media"] {
+  flex: none;
+  height: 84px;
+}
+.nx-pw[data-kind="actual"] .nx-ly {
+  padding: 0 10px;
+}
+
+/* Píldora. */
+.nx-app .nx-taskbar.nx-pw[data-kind="pill"] {
+  padding: 0 8px;
+}
+.nx-pw[data-kind="pill"] .nx-pw-body {
+  align-items: center;
+  gap: 10px;
+  padding-right: 30px;
+}
+.nx-pw[data-kind="pill"] .nx-pw-cov {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.nx-pw[data-kind="pill"] .nx-pw-dock {
+  top: 18px;
+}
+
+/* Tarjeta. */
+.nx-app .nx-taskbar.nx-pw[data-kind="card"] {
+  padding: 0;
+  overflow: hidden;
+}
+.nx-pw[data-kind="card"] .nx-pw-body {
+  flex-direction: column;
+  padding-bottom: 14px;
+}
+.nx-pw[data-kind="card"] .nx-pw-cov {
+  width: 100%;
+  height: 156px;
+  border-radius: 0;
+  box-shadow: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 50%, transparent);
+  mask-image: linear-gradient(180deg, #000 50%, transparent);
+}
+.nx-pw[data-kind="card"] .nx-pw-meta {
+  position: relative;
+  margin-top: -22px;
+  padding: 0 18px;
+}
+.nx-pw[data-kind="card"] .nx-ly {
+  height: 104px;
+  margin: 8px 18px 0;
+}
+.nx-pw[data-kind="card"] .nx-ly-ln {
+  font-size: 16px;
+}
+.nx-pw[data-kind="card"] .nx-ly-prog {
+  margin: 6px 18px 0;
+}
+.nx-pw[data-kind="card"] .nx-pw-ctl {
+  justify-content: center;
+  margin-top: 6px;
+}
+
+/* Letra. */
+.nx-app .nx-taskbar.nx-pw[data-kind="lyrics"] {
+  padding: 14px 16px 16px;
+  overflow: hidden;
+}
+.nx-pw[data-kind="lyrics"] .nx-pw-body {
+  flex-direction: column;
+  gap: 4px;
+}
+.nx-pw-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 28px;
+}
+.nx-pw[data-kind="lyrics"] .nx-pw-head .nx-pw-cov {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+}
+.nx-pw[data-kind="lyrics"] .nx-pw-head .nx-pw-meta {
+  flex: 1;
+}
+.nx-pw[data-kind="lyrics"] .nx-pw-head .nx-pw-meta b {
+  font-size: 13.5px;
+}
+.nx-pw[data-kind="lyrics"] .nx-pw-head .nx-pw-meta small {
+  font-size: 12px;
+}
+.nx-pw[data-kind="lyrics"] .nx-ly {
+  flex: 1;
+}
+.nx-pw[data-kind="lyrics"] .nx-ly-ln {
+  font-size: 21px;
+  line-height: 1.24;
+  text-align: center;
+  transform-origin: center;
+}
+
+/* Disco. */
+.nx-app .nx-taskbar.nx-pw[data-kind="disc"] {
+  padding: 0;
+  overflow: hidden;
+}
+.nx-pw[data-kind="disc"] .nx-pw-body {
+  justify-content: center;
+}
+.nx-pw[data-kind="disc"] .nx-pw-cov {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 124px;
+  height: 124px;
+  margin: -70px 0 0 -62px;
+  border-radius: 50%;
+}
+.nx-pw[data-kind="disc"] .nx-pw-cov img {
+  animation: nx-pw-spin 18s linear infinite;
+  animation-play-state: paused;
+}
+.nx-pw[data-kind="disc"][data-playing] .nx-pw-cov img {
+  animation-play-state: running;
+}
+.nx-pw[data-kind="disc"] .nx-pw-cov::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: rgba(8, 10, 22, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+@keyframes nx-pw-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.nx-pw[data-kind="disc"] .nx-pw-ctl {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  justify-content: center;
+}
+.nx-pw[data-kind="disc"] .nx-pw-dock {
+  top: auto;
+  right: auto;
+  left: calc(50% - 12px);
+  bottom: 52px;
+  display: none;
+}
+.nx-pw[data-kind="disc"]:is(:hover, :focus-within) .nx-pw-dock {
+  display: grid;
+}
+
+/* Columna. */
+.nx-app .nx-taskbar.nx-pw[data-kind="column"] {
+  padding: 14px 14px 12px;
+  overflow: hidden;
+}
+.nx-pw[data-kind="column"] .nx-pw-body {
+  flex-direction: column;
+}
+.nx-pw[data-kind="column"] .nx-pw-cov {
+  align-self: center;
+  width: 128px;
+  height: 128px;
+  border-radius: 18px;
+}
+.nx-pw[data-kind="column"] .nx-pw-meta {
+  margin-top: 10px;
+}
+.nx-pw[data-kind="column"] .nx-pw-meta b {
+  font-size: 14px;
+}
+.nx-pw[data-kind="column"] .nx-ly {
+  flex: 1;
+  margin-top: 6px;
+}
+.nx-pw[data-kind="column"] .nx-ly-ln {
+  font-size: 14px;
+}
+.nx-pw[data-kind="column"] .nx-pw-ctl {
+  justify-content: center;
+  margin-top: 8px;
+}
+
+/* The lyrics. */
+.nx-ly {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--nx-ink);
+}
+.nx-ly p {
+  margin: 0;
+}
+.nx-ly-w {
+  color: var(--nx-ink-3);
+  transition: color 160ms ease-out;
+}
+.nx-ly-w[data-on] {
+  color: var(--nx-ink);
+}
+.nx-ly-none {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--nx-ink-2);
+}
+.nx-ly[data-empty]:is([data-mode="three"], [data-mode="stage"], [data-mode="column"]) {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 0 12px;
+}
+.nx-ly-inst {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--nx-ink-2);
+  font-weight: 560;
+}
+.nx-ly-inst svg {
+  width: 15px;
+  height: 15px;
+  opacity: 0.85;
+}
+.nx-ly[data-mode="strip"] {
+  height: 38px;
+}
+.nx-ly[data-mode="strip"] .nx-ly-c,
+.nx-ly[data-mode="strip"] .nx-ly-n,
+.nx-ly[data-mode="one"] .nx-ly-c {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-ly[data-mode="strip"] .nx-ly-c {
+  font-size: 15px;
+  font-weight: 630;
+  line-height: 20px;
+  animation: nx-ly-in 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.nx-ly[data-mode="strip"] .nx-ly-n {
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--nx-ink-2);
+  opacity: 0.72;
+  animation: nx-ly-in 340ms 50ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.nx-ly[data-mode="strip"][data-empty] .nx-ly-c {
+  font-size: 13px;
+  font-weight: 540;
+  color: var(--nx-ink-2);
+  line-height: 38px;
+}
+@keyframes nx-ly-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.nx-ly[data-mode="one"] {
+  flex: 1;
+  height: 24px;
+  -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent);
+  mask-image: linear-gradient(90deg, #000 86%, transparent);
+}
+.nx-ly[data-mode="one"] .nx-ly-c {
+  font-size: 13.5px;
+  font-weight: 620;
+  line-height: 24px;
+  text-overflow: clip;
+  animation: nx-ly-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.nx-ly:is([data-mode="three"], [data-mode="stage"], [data-mode="column"]):not([data-empty]) {
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 24%, #000 76%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 24%, #000 76%, transparent);
+}
+.nx-ly-list {
+  transition: transform 600ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.nx-ly-ln {
+  padding: 3px 0;
+  font-weight: 620;
+  line-height: 1.26;
+  color: var(--nx-ink-2);
+  opacity: 0.5;
+  transform: scale(0.93);
+  transform-origin: left center;
+  transition: opacity 450ms, transform 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  text-wrap: balance;
+}
+.nx-ly-ln[data-at="past"] {
+  opacity: 0.28;
+}
+.nx-ly-ln[data-at="now"] {
+  opacity: 1;
+  transform: none;
+}
+.nx-ly-ln .nx-ly-w {
+  color: inherit;
+}
+.nx-ly-ln[data-at="now"] .nx-ly-w {
+  color: var(--nx-ink-3);
+}
+.nx-ly-ln[data-at="now"] .nx-ly-w[data-on] {
+  color: var(--nx-ink);
+}
+.nx-ly[data-mode="arc"] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.nx-ly-arc {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.nx-ly-arc text {
+  font-size: 13px;
+  font-weight: 640;
+  letter-spacing: 0.01em;
+}
+.nx-ly-arc .nx-ly-w {
+  fill: var(--nx-ink-3);
+  transition: fill 160ms;
+}
+.nx-ly-arc .nx-ly-w[data-on] {
+  fill: var(--nx-ink);
+}
+.nx-ly-arc .nx-ly-t {
+  fill: var(--nx-ink-2);
+}
+.nx-ly-prog {
+  display: block;
+}
+.nx-ly-track {
+  display: block;
+  height: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+}
+.nx-ly-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent, #62dcff);
+  transition: width 900ms linear;
+}
+.nx-ly-times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--nx-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The way back: the player waits (invisible) in its gap while the widget shrinks into it, then lands. */
+.nx-taskbar .nx-tb-module[data-module="media"][data-arriving] {
+  opacity: 0;
+}
+.nx-taskbar .nx-tb-module[data-module="media"][data-arrived="a"] {
+  animation: nx-tb-arrive-a 360ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
+}
+.nx-taskbar .nx-tb-module[data-module="media"][data-arrived="b"] {
+  animation: nx-tb-arrive-b 360ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
+}
+@keyframes nx-tb-arrive-a {
+  0% { opacity: 0; transform: scale(0.9); }
+  55% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes nx-tb-arrive-b {
+  0% { opacity: 0; transform: scale(0.9); }
+  55% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+:root[data-absorbing] .nx-pw > *:not(.nx-lg) {
+  opacity: 0;
+  transition: opacity 150ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .nx-ly-list,
+  :root:not([data-motion="full"]) .nx-ly-ln,
+  :root:not([data-motion="full"]) .nx-ly-w,
+  :root:not([data-motion="full"]) .nx-ly-track i {
+    transition: none;
+  }
+  :root:not([data-motion="full"]) .nx-ly-c,
+  :root:not([data-motion="full"]) .nx-ly-n,
+  :root:not([data-motion="full"]) .nx-pw-cov img,
+  :root:not([data-motion="full"]) .nx-tb-module[data-arrived] {
+    animation: none;
+  }
+}
+:root[data-motion="reduced"] .nx-ly-list,
+:root[data-motion="reduced"] .nx-ly-ln,
+:root[data-motion="reduced"] .nx-ly-w,
+:root[data-motion="reduced"] .nx-ly-track i {
+  transition: none;
+}
+:root[data-motion="reduced"] .nx-ly-c,
+:root[data-motion="reduced"] .nx-ly-n,
+:root[data-motion="reduced"] .nx-pw-cov img,
+:root[data-motion="reduced"] .nx-tb-module[data-arrived] {
+  animation: none;
+}
+@media (forced-colors: active) {
+  .nx-pw .nx-pw-bg {
+    display: none;
+  }
+  .nx-ly-w,
+  .nx-ly-ln,
+  .nx-ly-ln[data-at="now"] .nx-ly-w {
+    color: CanvasText;
+    opacity: 1;
+  }
+  .nx-ly-w[data-on],
+  .nx-ly-ln[data-at="now"] .nx-ly-w[data-on] {
+    color: Highlight;
+  }
+  .nx-ly:is([data-mode]) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .nx-ly-arc .nx-ly-w,
+  .nx-ly-arc .nx-ly-t {
+    fill: CanvasText;
+  }
+  .nx-ly-arc .nx-ly-w[data-on] {
+    fill: Highlight;
+  }
+  .nx-ly-track {
+    background: Canvas;
+    outline: 1px solid CanvasText;
+  }
+  .nx-ly-track i {
+    background: Highlight;
+  }
+}
+.nx-ly[data-mode="strip"] .nx-ly-none {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 17px;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+/* Píldora (forma inicial): el nombre de la canción arriba y la letra, pequeña, en una línea debajo. */
+.nx-pw-two {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 1px;
+}
+.nx-pw-two > b {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 640;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-pw-two .nx-ly[data-mode="one"] {
+  flex: none;
+  height: 16px;
+}
+.nx-pw-two .nx-ly[data-mode="one"] .nx-ly-c {
+  font-size: 11.5px;
+  font-weight: 560;
+  line-height: 16px;
+}
+.nx-pw-two .nx-ly[data-mode="one"][data-empty] .nx-ly-c {
+  color: var(--nx-ink-2);
+}
+
+/* ── mockups-estilos-logo (approved 2026-12-16) · the NexSpace logo, or the user's picture or GIF, in its lens. It
+      moves and widens like the player (same grips); a picture dragged over NexDock lights it up. ── */
+.nx-taskbar .nx-tb-module[data-module="logo"] {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.nx-taskbar .nx-tb-module[data-module="logo"]:not([data-lifted]) {
+  cursor: grab;
+}
+.nx-taskbar .nx-tb-module[data-module="logo"]:focus-visible {
+  outline: 2px solid var(--nx-focus, var(--accent));
+  outline-offset: -2px;
+  border-radius: 999px;
+}
+.nx-taskbar .nx-tb-module[data-module="logo"]:hover .nx-tb-grip::after {
+  opacity: 0.45;
+  transform: scaleY(0.8);
+}
+.nx-tb-logo {
+  position: relative;
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: max(28px, calc(var(--tb-h, 48px) - 20px));
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  color: var(--nx-ink, #fff);
+  background: color-mix(in oklab, var(--m-sel, var(--accent)) 10%, rgba(255, 255, 255, 0.05));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--m-rim, rgba(255, 255, 255, 0.4)) 55%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 4px 12px -6px rgba(0, 0, 0, 0.6);
+  cursor: inherit;
+  transition: transform var(--nx-dur-fast, 110ms) ease-out, opacity var(--nx-dur-fast, 110ms) ease-out;
+}
+.nx-tb-logo:hover {
+  background: color-mix(in oklab, var(--m-sel, var(--accent)) 18%, rgba(255, 255, 255, 0.08));
+}
+.nx-tb-logo:focus-visible {
+  outline: 2px solid var(--nx-focus, var(--accent));
+  outline-offset: 2px;
+}
+.nx-tb-logo:active {
+  transform: scale(0.97);
+}
+.nx-tb-logo-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+.nx-tb-logo-word {
+  font-size: var(--nx-fs-sm, 13px);
+  font-weight: 640;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+/* The user's picture fills the lens (cover), with the chosen framing. */
+.nx-tb-logo-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.nx-tb-logo[data-focus="left"] img.nx-tb-logo-img { object-position: left center; }
+.nx-tb-logo[data-focus="right"] img.nx-tb-logo-img { object-position: right center; }
+.nx-tb-logo[data-focus="top"] img.nx-tb-logo-img { object-position: center top; }
+.nx-tb-logo[data-focus="bottom"] img.nx-tb-logo-img { object-position: center bottom; }
+/* The lens's glass stays on top of the picture (its rim and its light). */
+.nx-tb-logo[data-custom]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), transparent 45%);
+}
+/* A picture dragged over NexDock: «Suelta para usarla» (only an icon when the lens is short). */
+.nx-tb-logo-drop,
+.nx-tb-logo-note {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: inherit;
+  font-size: var(--nx-fs-xs, 11px);
+  font-weight: 640;
+  white-space: nowrap;
+  color: #fff;
+  background: color-mix(in oklab, var(--m-sel, var(--accent)) 55%, rgba(0, 0, 0, 0.55));
+}
+.nx-tb-logo-drop svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.nx-tb-logo-note {
+  background: rgba(0, 0, 0, 0.72);
+}
+@container (max-width: 130px) {
+  .nx-tb-logo-drop span,
+  .nx-tb-logo-note span {
+    display: none;
+  }
+}
+.nx-taskbar .nx-tb-module[data-drop="over"] .nx-tb-logo {
+  transform: scale(1.06);
+  box-shadow:
+    inset 0 0 0 2px var(--m-sel, var(--accent)),
+    0 0 16px color-mix(in oklab, var(--m-sel, var(--accent)) 70%, transparent);
+}
+.nx-taskbar .nx-tb-module[data-drop="bad"] .nx-tb-logo {
+  box-shadow: inset 0 0 0 2px #ff8a8a;
+}
+.nx-taskbar .nx-tb-module[data-drop="bad"] .nx-tb-logo-drop {
+  background: rgba(120, 20, 28, 0.82);
+}
+.nx-taskbar .nx-tb-module[data-drop="busy"] .nx-tb-logo {
+  opacity: 0.75;
+}
+/* ── mockups-gif-adaptativo (approved 2026-12-16) · the user's picture blends into the glass instead of sitting in a
+      capsule: «fade» fades the four edges, «light» keeps only its light (the black becomes glass), «oval» is a soft
+      ellipse, «frame» is the capsule as before. The masks and the colour filter cost almost nothing. ── */
+.nx-tb-logo[data-custom]:not([data-blend="frame"]) {
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
+}
+.nx-tb-logo[data-custom]:not([data-blend="frame"])::after {
+  display: none;
+}
+.nx-tb-logo[data-blend="fade"] .nx-tb-logo-img {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 24%, #000 76%, transparent), linear-gradient(180deg, transparent, #000 26%, #000 74%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.nx-tb-logo[data-blend="light"] .nx-tb-logo-img {
+  filter: url(#nx-logo-light);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent), linear-gradient(180deg, transparent, #000 16%, #000 84%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+.nx-tb-logo[data-blend="oval"] .nx-tb-logo-img {
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 52%, rgba(0, 0, 0, 0.55) 74%, transparent 100%);
+}
+.nx-tb-logo[data-blend="oval"]::after {
+  display: block !important;
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(ellipse 46% 30% at 50% 8%, rgba(255, 255, 255, 0.16), transparent 70%);
+}
+.nx-tb-logo[data-custom]:not([data-blend="frame"]):hover .nx-tb-logo-img {
+  opacity: 0.92;
+}
+.nx-tb-logo-fx {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+/* The Aura: three colours of the picture, soft, spilling a little past the lens into the glass. */
+.nx-tb-logo-aura {
+  position: absolute;
+  inset: -12px -40px;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 34% 60% at 28% 50%, var(--a1, transparent), transparent 100%),
+    radial-gradient(ellipse 34% 60% at 50% 50%, var(--a2, transparent), transparent 100%),
+    radial-gradient(ellipse 34% 60% at 72% 50%, var(--a3, transparent), transparent 100%);
+  filter: blur(10px) saturate(1.5);
+  opacity: 0.85;
+  transition: opacity var(--nx-dur-slow, 300ms) ease;
+}
+.nx-tb-module[data-lifted] .nx-tb-logo-aura,
+.nx-tb-module[data-drop] .nx-tb-logo-aura {
+  opacity: 0;
+}
+@media (forced-colors: active) {
+  .nx-tb-logo {
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+    border: 1px solid ButtonText;
+  }
+  .nx-tb-logo[data-custom]::after {
+    display: none;
+  }
+  /* High contrast: the picture as it is, with a system border (no masks, colour filter or aura). */
+  .nx-tb-logo .nx-tb-logo-img {
+    filter: none !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+  .nx-tb-logo-aura {
+    display: none;
+  }
+  .nx-tb-logo-drop,
+  .nx-tb-logo-note {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+  .nx-taskbar .nx-tb-module[data-drop="over"] .nx-tb-logo {
+    outline: 2px solid Highlight;
+  }
+}

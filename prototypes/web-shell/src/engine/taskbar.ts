@@ -7,7 +7,7 @@
 export type TaskbarMode = "classic" | "companion" | "replacement";
 export type TaskbarLayout = "extended" | "centered" | "compact";
 export type TaskbarPosition = "bottom" | "top";
-export type ModuleId = "start" | "categories" | "apps" | "media" | "stats" | "system" | "clock";
+export type ModuleId = "start" | "logo" | "categories" | "apps" | "media" | "stats" | "system" | "clock";
 /** How the now-playing module shows the cover: a square beside the text, or filling the module behind it. */
 export type MediaArt = "thumbnail" | "cover";
 /** Shape of the bar: «NexDock Obsidian» (sculpted neon glass) or «Taskbar clásica» (the plain pill). Looks only. */
@@ -44,6 +44,39 @@ export interface TaskbarConfig {
   modules: ModuleConfig[];
   startAction: StartAction;
   mediaArt: MediaArt;
+  /** 0.3.0-beta.3 · The bar's top edge moves like waves to the rhythm of what plays, born from the player. */
+  waves: Waves;
+  /** 0.3.0-beta.3 · Width (px) the user added to the player by dragging its edge (0 = its normal size). Since
+   *  reproductor-v4 it may be negative: the player can also be made narrower than «Completo», down to PLAYER_MIN. */
+  playerExtra: number;
+  /** reproductor-v3 · Where the player lives: in the bar, or as its own floating widget. */
+  playerPlace: PlayerPlace;
+  /** Pulling the player out of the bar turns it into the widget (and bringing the widget back docks it). */
+  playerPull: boolean;
+  /** Last place of the widget (logical screen px of its window's top-left corner); null = above the bar. */
+  playerWidget: { x: number; y: number } | null;
+  /** reproductor-v4 · Form of the widget outside the bar. */
+  widgetKind: WidgetKind;
+  /** reproductor-v4 · The widget follows the synced lyrics of the song when there are some. */
+  lyrics: boolean;
+  /** Where lyrics come from: only .lrc files of a folder the user chose, or also LRCLIB online (opt-in). */
+  lyricsSource: LyricsSource;
+  /** Folder with .lrc files (read only; never written). null = none chosen. */
+  lyricsFolder: string | null;
+  /** Ónix and Diamante: the glass of the bar and the containers reacts to the mouse like a liquid, or the light follows it. */
+  pointer: PointerReaction;
+  /** mockups-estilos-logo · Width (px) the logo was given by dragging its edge (0 = square). */
+  logoExtra: number;
+  /** The user's own picture or GIF for the logo: a copy NexSpace keeps in its data folder (file name only). null = NexSpace's logo. */
+  logoImage: string | null;
+  /** When an animated GIF moves: always, only under the pointer, or never (first frame). */
+  logoAnimate: LogoAnimate;
+  /** Which part of the picture shows when it is cropped to the lens («Encuadre»). */
+  logoFocus: LogoFocus;
+  /** mockups-gif-adaptativo · How the picture blends into the glass («Integración en la barra»). */
+  logoBlend: LogoBlend;
+  /** The picture's colour spills into the glass around it («Aura»; only with the light of a dark picture). */
+  logoAura: boolean;
   grouping: Grouping;
   /** Click on the active application minimizes it (like the Windows taskbar). */
   minimizeActive: boolean;
@@ -74,6 +107,7 @@ export interface ModuleSpec {
 
 export const MODULES: Record<ModuleId, ModuleSpec> = {
   start: { id: "start", name: "Inicio y búsqueda", full: 236, compact: 104, priority: 6, essential: true, description: "Botón Inicio, búsqueda y organizador." },
+  logo: { id: "logo", name: "Logo", full: 52, compact: 52, priority: 0, essential: false, optional: true, description: "El logo de NexSpace o una imagen o GIF tuyo. Se mueve y se alarga como el reproductor; un clic abre el Espacio de trabajo." },
   categories: { id: "categories", name: "Categorías de NexSpace", full: 0, compact: 0, priority: 2, essential: false, description: "Accesos a las categorías del perfil." },
   apps: { id: "apps", name: "Aplicaciones abiertas", full: 0, compact: 0, priority: 9, essential: true, description: "Fijadas y abiertas; ventana activa; cambiar, minimizar y restaurar." },
   media: { id: "media", name: "Reproducción", full: 340, compact: 132, priority: 3, essential: false, description: "Sesión multimedia de Windows: carátula, título, artista y controles." },
@@ -82,7 +116,28 @@ export const MODULES: Record<ModuleId, ModuleSpec> = {
   clock: { id: "clock", name: "Fecha y hora", full: 128, compact: 76, priority: 8, essential: true, description: "Hora y fecha del sistema; calendario al pulsar." },
 };
 export const MODULE_IDS = Object.keys(MODULES) as ModuleId[];
-export const DEFAULT_ORDER: ModuleId[] = ["start", "categories", "apps", "media", "stats", "system", "clock"];
+/** Most logical px the player can be widened by dragging its edge. */
+export const PLAYER_EXTRA_MAX = 320;
+/** reproductor-v4 · Narrowest «Completo» player (px): cover or thumbnail, a short title and the three controls. */
+export const PLAYER_MIN = 232;
+/** Most px a player can be narrowed (the widest normal player, 490, down to PLAYER_MIN). */
+export const PLAYER_SHRINK_MAX = 258;
+export type WidgetKind = "actual" | "pill" | "card" | "lyrics" | "disc" | "column";
+export const WIDGET_KINDS: WidgetKind[] = ["actual", "pill", "card", "lyrics", "disc", "column"];
+export type LyricsSource = "lrc" | "web";
+export type Waves = "off" | "subtle" | "vivid" | "storm";
+export type PlayerPlace = "bar" | "widget";
+export type PointerReaction = "liquid" | "light";
+export type LogoAnimate = "always" | "hover" | "never";
+export type LogoFocus = "center" | "left" | "right" | "top" | "bottom";
+/** mockups-gif-adaptativo · How a picture of the user's sits in the bar: «auto» looks at the first frame (dark edges: only its light; light: faded edges). */
+export type LogoBlend = "auto" | "fade" | "light" | "oval" | "frame";
+/** Most px the logo can be widened (44 px square → 240 px). */
+export const LOGO_EXTRA_MAX = 196;
+/** Name of the copy of the user's logo picture in NexSpace's data folder (the host writes it; nothing else is read). */
+export const LOGO_FILE = /^logo-[0-9a-f]{8,32}\.(?:png|jpe?g|webp|gif)$/;
+
+export const DEFAULT_ORDER: ModuleId[] = ["start", "logo", "categories", "apps", "media", "stats", "system", "clock"];
 
 export const DEFAULT_TASKBAR: TaskbarConfig = {
   mode: "classic",
@@ -98,6 +153,22 @@ export const DEFAULT_TASKBAR: TaskbarConfig = {
   modules: DEFAULT_ORDER.map((id) => ({ id, enabled: !MODULES[id].optional, variant: "full" })),
   startAction: "launcher",
   mediaArt: "thumbnail",
+  waves: "subtle",
+  playerExtra: 0,
+  playerPlace: "bar",
+  playerPull: true,
+  playerWidget: null,
+  widgetKind: "pill", // reproductor-v4 · the widget starts small: title with the lyrics in a small line under it
+  lyrics: true,
+  lyricsSource: "web", // «Automático»: the user's .lrc file if there is one, otherwise LRCLIB (chosen 2026-12-15)
+  lyricsFolder: null,
+  pointer: "liquid",
+  logoExtra: 0,
+  logoImage: null,
+  logoAnimate: "always",
+  logoFocus: "center",
+  logoBlend: "auto",
+  logoAura: true,
   grouping: "grouped",
   minimizeActive: true,
   labels: false,
@@ -150,6 +221,25 @@ export function normalizeTaskbar(raw: unknown): TaskbarConfig {
     modules,
     startAction: pick(r.startAction, ["launcher", "windows", "search"], d.startAction),
     mediaArt: pick(r.mediaArt, ["thumbnail", "cover"], d.mediaArt),
+    waves: pick(r.waves, ["off", "subtle", "vivid", "storm"], d.waves),
+    playerExtra: Math.round(clamp(r.playerExtra, -PLAYER_SHRINK_MAX, PLAYER_EXTRA_MAX, d.playerExtra)),
+    playerPlace: pick(r.playerPlace, ["bar", "widget"], d.playerPlace),
+    playerPull: r.playerPull !== false,
+    playerWidget:
+      r.playerWidget && typeof r.playerWidget === "object" && [r.playerWidget.x, r.playerWidget.y].every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 100000)
+        ? { x: Math.round(r.playerWidget.x), y: Math.round(r.playerWidget.y) }
+        : null,
+    widgetKind: pick(r.widgetKind, WIDGET_KINDS, d.widgetKind),
+    lyrics: r.lyrics !== false,
+    lyricsSource: pick(r.lyricsSource, ["lrc", "web"], d.lyricsSource),
+    lyricsFolder: typeof r.lyricsFolder === "string" && r.lyricsFolder.length > 2 && r.lyricsFolder.length < 1024 ? r.lyricsFolder : null,
+    pointer: pick(r.pointer, ["liquid", "light"], d.pointer),
+    logoExtra: clamp(r.logoExtra, 0, LOGO_EXTRA_MAX, d.logoExtra),
+    logoImage: typeof r.logoImage === "string" && LOGO_FILE.test(r.logoImage) ? r.logoImage : null,
+    logoAnimate: pick(r.logoAnimate, ["always", "hover", "never"], d.logoAnimate),
+    logoFocus: pick(r.logoFocus, ["center", "left", "right", "top", "bottom"], d.logoFocus),
+    logoBlend: pick(r.logoBlend, ["auto", "fade", "light", "oval", "frame"], d.logoBlend),
+    logoAura: typeof r.logoAura === "boolean" ? r.logoAura : d.logoAura,
     grouping: pick(r.grouping, ["grouped", "separate"], d.grouping),
     minimizeActive: r.minimizeActive !== false,
     labels: r.labels === true,
@@ -165,6 +255,21 @@ export const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerC
 export const baseName = (path: string) => (path.split("\\").pop() ?? path).replace(/\.exe$/i, "");
 
 /** Moves a module one place (reorder from the settings list). Pure. */
+/**
+ * 0.3.0-beta.3 · Places a module right before another one (null = at the end), as when the player is dragged to a
+ * gap of the bar. Hidden modules keep their places relative to the rest.
+ */
+export function placeModule(config: TaskbarConfig, id: ModuleId, before: ModuleId | null): TaskbarConfig {
+  if (id === before) return config;
+  const moving = config.modules.find((m) => m.id === id);
+  if (!moving) return config;
+  const rest = config.modules.filter((m) => m.id !== id);
+  const at = before == null ? rest.length : rest.findIndex((m) => m.id === before);
+  if (at < 0) return config;
+  const modules = [...rest.slice(0, at), moving, ...rest.slice(at)];
+  return modules.every((m, i) => m === config.modules[i]) ? config : { ...config, modules };
+}
+
 export function moveModule(config: TaskbarConfig, id: ModuleId, offset: -1 | 1): TaskbarConfig {
   const modules = [...config.modules];
   const i = modules.findIndex((m) => m.id === id);
@@ -223,19 +328,50 @@ export interface DockPlan {
   dropped: ModuleId[];
   /** Room left for the apps strip (px); below one icon the strip scrolls. */
   appsRoom: number;
+  /** Most the player can be widened here without squeezing the apps (0 when it cannot). */
+  playerRoom: number;
+  /** Most the player can be narrowed here (0 when it is not a horizontal «Completo» player). */
+  playerShrink: number;
+  /** mockups-estilos-logo · Most extra width the logo can have here (what it has plus what the apps can spare). */
+  logoRoom: number;
+  /** How far a bar that hugs its content grows past its «Ancho» to keep the player «Completo» (px). */
+  grown: number;
+  /** Modules shown smaller than their setting asks because there was no room (for the settings note). */
+  squeezed: ModuleId[];
 }
+
+/** Logo along a horizontal bar: its lens is as tall as the bar's content (square by default) plus the width it was given. */
+export const logoSize = (config: Pick<TaskbarConfig, "height" | "logoExtra">) => Math.max(28, config.height - 20) + 8 + Math.min(LOGO_EXTRA_MAX, Math.max(0, config.logoExtra ?? 0));
 
 /** Width of one app button for the given icon size. */
 export const appPitch = (icon: number) => icon + 22;
 
 /**
+ * Length of a module along a vertical bar (logical px): its buttons stacked (34 px each, 6 px apart; the start
+ * lens is 48 px). Measured on the bar, so the plan matches what is drawn and nothing spills out of the ends.
+ */
+export function columnSize(id: ModuleId, variant: Variant, config: Pick<TaskbarConfig, "clock">): number {
+  const full = variant === "full";
+  switch (id) {
+    case "start": return full ? 128 : 88; // start, search (+ organize)
+    case "media": return full ? 180 : 100; // cover, play (+ previous and next)
+    case "stats": return 80;
+    case "logo": return 52;
+    case "system": return 114; // network, volume, more (+ battery when there is one, in the slack)
+    case "clock": return full && config.clock.date ? 60 : 44; // time on two lines (+ short date)
+    default: return 0;
+  }
+}
+
+/**
  * Decides each module's variant for the available length. Essential modules (start, apps, clock) are never
  * hidden; the others compact first (lowest priority first) and then hide. The apps strip receives the rest and
  * scrolls when the windows do not fit, so icons are never squeezed.
- * In a vertical bar every module uses its compact form.
+ * A vertical bar follows the same settings (modules, order, variants, sizes): each module is measured along the
+ * column, and only what does not fit is compacted for this bar. The saved setting never changes.
  */
-export function planDock(config: TaskbarConfig, length: number, opts: { vertical?: boolean; categories?: number; apps?: number } = {}): DockPlan {
-  const { vertical = false, categories = 0, apps = 0 } = opts;
+export function planDock(config: TaskbarConfig, length: number, opts: { vertical?: boolean; categories?: number; apps?: number; /** Extra width the player was given by dragging its edge (default: the saved one). */ extra?: number; /** How much the bar itself may lengthen for a widened player (a bar that hugs its content). */ grow?: number } = {}): DockPlan {
+  const { vertical = false, categories = 0, apps = 0, extra: wanted = config.playerExtra ?? 0, grow = 0 } = opts;
   const pitch = appPitch(config.icon);
   // Room the open apps need before other modules may keep their full size: up to four icons (plus the scroll
   // arrows when there are more), never fewer than two.
@@ -243,26 +379,50 @@ export function planDock(config: TaskbarConfig, length: number, opts: { vertical
   const minApps = shown * pitch + (apps > shown ? 56 : 16);
   const active = config.modules.filter((m) => m.enabled);
   const size = (m: ModuleConfig, v: Variant) =>
-    m.id === "categories" ? Math.max(categories, 1) * (vertical ? 44 : pitch) + 8 : m.id === "apps" ? 0 : vertical ? 44 : m.id === "media" && v === "full" ? (config.mediaArt === "cover" ? (config.shape === "obsidian" ? 490 : 400) : MODULES.media.full + (config.shape === "obsidian" ? 30 : 0)) : MODULES[m.id][v];
-  const plan = active.map((m) => ({ id: m.id, variant: (vertical ? "compact" : m.variant) as Variant, size: 0 }));
+    m.id === "categories" ? Math.max(categories, 1) * pitch + 8 : m.id === "apps" ? 0 : vertical ? columnSize(m.id, v, config) : m.id === "media" && v === "full" ? (config.mediaArt === "cover" ? (config.shape === "obsidian" ? 490 : 400) : MODULES.media.full + (config.shape === "obsidian" ? 30 : 0)) : m.id === "logo" ? logoSize(config) : MODULES[m.id][v];
+  const plan = active.map((m) => ({ id: m.id, variant: m.variant, size: 0 }));
   const sepCost = config.gap + (config.separators ? 1 : 0);
-  const fixed = () => plan.reduce((s, p) => s + size(active.find((m) => m.id === p.id)!, p.variant), 0) + (plan.length - 1) * sepCost + 24;
+  const fixed = () => plan.reduce((s, p) => s + size(active.find((m) => m.id === p.id)!, p.variant), 0) + (plan.length - 1) * sepCost + (vertical ? 40 : 24);
   const dropped: ModuleId[] = [];
   const byPriority = [...plan].sort((a, b) => MODULES[a.id].priority - MODULES[b.id].priority);
+  // A «Completo» player is kept before anything that matters is compacted: the apps strip then scrolls sooner (room
+  // for two icons and its arrows instead of four) and a bar that hugs its content grows past its «Ancho» up to the
+  // screen. Only when even that is not enough does the player become compact.
+  const growRoom = vertical ? 0 : Math.max(0, grow);
+  const fewApps = Math.min(Math.max(apps, 1), 2) * pitch + (apps > 2 ? 56 : 16);
+  let keep = false;
+  const fits = () => length - fixed() >= minApps || (keep && length + growRoom - fixed() >= fewApps);
   for (const p of byPriority) {
-    if (length - fixed() >= minApps) break;
+    if (fits()) break;
+    if (p.id === "media" && p.variant === "full" && length + growRoom - fixed() >= fewApps) {
+      keep = true;
+      break;
+    }
     if (p.variant === "full" && MODULES[p.id].compact > 0) p.variant = "compact";
   }
   for (const p of byPriority) {
-    if (length - fixed() >= minApps) break;
+    if (fits()) break;
     if (!MODULES[p.id].essential) {
       plan.splice(plan.indexOf(p), 1);
       dropped.push(p.id);
     }
   }
-  const appsRoom = Math.max(0, length - fixed());
+  const grown = keep ? Math.max(0, Math.min(growRoom, fixed() + fewApps - length)) : 0;
+  const appsRoom = Math.max(0, length + grown - fixed());
   for (const p of plan) p.size = p.id === "apps" ? Math.min(appsRoom, Math.max(minApps, apps * pitch + 16)) : size(active.find((m) => m.id === p.id)!, p.variant);
-  return { modules: plan, dropped, appsRoom };
+  // A widened player grows inside the bar with the room the apps can spare (never pushing other modules out).
+  const player = plan.find((p) => p.id === "media");
+  // It takes the room the apps can spare and, in a bar that hugs its content, the length the bar may still grow.
+  const spare = Math.max(0, appsRoom - minApps);
+  const playerRoom = !vertical && player?.variant === "full" ? Math.min(PLAYER_EXTRA_MAX, spare + Math.max(0, grow - grown)) : 0;
+  // reproductor-v4 · …and it can also be made narrower than its normal size, down to PLAYER_MIN; the apps get that room.
+  const playerShrink = !vertical && player?.variant === "full" ? Math.min(PLAYER_SHRINK_MAX, Math.max(0, player.size - PLAYER_MIN)) : 0;
+  const extra = wanted >= 0 ? Math.min(wanted, playerRoom) : -Math.min(-wanted, playerShrink);
+  if (player && extra !== 0) player.size += extra;
+  const logo = plan.find((p) => p.id === "logo");
+  const logoRoom = !vertical && logo ? Math.min(LOGO_EXTRA_MAX, Math.max(0, config.logoExtra ?? 0) + Math.max(0, spare - Math.max(0, extra))) : 0;
+  const squeezed = plan.filter((p) => p.variant !== active.find((m) => m.id === p.id)!.variant).map((p) => p.id);
+  return { modules: plan, dropped, appsRoom: appsRoom - Math.min(extra, spare), playerRoom, playerShrink, logoRoom, grown, squeezed };
 }
 
 // ───────── Open windows ─────────

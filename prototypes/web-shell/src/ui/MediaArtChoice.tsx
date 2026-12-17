@@ -2,6 +2,8 @@
  * Apariencia › NexDock Taskbar › Reproducción: how the cover is shown. Each option is drawn by the real module with an
  * invented song, so what is seen is what the bar does. The examples talk to nobody and cannot be used.
  */
+import { playerMaterial } from "../taskbar/cover";
+import { systemDark } from "./appearance";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Circle, CircleCheck } from "lucide-react";
 import type { Ui } from "../bridge";
@@ -54,7 +56,7 @@ function Shot({ mode, look, ui }: { mode: MediaArt; look: Look; ui: Ui }) {
     <div className="nx-mediashot" ref={box} inert aria-hidden="true">
       <div className="nx-card glass nx-dock nx-taskbar" data-orientation="horizontal" data-layout="extended" style={{ ["--tb-h" as string]: "64px", ["--tb-gap" as string]: "8px" }}>
         <section className="nx-tb-module" data-module="media" data-variant="full">
-          <MediaModule media={SAMPLE} images={{ "art:sample": SAMPLE_COVER }} art={mode} variant="full" vertical={false} run={() => {}} />
+          <MediaModule media={SAMPLE} images={{ "art:sample": SAMPLE_COVER }} art={mode} variant="full" vertical={false} run={() => {}} material={playerMaterial(look, systemDark())} />
         </section>
       </div>
     </div>

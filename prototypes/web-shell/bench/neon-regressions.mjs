@@ -88,8 +88,8 @@ export async function neon(t) {
   const start = { glass: "neon", taskbar: { mode: "companion", shape: "classic", height: 72, mediaArt: "cover", pinned: [{ path: "C:\\Apps\\a.exe", name: "A" }] } };
   const settings = async (look) => {
     await open(`floating=organize&${ui(look)}`, 720, 600, ".nx-organizer");
-    await click('[role="tab"][id="tab-look"]');
-    await click("#look-taskbar");
+    await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
+    await click("#look-dock");
     await delay(250);
   };
   const marked = () => read(`[...document.querySelectorAll("[data-shape-option]")].filter(b => b.getAttribute("aria-checked") === "true").map(b => b.dataset.shapeOption).join()`);
@@ -107,22 +107,20 @@ export async function neon(t) {
   await pick("classic");
   const b = await saved();
   check("N3 ida y vuelta: solo cambia la forma", JSON.stringify({ ...a, shape: "classic" }) === JSON.stringify(b) && b.height === 72 && b.mediaArt === "cover" && b.pinned.length === 1, JSON.stringify(b));
-  // Con un borrador a medias, cambiar la forma no lo pierde ni lo guarda.
+  // 0.3.0-beta.3 · un solo apartado: al elegir «Clásico» (aunque sea en borrador) se ven las opciones del clásico y no
+  // las formas de la barra; «Cancelar» vuelve a la barra con su forma.
   await read(`[...document.querySelectorAll("button")].find(x => x.textContent.startsWith("Clásico")).click()`);
   await delay(150);
-  await pick("obsidian");
-  check("N3 con cambios pendientes: la forma se guarda y el resto sigue pendiente o se descarta al cancelar", (await saved()).shape === "obsidian" && (await saved()).mode === "companion");
+  check("N3 al elegir Clásico desaparecen las formas de la barra y aparecen las opciones del clásico", (await count("[data-shape-option]")) === 0 && (await read(`document.getElementById("nx-h-dock") !== null`)));
   await read(`[...document.querySelectorAll(".nx-look-bar button")].find(x => x.textContent.trim() === "Cancelar").click()`);
   await delay(200);
-  check("N3 «Cancelar» no deshace la forma", (await marked()) === "obsidian" && (await saved()).shape === "obsidian");
+  check("N3 «Cancelar» vuelve a la barra con su forma guardada", (await marked()) === "classic" && (await saved()).mode === "companion");
   await settings({ glass: "neon", taskbar: { mode: "classic" } });
-  check("N3 desde el modo Clásico ninguna está marcada y se explica", (await marked()) === "" && /modo Clásico/.test(await read(`document.querySelector("#nx-shape-note").textContent`)));
-  await pick("classic");
-  check("N3 desde el modo Clásico, elegir una pasa a la barra", (await saved()).mode === "companion" && (await marked()) === "classic");
+  check("N3 en modo Clásico no se ofrecen formas de barra (se eligen tras pasar a la barra)", (await count("[data-shape-option]")) === 0);
 
   // ───────── N4 · El acabado en Apariencia › Estilos ─────────
   await open(`floating=organize&${ui({ glass: "clear", theme: "light" })}`, 720, 600, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await read(`document.querySelector('[data-glass-option="neon"]').scrollIntoView({ block: "center" })`);
   await click('[data-glass-option="neon"]');
   await delay(200);

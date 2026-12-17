@@ -14,7 +14,7 @@ export async function bienvenida(t) {
 
   // ───────── Cuándo aparece ─────────
   await open("floating=organize", 720, 600, ".nx-organizer");
-  check("W1 sin primer inicio no hay bienvenida", (await count(".nx-welcome")) === 0 && (await count(".nx-tab")) === 6);
+  check("W1 sin primer inicio no hay bienvenida", (await count(".nx-welcome")) === 0 && (await count(".nx-tab")) === 3);
   await open("floating=dock", 420, 80, ".nx-dock");
   check("W1 NexDock no abre nada si no es el primer inicio", !(await calls()).some((c) => c.includes("organize")));
   await open(`floating=dock&ui=${PENDING}`, 420, 80, ".nx-dock");
@@ -61,12 +61,13 @@ export async function bienvenida(t) {
   check("W9 «Continuar» activa Taskbar sin tocar sus demás opciones", moded.taskbar.mode === "companion" && moded.taskbar.overlap === "aside" && moded.taskbar.fullscreen === "hide" && moded.taskbar.reserve === false && moded.theme === "light" && moded.welcome === "offer", JSON.stringify(moded.taskbar));
   check("W2 después ofrece el recorrido", (await count(".nx-welcome-offer")) === 1 && (await focused()) === "Empezar recorrido", await focused());
   await push("Saltar recorrido");
-  check("W2 se puede saltar el recorrido y queda por hecha", (await count(".nx-welcome, .nx-tour")) === 0 && (await count(".nx-tab")) === 6 && !("welcome" in (await stored())));
+  check("W2 se puede saltar el recorrido y queda por hecha", (await count(".nx-welcome, .nx-tour")) === 0 && (await count(".nx-tab")) === 3 && !("welcome" in (await stored())));
   await click("#tab-settings");
+  await click("#set-welcome");
   await delay(250);
   await push("Solo el recorrido");
   for (let i = 0; i < 8; i++) await push("Siguiente");
-  check("W9 con Taskbar, el recorrido explica Taskbar", /Taskbar \(experimental\)/.test(await title()) && (await read(`document.getElementById("look-taskbar").getAttribute("aria-current")`)) === "page", await title());
+  check("W9 con Taskbar, el recorrido explica Taskbar", /Taskbar \(experimental\)/.test(await title()) && (await read(`document.getElementById("look-dock").getAttribute("aria-current")`)) === "page", await title());
 
   // Sin el servicio de Windows no se finge que está activo.
   await open(`floating=organize&agent=dead&ui=${encodeURIComponent(JSON.stringify({ look: JSON.stringify({ welcome: "dock" }) }))}`, 720, 600, ".nx-organizer");
@@ -93,7 +94,7 @@ export async function bienvenida(t) {
   await click('[data-theme-option="light"]');
   await esc();
   const left = await stored();
-  check("W3 Esc conserva el tema, cierra y NexSpace sigue", left.theme === "dark" && !("welcome" in left) && (await count(".nx-welcome")) === 0 && (await count(".nx-tab")) === 6 && !(await calls()).some((c) => c.includes("dismiss")));
+  check("W3 Esc conserva el tema, cierra y NexSpace sigue", left.theme === "dark" && !("welcome" in left) && (await count(".nx-welcome")) === 0 && (await count(".nx-tab")) === 3 && !(await calls()).some((c) => c.includes("dismiss")));
   await first();
   await click('button[aria-label="Cerrar"]');
   await delay(300);
@@ -117,21 +118,22 @@ export async function bienvenida(t) {
     if (i === 8) await shot("w4-recorrido-nexdock", "busy");
     if (i < 9) await push("Siguiente");
   }
-  check("W4 recorre los diez pasos", seen.join() === "Contenedores,Añadir archivos y carpetas,Abrir y seleccionar,Tamaño y orden,Categorías,Perfiles,Búsqueda,Apariencia,NexDock clásico,Configuración", seen.join());
+  check("W4 recorre los diez pasos", seen.join() === "Contenedores,Añadir archivos y carpetas,Abrir y seleccionar,Tamaño y orden,Categorías,Perfiles,Búsqueda,Apariencia,NexDock clásico,Ajustes", seen.join());
   await push("Anterior");
   check("W4 «Anterior» vuelve", (await title()) === "NexDock clásico");
   await push("Siguiente");
   await push("Finalizar");
   check("W4 «Finalizar» lo cierra y quita el marco", (await count(".nx-tour, .nx-tour-ring")) === 0 && (await read(`localStorage.getItem("nx-tour-spot")`)) === null);
 
+  await click("#set-welcome");
   await push("Solo el recorrido");
   check("W5 se puede repetir solo el recorrido", (await title()) === "Contenedores" && (await read(`localStorage.getItem("nx-tour-spot")`)).startsWith("group:"));
-  await click("#tab-profiles");
+  await click(".nx-ws-profile");
   await delay(350);
   check("W5 si se abre otro apartado, el recorrido lo sigue", (await title()) === "Perfiles");
   await page.send("Emulation.setDeviceMetricsOverride", { width: 460, height: 420, deviceScaleFactor: 1, mobile: false });
   await delay(500);
-  const fit = await read(`(() => { const r = document.querySelector(".nx-tour-ring").getBoundingClientRect(), x = document.querySelector("#tab-profiles").getBoundingClientRect(), b = document.querySelector(".nx-tour .primary").getBoundingClientRect(); return { near: Math.abs(r.x + 2 - x.x) < 2 && Math.abs(r.width - 4 - x.width) < 2, reach: b.bottom <= innerHeight && b.right <= innerWidth, wide: document.documentElement.scrollWidth <= innerWidth }; })()`);
+  const fit = await read(`(() => { const r = document.querySelector(".nx-tour-ring").getBoundingClientRect(), x = document.querySelector(".nx-ws-profile").getBoundingClientRect(), b = document.querySelector(".nx-tour .primary").getBoundingClientRect(); return { near: Math.abs(r.x + 2 - x.x) < 2 && Math.abs(r.width - 4 - x.width) < 2, reach: b.bottom <= innerHeight && b.right <= innerWidth, wide: document.documentElement.scrollWidth <= innerWidth }; })()`);
   check("W5 al cambiar el tamaño el marco sigue al control y los botones caben", fit.near && fit.reach && fit.wide, JSON.stringify(fit));
   await shot("w5-recorrido-estrecho", "busy");
   await esc();
@@ -140,6 +142,7 @@ export async function bienvenida(t) {
   // ───────── Repetir desde Configuración; un tema guardado se respeta ─────────
   await open(`floating=organize&ui=${encodeURIComponent(JSON.stringify({ look: JSON.stringify({ v: 1, theme: "light", preset: "frosted", opacity: 70 }) }))}`, 720, 600, ".nx-organizer");
   await click("#tab-settings");
+  await click("#set-welcome");
   await delay(300);
   await push("Volver a ver la bienvenida");
   check("W6 «Volver a ver la bienvenida» parte del tema guardado", /Claro · Frosted Glass.*el actual/.test(await says(".nx-welcome-bar [role=status]")), await says(".nx-welcome-bar [role=status]"));

@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { adaptiveVars, type WallPalette } from "../engine/wallpaper";
+import { useWallpaperPalette } from "./wallpaper";
 import { invoke } from "@tauri-apps/api/core";
 import { contrast, ensureContrast, parseHex, readableInk, toHex } from "../engine/color";
 import { AUTO_DENSITY, PRESETS, effectiveLook, lookTokens, normalizeLook, platePad, tilePadTop, tileSpec, type Effective, type Look, type TokenResult } from "../engine/look";
@@ -66,7 +68,7 @@ export type Scope = { kind: "global" | "dock" | "container"; id?: string };
 
 /** Every inline variable the look may set; cleared when the system takes over (high contrast). */
 const TOKEN_KEYS = new Set<string>();
-const DATA_KEYS = ["preset", "glass", "theme", "icons", "labels", "header", "indicators", "lookMotion", "neon", "min"] as const;
+const DATA_KEYS = ["preset", "glass", "theme", "icons", "labels", "header", "indicators", "lookMotion", "neon", "min", "pointer"] as const;
 
 const media = (q: string) => typeof matchMedia === "function" && matchMedia(q).matches;
 export const systemDark = () => !media("(prefers-color-scheme: light)");
@@ -127,7 +129,21 @@ function paintTiles(target: HTMLElement, effective: Effective) {
 }
 
 /** Applies the user's presentation choices to the document. Idempotent and cheap. */
-export function applyAppearance(ui: Ui | undefined = DEFAULT_UI, root: HTMLElement = document.documentElement, report?: NativeReport, scope: Scope = { kind: "global" }, lookOverride?: Look): Applied {
+/** mockups-gif-adaptativo · the colours of the wallpaper (ui/adaptive.css paints them over the style). */
+const WALL_KEYS = new Set<string>();
+function paintWall(root: HTMLElement, wall: { palette: WallPalette; strength: number } | undefined) {
+  const vars = wall ? adaptiveVars(wall.palette, wall.strength) : {};
+  for (const k of WALL_KEYS) if (!(k in vars)) root.style.removeProperty(k);
+  for (const [k, v] of Object.entries(vars)) {
+    WALL_KEYS.add(k);
+    root.style.setProperty(k, v);
+  }
+  if (wall) {
+    root.dataset.wall = wall.palette.accent ? "on" : "grey";
+  } else delete root.dataset.wall;
+}
+
+export function applyAppearance(ui: Ui | undefined = DEFAULT_UI, root: HTMLElement = document.documentElement, report?: NativeReport, scope: Scope = { kind: "global" }, lookOverride?: Look, wall?: { palette: WallPalette; strength: number }): Applied {
   const value = { ...DEFAULT_UI, ...ui };
   const look = lookOverride ?? normalizeLook(value.look, value);
   const effective = effectiveLook(look, scope);
@@ -146,8 +162,11 @@ export function applyAppearance(ui: Ui | undefined = DEFAULT_UI, root: HTMLEleme
   root.dataset.motion = effective.motion === "reduced" ? "reduced" : "system";
   paintTiles(root, effective);
   const dark = effective.theme === "system" ? systemDark() : effective.theme === "dark";
-  const tokens = forcedColors ? undefined : lookTokens(effective, { dark, material: resolved.material, reduceMotion: media("(prefers-reduced-motion: reduce)"), dense: scope.kind === "global" }, globalAccent(value));
+  // High contrast: the wallpaper's colours are not used (system colours win).
+  const adaptive = forcedColors ? undefined : wall;
+  const tokens = forcedColors ? undefined : lookTokens(effective, { dark, material: resolved.material, reduceMotion: media("(prefers-reduced-motion: reduce)"), dense: scope.kind === "global", wall: adaptive }, globalAccent(value));
   paint(root, tokens);
+  paintWall(root, adaptive);
   if (forcedColors) {
     const colours = accentColours(value.accent);
     root.style.setProperty("--accent", colours.accent);
@@ -189,21 +208,41 @@ async function requestNative(on: boolean): Promise<NativeReport | undefined> {
  * the host confirms DWM applied it; when leaving native the CSS glass comes back first and DWM is cleared after,
  * so the window is never left without a surface. Re-evaluates when Windows changes transparency or contrast.
  */
-export function useAppearance(ui: Ui | undefined, scope: Scope = { kind: "global" }, draft?: Look) {
+export function useAppearance(ui: Ui | undefined, scope: Scope = { kind: "global" }, draft?: Look, adaptive = false) {
   const [state, setState] = useState<{ resolved: Applied; report?: NativeReport }>();
-  const key = JSON.stringify([ui ?? null, scope, draft ?? null]);
+  // mockups-gif-adaptativo · NexDock and the containers (`adaptive`) take the wallpaper's colours when it is on.
+  const wallCfg = useMemo(() => (adaptive ? normalizeLook({ ...DEFAULT_UI, ...ui }.look, { ...DEFAULT_UI, ...ui }).wallpaper : null), [adaptive, ui?.look]);
+  const palette = useWallpaperPalette(wallCfg);
+  const wall = palette && wallCfg ? { palette, strength: wallCfg.strength } : undefined;
+  const shownWall = useRef<string>("");
+  const key = JSON.stringify([ui ?? null, scope, draft ?? null, wall ?? null]);
   useEffect(() => {
     let live = true;
     const root = document.documentElement;
+    // A new palette (not the first one) fades in over 1.2 s: a cross-fade of the whole window (opacity only).
+    const wallKey = wall ? JSON.stringify(wall) : "";
+    const fade = !!shownWall.current && !!wallKey && wallKey !== shownWall.current;
+    shownWall.current = wallKey;
     async function sync() {
-      let resolved = applyAppearance(ui, root, lastReport, scope, draft);
+      const first = () => applyAppearance(ui, root, lastReport, scope, draft, wall);
+      let resolved: Applied;
+      const start = (document as Document & { startViewTransition?: (cb: () => void) => unknown }).startViewTransition;
+      if (fade && start && !media("(prefers-reduced-motion: reduce)") && root.dataset.motion !== "reduced") {
+        let applied: Applied | undefined;
+        root.dataset.wallFade = "";
+        const t = start.call(document, () => void (applied = first())) as { finished?: Promise<unknown>; updateCallbackDone?: Promise<unknown> };
+        void t.finished?.finally(() => delete root.dataset.wallFade).catch(() => {});
+        await t.updateCallbackDone?.catch(() => {});
+        if (!live) return;
+        resolved = applied ?? first();
+      } else resolved = first();
       if (resolved.wantsNative) {
         const report = await requestNative(true);
         if (!live) return;
         lastReport = report ?? { active: false, support: { native: false, reason: "host" } };
-        resolved = applyAppearance(ui, root, lastReport, scope, draft);
+        resolved = applyAppearance(ui, root, lastReport, scope, draft, wall);
       } else if (lastReport?.active) {
-        resolved = applyAppearance(ui, root, undefined, scope, draft);
+        resolved = applyAppearance(ui, root, undefined, scope, draft, wall);
         lastReport = await requestNative(false);
       }
       if (live) setState({ resolved, report: lastReport });

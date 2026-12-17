@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Eye, EyeOff, Folder, FileText, LayoutGrid, LocateFixed, Palette, RefreshCw, Search, SearchX, Settings2, Shapes, Users, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Clock, Compass, Cpu, Eye, EyeOff, Folder, FileText, LayoutGrid, LifeBuoy, Link2, LocateFixed, Palette, Power, RefreshCw, Search, SearchX, Settings2, Shapes, SlidersHorizontal, StickyNote, Timer, Users, X } from "lucide-react";
+import { DESK_KINDS, DESK_WIDGETS, listDeskWidgets, setDeskWidget, type DeskKind } from "./widgets/desk";
 import {
   DEFAULT_UI,
   native,
@@ -11,12 +12,14 @@ import {
   type Ui,
 } from "./bridge";
 import { useAppearance } from "./ui/appearance";
-import { AppearancePanel, confirmTaskbar, isDirty, type SectionId } from "./ui/AppearancePanel";
+import { AppearancePanel, confirmTaskbar, isDirty, SECTIONS as LOOK_SECTIONS, SECTION_WORDS, type LookView } from "./ui/AppearancePanel";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
 import { UpdatesSection } from "./ui/UpdatesSection";
+import { LogsTab } from "./ui/LogsTab";
 import { DockStep, ThemeStep, TourCard, TourOffer, type WelcomeStage } from "./ui/Welcome";
 import { setSpot } from "./ui/tour";
 import { tourSteps, stepForTab } from "./engine/tour";
+import { fold } from "./engine/text";
 import type { TaskbarMode } from "./engine/taskbar";
 import { OPEN_TAB_KEY } from "./Dock";
 import { STANDARD_SIZE } from "./engine/layout";
@@ -33,20 +36,75 @@ const FRAME_TEXT: Record<FrameClass, string> = { compact: "Compacto", standard: 
 /** The previous positions survive closing the organizer (each window has its own sessionStorage; localStorage is shared). */
 const UNDO_KEY = "nx-arrange-undo";
 
-const TABS = [
-  { id: "search", name: "Buscar", icon: <Search /> },
-  { id: "containers", name: "Contenedores", icon: <LayoutGrid /> },
-  { id: "categories", name: "Categorías", icon: <Shapes /> },
-  { id: "profiles", name: "Perfiles", icon: <Users /> },
+/**
+ * widgets-v2 (aprobado 2026-12-17) · De siete pestañas a tres secciones: Mi espacio (contenedores, categorías y
+ * widgets), Apariencia y Ajustes (perfiles, bienvenida, actualizaciones, ayuda y diagnóstico, y «Cerrar NexSpace»).
+ * La búsqueda queda arriba, siempre a mano (Ctrl+K), y encuentra elementos, contenedores y ajustes. Los nombres de las
+ * pestañas de antes siguen sirviendo para abrir un sitio concreto (desde NexDock, un contenedor o el recorrido).
+ */
+const SECTIONS = [
+  { id: "space", name: "Mi espacio", icon: <LayoutGrid /> },
   { id: "look", name: "Apariencia", icon: <Palette /> },
-  { id: "settings", name: "Configuración", icon: <RefreshCw /> },
+  { id: "settings", name: "Ajustes", icon: <SlidersHorizontal /> },
 ] as const;
-type TabId = (typeof TABS)[number]["id"];
+type Section = (typeof SECTIONS)[number]["id"];
+type SpaceView = "containers" | "categories" | "widgets";
+type SettingsView = "home" | "profiles" | "welcome" | "updates" | "help";
+const TAB_IDS = ["search", "containers", "categories", "widgets", "profiles", "look", "settings", "logs"] as const;
+type TabId = (typeof TAB_IDS)[number];
+const SETTINGS_PAGES: Array<{ id: Exclude<SettingsView, "home">; dom: string; name: string; text: string; icon: React.ReactNode }> = [
+  { id: "profiles", dom: "tab-profiles", name: "Perfiles", text: "Espacios distintos, cada uno con sus contenedores y su apariencia", icon: <Users /> },
+  { id: "welcome", dom: "set-welcome", name: "Bienvenida y recorrido", text: "Vuelve a ver la presentación de NexSpace", icon: <Compass /> },
+  { id: "updates", dom: "set-updates", name: "Actualizaciones", text: "Busca versiones nuevas e instálalas cuando quieras", icon: <RefreshCw /> },
+  { id: "help", dom: "tab-logs", name: "Ayuda y diagnóstico", text: "Recuperar ventanas, registros e informe de errores", icon: <LifeBuoy /> },
+];
 
 export function Organizer() {
   const sh = useShell();
   const [data, setData] = useState<Manifest>();
-  const [tab, setTab] = useState<TabId>("containers");
+  const [where, setWhere] = useState<{ section: Section; space: SpaceView; settings: SettingsView }>({ section: "space", space: "containers", settings: "home" });
+  const [query, setQuery] = useState("");
+  const [searching, setSearching] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  // The old tab names still say where to go (NexDock, a container, the tour): «tab» is derived from where we are.
+  const tab: TabId = searching
+    ? "search"
+    : where.section === "look"
+      ? "look"
+      : where.section === "space"
+        ? where.space
+        : where.settings === "profiles"
+          ? "profiles"
+          : where.settings === "help"
+            ? "logs"
+            : "settings";
+  function setTab(t: TabId) {
+    if (t === "search") {
+      setSearching(true);
+      requestAnimationFrame(() => searchInput.current?.focus());
+      return;
+    }
+    setSearching(false);
+    setQuery("");
+    if (t === "look") setWhere((w) => ({ ...w, section: "look" }));
+    else if (t === "containers" || t === "categories" || t === "widgets") setWhere((w) => ({ ...w, section: "space", space: t }));
+    else setWhere((w) => ({ ...w, section: "settings", settings: t === "profiles" ? "profiles" : t === "logs" ? "help" : "home" }));
+  }
+  /** What the search at the top finds of NexSpace itself, besides the references. */
+  const places: Place[] = [
+    ...SETTINGS_PAGES.map((p) => ({ name: p.name, where: "Ajustes", words: p.text, go: () => { setSearching(false); setWhere((w) => ({ ...w, section: "settings" as const, settings: p.id })); } })),
+    { name: "Cerrar NexSpace", where: "Ajustes", words: "salir quit apagar", go: () => goSection("settings") },
+    { name: "Widgets del escritorio", where: "Mi espacio", words: "reloj temporizador enfoque pomodoro equipo cpu memoria disco accesos nota", go: () => setTab("widgets") },
+    ...DESK_KINDS.map((k) => ({ name: DESK_WIDGETS[k].name, where: "Mi espacio › Widgets", words: DESK_WIDGETS[k].text, go: () => setTab("widgets") })),
+    { name: "Contenedores", where: "Mi espacio", words: "tamaños ordenar organizar", go: () => setTab("containers") },
+    { name: "Categorías", where: "Mi espacio", words: "reglas extensiones tipos", go: () => setTab("categories") },
+    ...LOOK_SECTIONS.map((s) => ({ name: s.name, where: "Apariencia", words: SECTION_WORDS[s.id], go: () => { setSection(s.id); setTab("look"); } })),
+  ];
+  const goSection = (s: Section) => {
+    setSearching(false);
+    setQuery("");
+    setWhere((w) => ({ ...w, section: s, settings: s === "settings" ? "home" : w.settings }));
+  };
   const [link, setLink] = useState("");
   const ready = useRef(false);
 
@@ -71,7 +129,7 @@ export function Organizer() {
   const ui = data?.ui ?? DEFAULT_UI;
   // Appearance draft: this window shows it live; other windows change only on «Aplicar».
   const [draft, setDraft] = useState<Ui>();
-  const [section, setSection] = useState<SectionId>("styles");
+  const [section, setSection] = useState<LookView>("simple");
   const [lookContainer, setLookContainer] = useState<string | null>(null);
   const dirty = isDirty(ui, draft);
   // Welcome (theme, NexDock, offer of a tour) and step of the tour. Its drafts are its own: they never mix with Apariencia's.
@@ -81,7 +139,8 @@ export function Organizer() {
   const [trial, setTrial] = useState<Ui>();
   const [saving, setSaving] = useState(false);
   const [tour, setTour] = useState<number>();
-  const look = useAppearance((welcome ? trial : draft) ?? data?.ui);
+  // The Workspace takes the wallpaper's colours too (asked by the user on 2026-12-16), like NexDock and the containers.
+  const look = useAppearance((welcome ? trial : draft) ?? data?.ui, undefined, undefined, true);
   const current = useMemo(() => normalizeLook(ui.look, ui), [ui]);
   const mark = data ? current.welcome : undefined;
   const steps = useMemo(() => tourSteps(current.taskbar.mode), [current.taskbar.mode]);
@@ -192,9 +251,11 @@ export function Organizer() {
   useEffect(() => {
     const read = () => {
       const [wanted, extra] = localStorage.getItem(OPEN_TAB_KEY)?.split(":") ?? [];
-      if (wanted && TABS.some((t) => t.id === wanted)) {
+      if (wanted && (TAB_IDS as readonly string[]).includes(wanted)) {
         setTab(wanted as TabId);
         // "look:<containerId>:<time>" comes from a container's «Apariencia de este contenedor…».
+        // "look:nexdock:<time>" comes from the bar's own menu («Personalizar NexDock…»).
+        if (wanted === "look" && (extra === "nexdock" || extra === "simple")) setSection(extra);
         if (wanted === "look" && extra && /^[0-9a-f-]{8,}$/i.test(extra)) {
           setSection("containers");
           setLookContainer(extra);
@@ -211,15 +272,24 @@ export function Organizer() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // Ctrl+K: the search at the top, from anywhere in the window.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !welcome) {
+        e.preventDefault();
+        return setTab("search");
+      }
       if (e.key !== "Escape") return;
       e.preventDefault();
       if (sh.form) sh.setForm(undefined);
+      else if (searching) {
+        setQuery("");
+        setSearching(false);
+      }
       else if (welcome || tour !== undefined) endWelcome();
       else close();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [sh.form, dirty, welcome, tour, data, saving]);
+  }, [sh.form, dirty, welcome, tour, data, saving, searching]);
 
   /** Closing with pending appearance changes asks first; discarding leaves nothing persisted. */
   function close() {
@@ -253,17 +323,25 @@ export function Organizer() {
       // previous values and, once applied, undid the change just made.
       if (op === "setUi") setData(await request<Manifest>("manifest", {}));
     });
+  // The window is moved by its header (the host keeps the held point under the cursor and the window on screen).
+  const moveHandlers = useWindowMove();
   const rename = (title: string, current: string, op: string, fields: Fields) =>
     sh.ask({ title, value: current, confirm: "Guardar", apply: (name) => act(op, { ...fields, name }) });
   const remove = (title: string, op: string, fields: Fields) => sh.ask({ title, confirm: "Quitar", apply: () => act(op, fields) });
 
   return (
-    <main className={"nx-card glass nx-organizer organizer" + (tab === "look" ? " is-look" : "")}>
-      <header className="nx-head">
+    <main className={"nx-card glass nx-organizer organizer nx-ws" + (tab === "look" ? " is-look" : "") + (tab === "logs" ? " is-logs" : "")}
+      data-section={where.section} data-layout={welcome ? undefined : "sections"} data-searching={searching ? "" : undefined}>
+      <header className="nx-head" {...moveHandlers} style={{ cursor: "grab", touchAction: "none" }} title="Arrastra para mover la ventana">
         <span className="nx-mark-box" aria-hidden="true">
           <Settings2 className="nx-mark" aria-hidden="true" />
         </span>
         <h1 className="nx-title">Espacio de trabajo</h1>
+        {!welcome && (
+          <button type="button" className="nx-btn nx-ws-find" id="tab-search" aria-pressed={searching} title="Buscar elementos, contenedores y ajustes (Ctrl+K)" onClick={() => setTab("search")}>
+            <Search aria-hidden="true" /> Buscar <kbd>Ctrl K</kbd>
+          </button>
+        )}
         <Button name="Cerrar" className="nx-tool" action={close}>
           <X />
         </Button>
@@ -277,73 +355,105 @@ export function Organizer() {
       )}
       {welcome === "offer" && <TourOffer steps={steps.length} onBack={() => setWelcome("dock")} onStart={() => goStep(0)} onSkip={() => endWelcome()} />}
       {!welcome && <nav className="nx-tabs" role="tablist" aria-label="Secciones">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            id={"tab-" + t.id}
-            aria-selected={tab === t.id}
-            aria-controls="nx-panel"
-            className="nx-tab"
-            title={t.name}
-            aria-label={t.name}
-            onClick={() => setTab(t.id)}
-            onKeyDown={(e) => {
-              const at = TABS.findIndex((x) => x.id === tab);
-              if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-                const next = TABS[(at + (e.key === "ArrowRight" ? 1 : -1) + TABS.length) % TABS.length].id;
-                setTab(next);
-                requestAnimationFrame(() => document.getElementById("tab-" + next)?.focus());
-              }
-            }}
-          >
+        {SECTIONS.map((t) => (
+          <button key={t.id} type="button" role="tab" id={"tab-" + t.id} aria-selected={!searching && where.section === t.id} aria-controls="nx-panel"
+            className="nx-tab" title={t.name} aria-label={t.name} onClick={() => goSection(t.id)}>
             {t.icon}
             <span className="nx-tab-name">{t.name}</span>
             {t.id === "look" && dirty && <span className="nx-pending" aria-label="cambios sin aplicar" />}
           </button>
         ))}
-      </nav>}
-      {!welcome && <section id="nx-panel" className="nx-panelbody" role="tabpanel" aria-labelledby={"tab-" + tab}>
-        {!data && !sh.error && <p role="status">Cargando biblioteca…</p>}
-        {data && tab === "search" && <SearchTab data={data} act={act} sh={sh} />}
-        {data && tab === "containers" && <ContainersTab data={data} act={act} sh={sh} rename={rename} />}
-        {data && tab === "categories" && (
-          <CategoriesTab data={data} act={act} sh={sh} rename={rename} remove={remove} link={link} setLink={setLink} />
+        <span className="nx-ws-grow" />
+        {data && (
+          <button type="button" className="nx-ws-profile" title="Cambiar de perfil" aria-label={"Perfil: " + (data.profiles.find((p) => p.id === data.profile)?.name ?? "") + ". Cambiar de perfil"}
+            onClick={() => { setSearching(false); setWhere((w) => ({ ...w, section: "settings", settings: "profiles" })); }}>
+            <i aria-hidden="true">{(data.profiles.find((p) => p.id === data.profile)?.name ?? "?").trim().charAt(0).toUpperCase()}</i>
+            <span>{data.profiles.find((p) => p.id === data.profile)?.name}<small>Cambiar de perfil</small></span>
+          </button>
         )}
-        {data && tab === "profiles" && <ProfilesTab data={data} act={act} sh={sh} rename={rename} />}
-        {data && tab === "look" && (
+      </nav>}
+      {!welcome && <section id="nx-panel" className="nx-panelbody" role="tabpanel">
+        {!data && !sh.error && <p role="status">Cargando biblioteca…</p>}
+        {data && searching && <SearchTab data={data} act={act} sh={sh} places={places} />}
+        {data && !searching && where.section === "space" && (
+          <>
+            <div className="nx-ws-page">
+              <div>
+                <h2>Mi espacio</h2>
+                <p>{where.space === "widgets" ? "Piezas pequeñas que viven en el escritorio, fuera de los contenedores." : where.space === "categories" ? "Grupos automáticos por tipo de archivo, con sus reglas." : "Tus contenedores del perfil activo. Son referencias: los archivos siguen donde están."}</p>
+              </div>
+            </div>
+            <span className="nx-seg nx-ws-views" role="tablist" aria-label="Mi espacio">
+              {([["containers", "Contenedores"], ["categories", "Categorías"], ["widgets", "Widgets"]] as const).map(([id, name]) => (
+                <button key={id} type="button" role="tab" id={"tab-" + id} aria-selected={where.space === id} aria-checked={where.space === id} title={name} onClick={() => setTab(id)}>{name}</button>
+              ))}
+            </span>
+            {where.space === "containers" && <ContainersTab data={data} act={act} sh={sh} rename={rename} />}
+            {where.space === "categories" && <CategoriesTab data={data} act={act} sh={sh} rename={rename} remove={remove} link={link} setLink={setLink} />}
+            {where.space === "widgets" && <WidgetsTab sh={sh} />}
+          </>
+        )}
+        {data && !searching && where.section === "look" && (
           <AppearancePanel data={data} saved={ui} draft={draft} setDraft={setDraft} act={act} sh={sh} report={look?.report}
             fallback={look?.resolved.fallback ?? null} compensated={!!look?.resolved.tokens?.compensated} alpha={look?.resolved.tokens?.alpha ?? 1}
             section={section} setSection={setSection} container={lookContainer} setContainer={setLookContainer} />
         )}
-        {tab === "settings" && (
+        {!searching && where.section === "settings" && where.settings === "home" && (
           <>
-            <div className="nx-group">
-              <h3>Bienvenida y recorrido</h3>
-              <p className="nx-note" style={{ margin: 0 }}>Elige el tema otra vez y recorre las partes principales. Tu configuración se conserva.</p>
-              <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
-                <button type="button" className="nx-btn" id="nx-welcome-again" onClick={replay}>
-                  Volver a ver la bienvenida
-                </button>
-                <button type="button" className="nx-btn" onClick={() => goStep(0)}>
-                  Solo el recorrido
-                </button>
+            <div className="nx-ws-page">
+              <div>
+                <h2>Ajustes</h2>
+                <p>Lo que no es de apariencia: perfiles, ayuda y el cierre de NexSpace.</p>
               </div>
             </div>
-            <UpdatesSection sh={sh} />
+            <div className="nx-ws-rows">
+              {SETTINGS_PAGES.map((p) => (
+                <button key={p.id} type="button" id={p.dom} className="nx-ws-row" onClick={() => setWhere((w) => ({ ...w, settings: p.id }))}>
+                  <span className="nx-ws-ico" aria-hidden="true">{p.icon}</span>
+                  <span className="nx-ws-tx"><b>{p.name}</b><small>{p.text}</small></span>
+                  <ChevronRight aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <div className="nx-ws-rows nx-ws-quit">
+              <div className="nx-ws-row">
+                <span className="nx-ws-ico" aria-hidden="true"><Power /></span>
+                <span className="nx-ws-tx"><b>Cerrar NexSpace</b><small>Cierra NexDock, los contenedores y los widgets hasta que vuelvas a abrirlo. No se borra nada.</small></span>
+                <button type="button" className="nx-btn" id="nx-quit" onClick={() => sh.run(() => native("quit"))}>Cerrar</button>
+              </div>
+            </div>
+          </>
+        )}
+        {!searching && where.section === "settings" && where.settings !== "home" && (
+          <>
+            <button type="button" className="nx-ws-back" onClick={() => setWhere((w) => ({ ...w, settings: "home" }))}><ChevronLeft aria-hidden="true" />Ajustes</button>
+            <div className="nx-ws-page">
+              <div><h2>{SETTINGS_PAGES.find((p) => p.id === where.settings)?.name}</h2></div>
+              {where.settings === "help" && (
+                <button type="button" className="nx-btn" title="Trae de vuelta a la pantalla los contenedores y NexDock si alguno quedó fuera de la vista" onClick={() => sh.run(() => native("recover"))}>
+                  Recuperar ventanas
+                </button>
+              )}
+            </div>
+            {where.settings === "profiles" && data && <ProfilesTab data={data} act={act} sh={sh} rename={rename} />}
+            {where.settings === "welcome" && (
+              <div className="nx-group">
+                <h3>Bienvenida y recorrido</h3>
+                <p className="nx-note" style={{ margin: 0 }}>Elige el tema otra vez y recorre las partes principales. Tu configuración se conserva.</p>
+                <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
+                  <button type="button" className="nx-btn" id="nx-welcome-again" onClick={replay}>Volver a ver la bienvenida</button>
+                  <button type="button" className="nx-btn" onClick={() => goStep(0)}>Solo el recorrido</button>
+                </div>
+              </div>
+            )}
+            {where.settings === "updates" && <UpdatesSection sh={sh} />}
+            {where.settings === "help" && (
+              <LogsTab sh={sh} look={current} ui={ui} />
+            )}
           </>
         )}
       </section>}
       {!welcome && tour !== undefined && <TourCard steps={steps} step={tour} onStep={goStep} onEnd={() => endWelcome()} />}
-      {!welcome && <footer className="nx-foot">
-        <button type="button" className="nx-btn" onClick={() => sh.run(() => native("recover"))}>
-          Recuperar ventanas
-        </button>
-        <button type="button" className="nx-btn" onClick={() => sh.run(() => native("quit"))}>
-          Salir
-        </button>
-      </footer>}
       {sh.dialog}
       {sh.toasts}
       {sh.error && (
@@ -361,7 +471,9 @@ type Act = (op: string, fields?: Fields & { category?: boolean }) => Promise<voi
 type Rename = (title: string, current: string, op: string, fields: Fields) => void;
 
 /* ───────── Búsqueda global ───────── */
-function SearchTab({ data, act, sh }: { data: Manifest; act: Act; sh: Shell }) {
+/** Something of NexSpace itself that the search finds by name (a section, a setting, a widget). */
+type Place = { name: string; where: string; words: string; go: () => void };
+function SearchTab({ data, act, sh, places = [] }: { data: Manifest; act: Act; sh: Shell; places?: Place[] }) {
   const [query, setQuery] = useState("");
   const [hidden, setHidden] = useState(false);
   const [result, setResult] = useState<GlobalResult>();
@@ -392,8 +504,8 @@ function SearchTab({ data, act, sh }: { data: Manifest; act: Act; sh: Shell }) {
           autoFocus
           value={query}
           maxLength={128}
-          aria-label="Buscar en todos los contenedores"
-          placeholder="Buscar en todos los contenedores de NexSpace"
+          aria-label="Buscar elementos, contenedores y ajustes"
+          placeholder="Buscar elementos, contenedores y ajustes"
           onChange={(e) => setQuery(e.target.value)}
         />
         {query && (
@@ -407,6 +519,21 @@ function SearchTab({ data, act, sh }: { data: Manifest; act: Act; sh: Shell }) {
         <span className="grow">Incluir contenedores ocultos</span>
         <span className="nx-result-owner">Perfil: {profileName}</span>
       </label>
+      {query.trim() && places.some((p) => fold(p.name + " " + p.words).includes(fold(query.trim()))) && (
+        <div className="nx-hits nx-ws-setting-hits" role="list" aria-label="Ajustes y secciones">
+          {places.filter((p) => fold(p.name + " " + p.words).includes(fold(query.trim()))).slice(0, 4).map((p) => (
+            <div className="nx-hit" role="listitem" key={"place-" + p.name}>
+              <button type="button" className="nx-open" onClick={p.go}>
+                <SlidersHorizontal className="nx-art" aria-hidden="true" />
+                <span className="nx-texts">
+                  <span><Highlighted text={p.name} query={query} /></span>
+                  <span className="nx-result-owner">{p.where}</span>
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {!query.trim() && (
         <EmptyState
           icon={<Search />}
@@ -842,6 +969,36 @@ function CategoriesTab({
   );
 }
 
+/* ───────── Mi espacio › Widgets (widgets-v2) ───────── */
+const DESK_ICONS: Record<DeskKind, React.ReactNode> = { clock: <Clock />, timer: <Timer />, stats: <Cpu />, links: <Link2 />, note: <StickyNote /> };
+function WidgetsTab({ sh }: { sh: Shell }) {
+  const [on, setOn] = useState<DeskKind[] | null>(null);
+  useEffect(() => {
+    const read = () => void listDeskWidgets().then((r) => setOn(r.on)).catch(() => setOn([]));
+    read();
+    addEventListener("nx-widgets", read);
+    return () => removeEventListener("nx-widgets", read);
+  }, []);
+  return (
+    <section className="nx-ws-rows" aria-label="Widgets del escritorio">
+      <p className="nx-note" style={{ margin: "0 0 4px" }}>Cada widget es una pieza de vidrio pequeña. Muévelo arrastrándolo; su menú de clic derecho tiene sus opciones.</p>
+      {DESK_KINDS.map((k) => {
+        const checked = !!on?.includes(k);
+        return (
+          <div key={k} className="nx-ws-row" id={"widget-row-" + k}>
+            <span className="nx-ws-ico" aria-hidden="true">{DESK_ICONS[k]}</span>
+            <span className="nx-ws-tx"><b>{DESK_WIDGETS[k].name}</b><small>{DESK_WIDGETS[k].text}</small></span>
+            <span className="nx-ws-tag">{DESK_WIDGETS[k].data}</span>
+            <button type="button" role="switch" className="nx-switch" aria-label={"Poner " + DESK_WIDGETS[k].name + " en el escritorio"} aria-checked={checked} disabled={on === null}
+              onClick={() => sh.run(async () => setOn((await setDeskWidget(k, !checked)).on))} />
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+
 /* ───────── Perfiles ───────── */
 function ProfilesTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh: Shell; rename: Rename }) {
   return (
@@ -871,3 +1028,29 @@ function ProfilesTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh: 
   );
 }
 
+
+/** Dragging the Espacio de trabajo by its header, like a container's (buttons in the header keep their click). */
+function useWindowMove() {
+  const drag = useRef<number | null>(null);
+  const queue = useRef(Promise.resolve<unknown>(null));
+  const busy = useRef(false);
+  const send = (phase: string) => (queue.current = queue.current.then(() => invoke("frame", { phase, resize: false, dx: 0, dy: 0 })).catch(() => {}));
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button !== 0 || (e.target as Element).closest("button,input,a")) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      drag.current = e.pointerId;
+      void send("begin");
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (drag.current !== e.pointerId || busy.current) return;
+      busy.current = true;
+      void send("update").finally(() => (busy.current = false));
+    },
+    onLostPointerCapture: (e: React.PointerEvent<HTMLElement>) => {
+      if (drag.current !== e.pointerId) return;
+      drag.current = null;
+      void send("end");
+    },
+  };
+}

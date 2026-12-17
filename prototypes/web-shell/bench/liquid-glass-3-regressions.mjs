@@ -143,16 +143,16 @@ export async function glass3(t) {
 
   // ───────── L6 · Panel Apariencia: secciones, vista previa, borrador ─────────
   await open(`floating=organize&${ui({ material: "glass" })}`, 720, 600, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(300);
   const sections = await read(`[...document.querySelectorAll(".nx-look-nav button")].map(b => b.id)`);
-  check("L6 Apariencia tiene 9 secciones (incluida NexDock Taskbar)", sections.length === 9, JSON.stringify(sections));
+  check("L6 Apariencia tiene 8 secciones (NexDock reúne clásico y Taskbar desde 0.3.0-beta.3)", sections.length === 8 && !sections.includes("look-taskbar"), JSON.stringify(sections));
   let rendered = 0;
   for (const id of sections) {
     await click("#" + id);
     if (await read(`!!document.querySelector(".nx-look-section .nx-look-title") && !!document.querySelector(".nx-preview-card")`)) rendered++;
   }
-  check("L6 cada sección se muestra junto a la vista previa en vivo", rendered === 9, `${rendered}/9`);
+  check("L6 cada sección se muestra junto a la vista previa en vivo", rendered === sections.length, `${rendered}/${sections.length}`);
   const fitsNav = await read(`(() => { const n = document.querySelector(".nx-look-nav").getBoundingClientRect(); return [...document.querySelectorAll(".nx-look-nav button")].every(b => { const r = b.getBoundingClientRect(); return r.right <= n.right + 1 && r.width >= 40; }); })()`);
   check("L6 la navegación cabe en la ventana", fitsNav);
   await read(`document.getElementById("look-styles").click()`); await delay(150);
@@ -271,7 +271,7 @@ export async function glass3(t) {
   check("L9 objetivos de clic de al menos 24 px", small.length === 0, JSON.stringify(small));
   // Organizador estrecho: la navegación pasa a tira horizontal y sigue siendo usable.
   await open(`floating=organize&${ui({ material: "glass" })}`, 520, 540, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(250);
   const narrow = await read(`(() => { const n = document.querySelector(".nx-look-nav"); const p = document.querySelector(".nx-look-pick select").getBoundingClientRect(); return { nav: getComputedStyle(n).display, pick: p.width > 100 && p.right <= innerWidth, bar: document.querySelector(".nx-look-bar .nx-btn.primary").getBoundingClientRect().bottom <= innerHeight }; })()`);
   check("L9 en una ventana estrecha las secciones pasan a un selector dentro de la ventana y la barra sigue visible", narrow.nav === "none" && narrow.pick && narrow.bar, JSON.stringify(narrow));

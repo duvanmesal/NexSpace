@@ -126,6 +126,7 @@ async function once(index) {
 
     // Cambio de material desde Apariencia (Sólido ↔ Cristal), medido en la ventana del contenedor.
     await org.read(`document.getElementById("tab-look")?.click(); true`);
+    await org.read(`document.getElementById("look-view-advanced")?.click(); true`); // 0.3.0-beta.3: Apariencia abre en Simple
     await delay(400);
     const material = [];
     for (const name of ["Sólido", "Cristal", "Sólido", "Cristal"]) {

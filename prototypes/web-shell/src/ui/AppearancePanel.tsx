@@ -8,7 +8,7 @@
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { FileText, Folder, Gamepad2, Image, LayoutGrid, Music, RotateCcw, Search, Settings2, Zap } from "lucide-react";
+import { ChevronLeft, FileText, Folder, Gamepad2, Image, LayoutGrid, Music, RotateCcw, Search, Settings2, Zap } from "lucide-react";
 import type { Manifest, Ui } from "../bridge";
 import { DEFAULT_UI, describe } from "../bridge";
 import {
@@ -19,6 +19,10 @@ import { ACCENTS, globalAccent, nativeReason, paintPreview, previewTokens, type 
 import { shortcutFromEvent } from "../engine/text";
 import { fingerprint, withShape, type BarShape } from "../engine/taskbar";
 import { TaskbarSection } from "./TaskbarSection";
+import { useWallpaperPalette, wallpaperState } from "./wallpaper";
+import { paletteFrom, type WallPalette, type WallpaperLook } from "../engine/wallpaper";
+import { NexDockCustomize } from "./NexDockCustomize";
+import { DEFAULT_TASKBAR } from "../engine/taskbar";
 import type { useShell } from "./primitives";
 
 type Shell = ReturnType<typeof useShell>;
@@ -30,12 +34,57 @@ export const SECTIONS = [
   { id: "surface", name: "Superficie y efectos" },
   { id: "containers", name: "Contenedores" },
   { id: "icons", name: "Iconos y distribución" },
+  // 0.3.0-beta.3 · one section for the bar: its options follow the kind chosen at the top (Clásico or Taskbar).
   { id: "dock", name: "NexDock" },
-  { id: "taskbar", name: "NexDock Taskbar" },
   { id: "motion", name: "Animaciones y accesibilidad" },
   { id: "profiles", name: "Perfiles visuales" },
 ] as const;
 export type SectionId = (typeof SECTIONS)[number]["id"];
+/**
+ * 0.3.0-beta.3 · Apariencia has two levels: «Simple» (five decisions and a large preview) and «Opciones avanzadas»
+ * (the nine sections above, unchanged). «Personalizar NexDock» gathers the bar's settings in one screen.
+ */
+export type LookView = SectionId | "simple" | "nexdock";
+
+/** Words each advanced section answers to, for «Buscar un ajuste» (the names of its controls). */
+export const SECTION_WORDS: Record<SectionId, string> = {
+  styles: "estilos materiales liquid glass diamante nitido selenita bruma zafiro marea neon electrico aurora cuarzo rocio onix eclipse opalo prisma agata tinta frosted fluent minimal solid acrilico cristal reforzado solido automatico menus hojas",
+  colors: "colores tema claro oscuro automatico acento color hexadecimal personalizado windows fondo de pantalla adaptativo carrusel fotos tinte",
+  surface: "superficie efectos opacidad transparencia intensidad vidrio reflejos sombras radio esquinas",
+  containers: "contenedores contenedor heredar personalizar estilo acento opacidad transparencia reflejos radio iconos densidad etiquetas",
+  icons: "iconos distribucion estilo tamano separacion densidad compacta normal amplia etiquetas extensiones nombres encabezado",
+  dock: "nexdock clasico estilo opacidad transparencia reflejos sombras acento indicador disposicion horizontal vertical orientacion compacto tamano separacion taskbar barra forma obsidian clasica modo complementaria reproduccion portada miniatura modulos inicio categorias aplicaciones sistema equipo hora fecha distribucion posicion fijadas agrupacion pantalla completa apartarse altura ancho iconos radio esquinas separadores segundos reservar accesibilidad",
+  motion: "animaciones accesibilidad movimiento reducidas normales mejoradas atajos busqueda teclado contraste",
+  profiles: "perfiles visuales guardar aplicar importar exportar duplicar",
+};
+const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Sections where something differs from the defaults (the dot next to their name). */
+function changedSections(ui: Ui, look: Look): Set<SectionId> {
+  const D = DEFAULT_LOOK;
+  const differs = (keys: Array<keyof Look>) => keys.some((k) => JSON.stringify(look[k]) !== JSON.stringify(D[k]));
+  const { pinned: _p, shape: _s, mode: _m, ...bar } = look.taskbar;
+  const { pinned: _dp, shape: _ds, mode: _dm, ...barDefault } = DEFAULT_TASKBAR;
+  const out = new Set<SectionId>();
+  if (differs(["preset", "glass", "menus"]) || ui.material !== DEFAULT_UI.material) out.add("styles");
+  if (differs(["theme", "accent", "wallpaper"]) || ui.accent !== DEFAULT_UI.accent) out.add("colors");
+  if (differs(["opacity", "intensity", "reflections", "shadow", "radius"])) out.add("surface");
+  if (Object.keys(look.containers).length) out.add("containers");
+  if (differs(["iconStyle", "iconSize", "iconGap", "density", "labels", "extensions", "header"])) out.add("icons");
+  if (Object.keys(look.dock).length) out.add("dock");
+  if (JSON.stringify(bar) !== JSON.stringify(barDefault)) out.add("dock");
+  if (differs(["motion"])) out.add("motion");
+  return out;
+}
+/** How many settings a draft changes, for the line at the top. */
+function changeCount(saved: Ui, draft: Ui): number {
+  const a = lookOf(saved), b = lookOf(draft);
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof Look>;
+  let n = 0;
+  for (const k of keys) if (k !== "sizing" && k !== "frame" && k !== "rows" && k !== "welcome" && k !== "profile" && JSON.stringify(a[k]) !== JSON.stringify(b[k])) n++;
+  for (const k of ["material", "accent"] as const) if (saved[k] !== draft[k]) n++;
+  return n;
+}
 
 const MATERIALS: Array<{ id: Ui["material"]; name: string; text: string }> = [
   { id: "native", name: "Acrílico de Windows", text: "Desenfoque real del escritorio, si Windows lo permite" },
@@ -89,6 +138,7 @@ export function Slider({ label, value, fallback, min, max, unit, onChange, onRes
     <div className="nx-field-row">
       <label className="nx-field-label">
         {label}
+        {onReset && value !== null && <span className="nx-changed" title="Distinto del valor del estilo" />}
         <input type="range" min={min} max={max} step={1} value={shown} aria-label={label} aria-valuetext={shown + unit} style={{ ["--v" as string]: ((shown - min) / (max - min)) * 100 + "%" }}
           onChange={(e) => (commit ? setLocal(Number(e.target.value)) : onChange(Number(e.target.value)))}
           onPointerUp={commit ? done : undefined} onKeyUp={commit ? done : undefined} onBlur={commit ? done : undefined} />
@@ -186,8 +236,8 @@ export interface AppearanceProps {
   fallback: string | null;
   compensated: boolean;
   alpha: number;
-  section: SectionId;
-  setSection: (s: SectionId) => void;
+  section: LookView;
+  setSection: (s: LookView) => void;
   container: string | null;
   setContainer: (id: string | null) => void;
 }
@@ -239,7 +289,15 @@ export function AppearancePanel(p: AppearanceProps) {
   };
 
   const containerId = p.container ?? data.groups[0]?.id ?? null;
-  const scope: Scope = p.section === "containers" && containerId ? { kind: "container", id: containerId } : p.section === "dock" || p.section === "taskbar" ? { kind: "dock" } : { kind: "global" };
+  const scope: Scope = p.section === "containers" && containerId ? { kind: "container", id: containerId } : p.section === "dock" || p.section === "nexdock" ? { kind: "dock" } : { kind: "global" };
+  const view = p.section === "simple" ? "simple" : p.section === "nexdock" ? "nexdock" : "advanced";
+  // «Opciones avanzadas» comes back to the section that was open.
+  const lastAdvanced = useRef<SectionId>("styles");
+  if (view === "advanced") lastAdvanced.current = p.section as SectionId;
+  const [query, setQuery] = useState("");
+  const found = SECTIONS.filter((s) => !query.trim() || fold(s.name + " " + SECTION_WORDS[s.id]).includes(fold(query.trim())));
+  const changed = useMemo(() => changedSections(ui, look), [ui, look]);
+  const pending = p.draft && dirty ? changeCount(saved, p.draft) : 0;
 
   useEffect(() => {
     if (!recording) return;
@@ -301,14 +359,32 @@ export function AppearancePanel(p: AppearanceProps) {
     surface: <SurfaceSection look={look} edit={edit} {...containerFloor(ui, look)} />,
     containers: <ContainersSection {...p} look={look} edit={edit} containerId={containerId} />,
     icons: <IconsSection look={look} edit={edit} />,
-    dock: <DockSection {...p} look={look} edit={edit} />,
-    taskbar: <TaskbarSection saved={saved} look={look} edit={edit} pickShape={pickShape} act={act} sh={sh} />,
+    dock: <TaskbarSection saved={saved} look={look} edit={edit} pickShape={pickShape} act={act} sh={sh} classic={<DockSection {...p} look={look} edit={edit} />} orientation={<DockOrientation data={p.data} act={act} sh={sh} bar />} />,
     motion: <MotionSection ui={ui} look={look} edit={edit} recording={recording} setRecording={setRecording} />,
     profiles: <ProfilesSection {...p} ui={ui} look={look} edit={edit} />,
   };
 
+  const styleName = look.preset === "liquid" ? GLASSES[look.glass].name : PRESETS[look.preset].name;
   return (
-    <div className="nx-look">
+    <div className="nx-look" data-view={view}>
+      <header className="nx-look-head">
+        {view === "nexdock" ? (
+          <>
+            <button type="button" className="nx-link nx-look-back" onClick={() => p.setSection("simple")}><ChevronLeft aria-hidden="true" />Apariencia</button>
+            <h2 className="nx-look-h">Personalizar NexDock</h2>
+          </>
+        ) : (
+          <>
+            <h2 className="nx-look-h">Apariencia</h2>
+            <span className="nx-seg nx-look-level" role="radiogroup" aria-label="Nivel de Apariencia">
+              <button type="button" role="radio" id="look-view-simple" aria-checked={view === "simple"} onClick={() => p.setSection("simple")}>Simple</button>
+              <button type="button" role="radio" id="look-view-advanced" aria-checked={view === "advanced"} onClick={() => p.setSection(lastAdvanced.current)}>Opciones avanzadas</button>
+            </span>
+          </>
+        )}
+        <span className="nx-note nx-look-sum">Estilo: {styleName}{pending ? ` · ${pending} ${pending === 1 ? "cambio" : "cambios"} sin aplicar` : ""}</span>
+      </header>
+      {view === "advanced" && (<>
       <label className="nx-look-pick">
         <span className="nx-sr">Sección</span>
         <select aria-label="Sección de Apariencia" value={p.section} onChange={(e) => p.setSection(e.target.value as SectionId)}>
@@ -318,21 +394,37 @@ export function AppearancePanel(p: AppearanceProps) {
         </select>
       </label>
       <nav className="nx-look-nav" aria-label="Secciones de Apariencia">
-        {SECTIONS.map((s) => (
+        <label className="nx-look-search">
+          <Search aria-hidden="true" />
+          <input type="search" placeholder="Buscar un ajuste" aria-label="Buscar un ajuste" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        {found.map((s) => (
           <button key={s.id} type="button" id={"look-" + s.id} aria-current={p.section === s.id ? "page" : undefined} onClick={() => p.setSection(s.id)}>
             {s.name}
+            {changed.has(s.id) && <span className="nx-changed" aria-label="con cambios" />}
           </button>
         ))}
+        {found.length === 0 && <p className="nx-note">Ningún ajuste se llama así.</p>}
       </nav>
+      </>)}
       <div className="nx-look-main">
-        <Preview ui={ui} look={look} scope={scope} backdrop={backdrop} setBackdrop={setBackdrop} />
-        <div className="nx-look-section" role="group" aria-labelledby={"look-h-" + p.section}>
-          <h3 id={"look-h-" + p.section} className="nx-look-title">{SECTIONS.find((s) => s.id === p.section)!.name}</h3>
-          {sections[p.section]}
-        </div>
+        {view === "simple" ? (
+          <SimpleAppearance p={p} ui={ui} look={look} edit={edit} pickShape={pickShape} backdrop={backdrop} setBackdrop={setBackdrop} windowsAccent={probe?.support?.accent ?? null} />
+        ) : view === "nexdock" ? (
+          <NexDockCustomize data={data} ui={ui} saved={saved} look={look} edit={edit} pickShape={pickShape} act={act} sh={sh} onMore={() => p.setSection("dock")} />
+        ) : (
+          <>
+            <Preview ui={ui} look={look} scope={scope} backdrop={backdrop} setBackdrop={setBackdrop} />
+            <div className="nx-look-section" role="group" aria-labelledby={"look-h-" + p.section}>
+              <h3 id={"look-h-" + p.section} className="nx-look-title">{SECTIONS.find((s) => s.id === p.section)!.name}</h3>
+              {sections[p.section as SectionId]}
+            </div>
+          </>
+        )}
       </div>
       <div className="nx-look-bar" role="toolbar" aria-label="Cambios de apariencia">
-        <span className="nx-note" role="status">{applying ? "Aplicando…" : problem || (dirty ? "Cambios sin aplicar" : applied ? "Apariencia aplicada · sin cambios pendientes" : "Sin cambios pendientes")}</span>
+        {view === "advanced" && <span className="nx-look-back"><button type="button" className="nx-link" onClick={() => p.setSection("simple")}><ChevronLeft aria-hidden="true" />Volver a Apariencia simple</button></span>}
+        <span className="nx-note nx-look-status" role="status">{applying ? "Aplicando…" : problem || (dirty ? "Cambios sin aplicar" : applied ? "Apariencia aplicada · sin cambios pendientes" : "Sin cambios pendientes")}</span>
         <button type="button" className="nx-btn" onClick={reset} title="Carga los valores predeterminados en el borrador (pulsa Aplicar para guardarlos). Se conservan tus perfiles visuales, los ajustes de cada contenedor, la disposición de NexDock, la configuración de NexDock Taskbar y los atajos.">
           Restablecer
         </button>
@@ -375,6 +467,109 @@ export function matchesProfile(look: Look): string | null {
 
 export type Edit = (patch?: Partial<Look>, uiPatch?: Partial<Ui>) => void;
 
+/* ───────── Apariencia simple ───────── */
+
+const GLASS_GROUPS: Array<{ key: string; name: string; ids: GlassId[] }> = [
+  { key: "basic", name: "Básicos", ids: ["clear", "frost", "reflect"] },
+  { key: "neon", name: "Neon · tema oscuro", ids: ["neon", "aurora"] },
+  { key: "minimal", name: "Minimalistas · tema oscuro", ids: ["dew", "onyx", "opal", "agate"] },
+];
+
+/**
+ * The first page of Apariencia: a large preview and five decisions (style, theme, accent, shape of NexDock, icon
+ * size). Each one is the same setting as in «Opciones avanzadas», with the same effect; nothing is hidden there.
+ */
+function SimpleAppearance({ p, ui, look, edit, pickShape, backdrop, setBackdrop, windowsAccent }: {
+  p: AppearanceProps; ui: Ui; look: Look; edit: Edit; pickShape: (shape: BarShape) => Promise<unknown> | void;
+  backdrop: string; setBackdrop: (b: string) => void; windowsAccent: string | null;
+}) {
+  const stored = lookOf(p.saved).taskbar;
+  const pickGlass = chooseGlass(ui, edit);
+  const pickPreset = choosePreset(ui, edit);
+  const current = (look.accent ?? globalAccent(ui)).toLowerCase();
+  const followsWindows = ui.accent === "system" && !look.accent;
+  const setAccent = (value: string) => edit({ accent: null }, { accent: value.toLowerCase() });
+  return (
+    <div className="nx-simple">
+      <div className="nx-simple-side">
+        <Preview ui={ui} look={look} scope={{ kind: "global" }} backdrop={backdrop} setBackdrop={setBackdrop} />
+        <div className="nx-simple-more">
+          <p>
+            <strong>¿Quieres ajustar más?</strong>
+            <small>Opacidad, reflejos, sombras, iconos, cada contenedor, NexDock, animaciones y perfiles.</small>
+          </p>
+          <button type="button" className="nx-btn" onClick={() => p.setSection("styles")}>Opciones avanzadas</button>
+        </div>
+      </div>
+      <div className="nx-simple-main">
+        <section className="nx-simple-block" aria-labelledby="nx-s-h-style">
+          <h3 id="nx-s-h-style">Estilo</h3>
+          {GLASS_GROUPS.map((g) => (
+            <div key={g.key} className="nx-simple-group">
+              <span className="nx-field-label" id={"nx-s-h-" + g.key}>{g.name}</span>
+              <GlassCards look={look} onPick={pickGlass} ui={ui} ids={g.ids} labelId={"nx-s-h-" + g.key} noteId="nx-s-style-note" />
+            </div>
+          ))}
+          <div className="nx-simple-group">
+            <span className="nx-field-label" id="nx-s-h-other">Otros estilos</span>
+            <div className="nx-seg nx-simple-chips" role="radiogroup" aria-labelledby="nx-s-h-other" aria-describedby="nx-s-style-note">
+              {PRESET_IDS.filter((id) => id !== "liquid").map((id) => (
+                <button key={id} type="button" role="radio" aria-checked={look.preset === id} title={PRESETS[id].text} onClick={() => pickPreset(id)}>{PRESETS[id].name}</button>
+              ))}
+            </div>
+          </div>
+          <p className="nx-note" id="nx-s-style-note">Los nueve acabados son de Liquid Glass. Los Neon y los Minimalistas son de vidrio oscuro: al elegirlos se usa el tema oscuro.</p>
+        </section>
+        <div className="nx-simple-pair">
+          <section className="nx-simple-block" aria-labelledby="nx-s-h-theme">
+            <h3 id="nx-s-h-theme">Tema</h3>
+            <div className="nx-seg" role="radiogroup" aria-labelledby="nx-s-h-theme">
+              {([["light", "Claro"], ["dark", "Oscuro"], ["system", "Automático"]] as const).map(([value, name]) => (
+                <button key={value} type="button" role="radio" aria-checked={look.theme === value} title={value === "system" ? "Sigue el modo de aplicaciones de Windows" : name} onClick={() => edit({ theme: value })}>{name}</button>
+              ))}
+            </div>
+          </section>
+          <section className="nx-simple-block" aria-labelledby="nx-s-h-accent">
+            <h3 id="nx-s-h-accent">Color de acento</h3>
+            <div className="nx-swatches" role="radiogroup" aria-labelledby="nx-s-h-accent">
+              {ACCENTS.map((a) => (
+                <button key={a.key} type="button" role="radio" className="nx-swatch" title={a.name} aria-label={a.name}
+                  aria-checked={!followsWindows && current === a.hex} style={{ background: a.hex }} onClick={() => setAccent(a.hex)} />
+              ))}
+              <button type="button" role="radio" className="nx-btn" aria-checked={followsWindows} title={windowsAccent ? "Usa el acento de Windows" : "El color de acento de Windows"} onClick={() => edit({ accent: null }, { accent: "system" })}>Como Windows</button>
+              <label className="nx-note nx-inline">
+                <input type="color" aria-label="Color personalizado" value={/^#[0-9a-f]{6}$/i.test(current) ? current : "#7fd1c2"} onChange={(e) => setAccent(e.target.value)} />
+                Otro
+              </label>
+            </div>
+          </section>
+        </div>
+        <div className="nx-simple-pair">
+          <section className="nx-simple-block" aria-labelledby="nx-s-h-shape" aria-describedby="nx-s-shape-now">
+            <h3 id="nx-s-h-shape">Forma de NexDock</h3>
+            <div className="nx-seg" role="radiogroup" aria-labelledby="nx-s-h-shape">
+              {([["obsidian", "NexDock Obsidian"], ["classic", "Taskbar clásica"]] as const).map(([value, name]) => (
+                <button key={value} type="button" role="radio" aria-checked={stored.mode === "companion" && stored.shape === value} onClick={() => (stored.mode !== "companion" || stored.shape !== value) && pickShape(value)}>{name}</button>
+              ))}
+            </div>
+            <p className="nx-now" id="nx-s-shape-now"><Zap aria-hidden="true" /> Se aplica al momento</p>
+            <button type="button" className="nx-link" onClick={() => p.setSection("nexdock")}>Personalizar NexDock…</button>
+          </section>
+          <section className="nx-simple-block" aria-labelledby="nx-s-h-density">
+            <h3 id="nx-s-h-density">Tamaño de iconos</h3>
+            <div className="nx-seg" role="radiogroup" aria-labelledby="nx-s-h-density">
+              {([["compact", "Compacta"], ["comfortable", "Normal"], ["large", "Amplia"]] as const).map(([value, name]) => (
+                <button key={value} type="button" role="radio" aria-checked={look.density === value} onClick={() => edit({ density: value }, { tileSize: value })}>{name}</button>
+              ))}
+            </div>
+            <p className="nx-note">Es la densidad de los contenedores; el tamaño exacto está en Opciones avanzadas › Iconos y distribución.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ───────── Sections ───────── */
 
 export function PresetCards({ value, onPick, ui, labelId }: { value: PresetId; onPick: (id: PresetId) => void; ui: Ui; labelId: string }) {
@@ -397,10 +592,10 @@ export function PresetCards({ value, onPick, ui, labelId }: { value: PresetId; o
 }
 
 /** 0.3.0-beta.2 · The three finishes of Liquid Glass. Each sample is painted with the finish's own tokens. */
-function GlassCards({ look, onPick, ui }: { look: Look; onPick: (id: GlassId) => void; ui: Ui }) {
+function GlassCards({ look, onPick, ui, ids = GLASS_IDS, labelId = "nx-h-glass", noteId = "nx-glass-note" }: { look: Look; onPick: (id: GlassId) => void; ui: Ui; ids?: readonly GlassId[]; labelId?: string; noteId?: string }) {
   return (
-    <div className="nx-presets nx-glasses" role="radiogroup" aria-labelledby="nx-h-glass" aria-describedby="nx-glass-note">
-      {GLASS_IDS.map((id) => {
+    <div className="nx-presets nx-glasses" role="radiogroup" aria-labelledby={labelId} aria-describedby={noteId}>
+      {ids.map((id) => {
         const { tokens } = previewTokens(ui, { ...DEFAULT_LOOK, preset: "liquid", glass: id, theme: darkOnly(id) ? "dark" : look.theme });
         return (
           <button key={id} type="button" role="radio" aria-checked={look.preset === "liquid" && look.glass === id && !(darkOnly(id) && look.theme === "light")} data-glass-option={id} onClick={() => onPick(id)} className="nx-preset">
@@ -419,14 +614,17 @@ function GlassCards({ look, onPick, ui }: { look: Look; onPick: (id: GlassId) =>
   );
 }
 
+const choosePreset = (ui: Ui, edit: Edit) => (id: PresetId) => {
+  const material = presetMaterial(id, ui.material);
+  edit({ preset: id, opacity: null, reflections: null, shadow: null, radius: null }, { material });
+};
+/** Picking a finish also selects Liquid Glass and lets the finish decide opacity, light and shadow. */
+const chooseGlass = (ui: Ui, edit: Edit) => (glass: GlassId) =>
+  edit({ preset: "liquid", glass, opacity: null, reflections: null, shadow: null, ...(darkOnly(glass) ? { theme: "dark" as const } : {}) }, { material: presetMaterial("liquid", ui.material) });
+
 function StylesSection({ ui, look, edit, info, fallback }: AppearanceProps & { ui: Ui; look: Look; edit: Edit; info?: NativeReport }) {
-  const pickPreset = (id: PresetId) => {
-    const material = presetMaterial(id, ui.material);
-    edit({ preset: id, opacity: null, reflections: null, shadow: null, radius: null }, { material });
-  };
-  /** Picking a finish also selects Liquid Glass and lets the finish decide opacity, light and shadow. */
-  const pickGlass = (glass: GlassId) =>
-    edit({ preset: "liquid", glass, opacity: null, reflections: null, shadow: null, ...(darkOnly(glass) ? { theme: "dark" as const } : {}) }, { material: presetMaterial("liquid", ui.material) });
+  const pickPreset = choosePreset(ui, edit);
+  const pickGlass = chooseGlass(ui, edit);
   return (
     <>
       <span className="nx-field-label" id="nx-h-glass">Material Liquid Glass</span>
@@ -503,7 +701,92 @@ function ColorsSection({ ui, look, edit, windowsAccent }: { ui: Ui; look: Look; 
         {!/^#[0-9a-f]{6}$/i.test(hex) && <p className="nx-note nx-error" role="alert">Escribe un color como #7fd1c2.</p>}
         <p className="nx-note" style={{ margin: 0 }}>El contraste se ajusta solo para que el texto y el foco sigan siendo legibles.</p>
       </div>
+      <WallpaperGroup wall={look.wallpaper} set={(patch) => edit({ wallpaper: { ...look.wallpaper, ...patch } })} />
     </>
+  );
+}
+
+/** mockups-gif-adaptativo · «Colores del fondo de pantalla»: NexDock and the containers take the wallpaper's colours. */
+function WallpaperGroup({ wall, set }: { wall: WallpaperLook; set: (patch: Partial<WallpaperLook>) => void }) {
+  // The live palette of this window's monitor (the same one NexDock and the containers read), only while it is on.
+  const live = useWallpaperPalette(wall.on ? { ...wall, fixed: null } : null);
+  const palette: WallPalette | null = wall.fixed ?? live;
+  const { slideshow, source } = wallpaperState();
+  const [picking, setPicking] = useState<"" | "busy" | "error">("");
+  // «Tomar colores de una imagen…»: the host reduces the picture in memory; only its five colours are kept.
+  const pickImage = async () => {
+    setPicking("busy");
+    try {
+      const got = await invoke<{ pixels: number[] } | null>("wallpaper_pick_image");
+      const next = got ? paletteFrom(got.pixels) : null;
+      if (next) set({ fixed: next, from: "image" });
+      setPicking("");
+    } catch {
+      setPicking("error");
+    }
+  };
+  const minutes = slideshow?.on && slideshow.tickMs > 0 ? Math.max(1, Math.round(slideshow.tickMs / 60000)) : 0;
+  return (
+    <div className="nx-group nx-wall">
+      <h3 id="nx-h-wall">Colores del fondo de pantalla</h3>
+      <div className="nx-wall-head">
+        <p className="nx-note" id="nx-wall-what">
+          NexDock, los contenedores y el Espacio de trabajo toman el color de tu fondo de pantalla, sobre el estilo que elegiste. Con varios monitores, cada uno usa el suyo.
+        </p>
+        <button type="button" role="switch" className="nx-switch" aria-checked={wall.on} aria-labelledby="nx-h-wall" aria-describedby="nx-wall-what" onClick={() => set({ on: !wall.on })} />
+      </div>
+      {wall.on && (
+        <>
+          <div className="nx-wall-palette" aria-label="Colores tomados del fondo">
+            {palette ? (
+              <>
+                {[palette.tint, palette.tint2, palette.accent, palette.accent2].filter((c): c is string => !!c).map((c, i) => (
+                  <span key={i} className="nx-wall-chip" style={{ background: c }} title={["Vidrio", "Vidrio (segundo)", "Acento", "Segundo acento"][i]} />
+                ))}
+                <span className="nx-note">
+                  {wall.fixed
+                    ? wall.from === "image" ? "De una imagen que elegiste" : "Colores fijados"
+                    : !palette.accent ? "Fondo gris: solo el vidrio, el acento sigue siendo el tuyo" : source === "wallpaper-engine" ? "Del fondo de Wallpaper Engine" : "Del fondo actual"}
+                </span>
+              </>
+            ) : (
+              <span className="nx-note">Leyendo el fondo…</span>
+            )}
+          </div>
+          <Slider label="Intensidad del tinte" value={wall.strength} fallback={60} min={0} max={100} unit=" %" commit
+            onChange={(strength) => set({ strength })} onReset={wall.strength !== 60 ? () => set({ strength: 60 }) : undefined} />
+          <Segmented label="Con un carrusel de fotos" id="nx-h-wall-slides" value={wall.slideshow} onChange={(slideshow) => set({ slideshow })}
+            options={[
+              { value: "auto", name: "Automático", hint: "Una paleta para todo el carrusel si cambia de foto en menos de 10 minutos; si no, sigue cada foto" },
+              { value: "follow", name: "Seguir cada foto", hint: "Cada foto trae sus colores; como mucho un cambio cada 30 segundos, nunca mientras arrastras o escribes" },
+              { value: "carousel", name: "Paleta del carrusel", hint: "Una sola paleta hecha con las fotos de la carpeta; no cambia al pasar de foto" },
+            ]} />
+          {minutes > 0 && (
+            <p className="nx-note" role="status" style={{ margin: 0 }}>
+              Tu fondo es un carrusel que cambia cada {minutes} min: {slideshow?.source === "carousel" ? "se usa una paleta para todas sus fotos." : "los colores siguen a cada foto."}
+            </p>
+          )}
+          <div className="nx-field-row">
+            {wall.fixed ? (
+              <button type="button" className="nx-btn" onClick={() => set({ fixed: null, from: null })}>Volver a seguir el fondo</button>
+            ) : (
+              <button type="button" className="nx-btn" disabled={!live} title="Congela los colores actuales: NexSpace deja de mirar el fondo" onClick={() => live && set({ fixed: live, from: null })}>
+                Fijar estos colores
+              </button>
+            )}
+            <button type="button" className="nx-btn" disabled={picking === "busy"} title="Para programas de fondos que NexSpace no puede leer, o cualquier imagen que te guste" onClick={() => void pickImage()}>
+              Tomar colores de una imagen…
+            </button>
+          </div>
+          <p className="nx-note" style={{ margin: 0 }}>
+            Tu fondo solo se lee en este equipo para sacar cinco colores: no se copia, no se guarda y no cambia nada de Windows. Si usas Wallpaper Engine, se lee la vista previa del fondo que muestra. Una imagen elegida tampoco se copia: solo se guardan sus colores. Con contraste alto no se aplica.
+          </p>
+          {picking === "error" && (
+            <p className="nx-note" role="alert" style={{ margin: 0 }}>No se pudo leer esa imagen. Prueba con un JPG o un PNG.</p>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -614,8 +897,6 @@ function ContainersSection({ data, look, edit, containerId, setContainer }: Appe
 }
 
 function DockSection({ data, look, edit, act, sh }: AppearanceProps & { look: Look; edit: Edit }) {
-  const dockSize = data.dock?.size ?? 44;
-  const spacing = data.dock?.spacing ?? 8;
   const d = look.dock;
   const eff = effectiveLook(look, { kind: "dock" });
   const set = (patch: DockLook) => {
@@ -642,20 +923,34 @@ function DockSection({ data, look, edit, act, sh }: AppearanceProps & { look: Lo
       </div>
       <Segmented label="Indicador de abierto" id="nx-h-d-ind" value={d.indicators ?? "dot"} onChange={(indicators) => set({ indicators })}
         options={[{ value: "dot", name: "Punto" }, { value: "bar", name: "Barra" }, { value: "none", name: "Ninguno" }]} />
+      <DockOrientation data={data} act={act} sh={sh} />
+    </>
+  );
+}
+
+/**
+ * Orientation of NexDock (saved at once). The bar uses the same choice; the sizes and «Compacto» belong to the
+ * classic dock only.
+ */
+export function DockOrientation({ data, act, sh, bar = false }: Pick<AppearanceProps, "data" | "act" | "sh"> & { bar?: boolean }) {
+  const dockSize = data.dock?.size ?? 44;
+  const spacing = data.dock?.spacing ?? 8;
+  return (
       <div className="nx-group nx-immediate" aria-describedby="nx-dock-now">
         <p className="nx-now" id="nx-dock-now"><Zap aria-hidden="true" /> Se aplica al momento · no depende de Aplicar ni Cancelar</p>
-        <h3 id="nx-h-dock-layout">Disposición</h3>
+        <h3 id="nx-h-dock-layout">Orientación</h3>
         <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-dock-layout">
-          <button type="button" role="radio" aria-checked={!data.vertical && dockSize !== 36} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); if (dockSize === 36) await act("dockSize", { index: 44 }); })}>
+          <button type="button" role="radio" aria-checked={!data.vertical && (bar || dockSize !== 36)} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); if (dockSize === 36) await act("dockSize", { index: 44 }); })}>
             Horizontal<small>Centrado abajo</small>
           </button>
           <button type="button" role="radio" aria-checked={data.vertical} onClick={() => sh.run(() => act("vertical", { flag: true }))}>
-            Vertical<small>En el borde izquierdo</small>
+            Vertical<small>En el borde izquierdo; los contenedores se apartan de su columna</small>
           </button>
-          <button type="button" role="radio" aria-checked={!data.vertical && dockSize === 36} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); await act("dockSize", { index: 36 }); })}>
+          {!bar && <button type="button" role="radio" aria-checked={!data.vertical && dockSize === 36} onClick={() => sh.run(async () => { if (data.vertical) await act("vertical", { flag: false }); await act("dockSize", { index: 36 }); })}>
             Compacto<small>Horizontal y más bajo</small>
-          </button>
+          </button>}
         </div>
+        {!bar && <>
         <h3 id="nx-h-dock">Tamaño de NexDock</h3>
         <div className="nx-choice" role="radiogroup" aria-labelledby="nx-h-dock">
           {DOCK_SIZES.map((s) => (
@@ -663,8 +958,8 @@ function DockSection({ data, look, edit, act, sh }: AppearanceProps & { look: Lo
           ))}
         </div>
         <Slider label="Separación de NexDock" value={spacing} fallback={8} min={4} max={20} unit=" px" commit onChange={(v) => sh.run(() => act("dockSpacing", { index: v }))} />
+        </>}
       </div>
-    </>
   );
 }
 

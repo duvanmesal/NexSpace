@@ -1,0 +1,847 @@
+/*
+ * NexSpace · widgets-v2 (aprobado 2026-12-17): el reproductor fuera de la barra y los widgets del escritorio.
+ *
+ * Un solo plano de vidrio teñido, un filo de luz y nada más: sin brillos, vinilos ni botones rellenos. Con «Colores
+ * del fondo de pantalla» el plano toma el tinte del fondo (--ad-tint, ya oscurecido para 4,5:1 con texto blanco) y el
+ * hilo de progreso su color vivo. Los controles aparecen al pasar el ratón o con el foco del teclado. Con contraste
+ * alto, colores del sistema; con menos movimiento, sin transiciones.
+ */
+
+/* Ventanas de los widgets: transparentes, con 10 px de aire para la sombra. */
+.nx-app[class*="role-widget-"],
+.nx-app[class*="role-widget-"] body,
+.nx-app[class*="role-widget-"] #root {
+  background: transparent;
+}
+.nx-app[class*="role-widget-"] #root {
+  padding: 10px;
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+/* ── El vidrio ──
+ * Revisado 2026-12-17 (informe de la persona usuaria: los widgets no tomaban los colores del estilo). El cuerpo, el
+ * filo y la luz son los de un contenedor: el widget lleva `.nx-card.glass` y cada estilo (Ónix, Neón, Cuarzo, Ópalo,
+ * Ágata, Liquid…) lo pinta igual que a sus contenedores, también con «Colores del fondo de pantalla». Aquí solo queda
+ * la forma (radio de cada widget), y la tinta y el acento salen de los tokens del estilo. */
+.nx-calm {
+  --cw-ac: var(--accent, #62dcff);
+  --cw-ink: var(--nx-ink, #f3f4f6);
+  --cw-ink2: var(--nx-ink-2, rgb(255 255 255 / 0.64));
+  --cw-ink3: var(--nx-ink-3, rgb(255 255 255 / 0.42));
+  --cw-line: var(--nx-rule, rgb(255 255 255 / 0.08));
+  --cw-hot: var(--nx-hover, rgb(255 255 255 / 0.09));
+  --cw-r: 22px;
+  --cw-t1: var(--ad-tint, #16181d);
+  --cw-t2: var(--ad-tint2, #1c1e24);
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--cw-r);
+  color: var(--cw-ink);
+  font-family: var(--nx-font, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  outline: none;
+}
+/* `.nx-card` es una columna; las formas de los widgets eligen su dirección (por defecto, en fila). */
+.nx-calm.nx-card {
+  flex-direction: row;
+}
+/* Los estilos minimalistas fuerzan el radio de sus contenedores; el widget conserva el suyo (la píldora es redonda). */
+.nx-app .nx-calm.nx-card.glass,
+html[data-min] .nx-calm.nx-card.glass:not(.nx-taskbar),
+html[data-min][data-material="native"] .nx-calm.nx-card.glass:not(.nx-taskbar) {
+  border-radius: var(--cw-r) !important;
+}
+:root[data-wall="on"] .nx-calm {
+  --cw-ac: var(--ad-accent);
+}
+/* El velo de «Portada» y los avisos usan un tono sólido: claro con el tema claro, si no hay color del fondo. */
+:root[data-theme="light"]:not([data-wall]) .nx-calm {
+  --cw-t1: #f6f7fa;
+  --cw-t2: #eceef3;
+}
+.nx-calm:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--cw-ac) 90%, transparent);
+  outline-offset: -2px;
+}
+.nx-calm b {
+  font-weight: 600;
+}
+.nx-cw-dim {
+  color: var(--cw-ink2);
+}
+.nx-cw-faint {
+  color: var(--cw-ink3);
+}
+.nx-cw-ell {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ── Controles: solo al acercarse; glifos, sin botones rellenos ── */
+.nx-cw-ctl {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity var(--nx-dur, 180ms) ease, transform var(--nx-dur, 180ms) ease;
+}
+.nx-calm:is(:hover, :focus-within) .nx-cw-ctl,
+.nx-calm[data-moving] .nx-cw-ctl {
+  opacity: 1;
+  transform: none;
+}
+.nx-cw-ctl button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--cw-ink) 84%, transparent);
+  cursor: pointer;
+}
+.nx-cw-ctl button svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-cw-ctl button.nx-cw-play {
+  color: var(--cw-ink);
+}
+.nx-cw-ctl button.nx-cw-play svg {
+  width: 19px;
+  height: 19px;
+  fill: currentColor;
+  stroke-width: 0;
+}
+.nx-cw-ctl button:is(:hover, :focus-visible) {
+  background: var(--cw-hot);
+}
+.nx-cw-ctl button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--cw-ac) 90%, transparent);
+  outline-offset: -2px;
+}
+.nx-cw-ctl button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ── El hilo del progreso, en el borde inferior, del color del fondo ── */
+.nx-calm .nx-ly-prog {
+  position: absolute;
+  left: var(--cw-pi, 0px);
+  right: var(--cw-pi, 0px);
+  bottom: 0;
+  height: 2px;
+  pointer-events: none;
+}
+.nx-calm .nx-ly-track {
+  height: 2px;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--cw-ink) 10%, transparent);
+}
+.nx-calm .nx-ly-track i {
+  border-radius: 0 2px 2px 0;
+  background: color-mix(in srgb, var(--cw-ac) 95%, transparent);
+}
+.nx-calm .nx-ly-times {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 7px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--cw-ink2);
+  opacity: 0;
+  transition: opacity var(--nx-dur, 180ms) ease;
+}
+.nx-calm:is(:hover, :focus-within) .nx-ly-times {
+  opacity: 1;
+}
+
+/* ── La letra, en el idioma de los widgets ── */
+.nx-calm .nx-ly {
+  color: var(--cw-ink);
+}
+.nx-calm .nx-ly-w {
+  color: var(--cw-ink3);
+}
+.nx-calm .nx-ly-w[data-on] {
+  color: var(--cw-ink);
+}
+.nx-calm .nx-ly-none,
+.nx-calm .nx-ly-inst {
+  color: var(--cw-ink2);
+}
+.nx-calm .nx-ly[data-mode="strip"] {
+  height: auto;
+}
+.nx-calm .nx-ly[data-mode="strip"] .nx-ly-c {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 19px;
+}
+.nx-calm .nx-ly[data-mode="strip"] .nx-ly-n {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--cw-ink3);
+  opacity: 1;
+}
+.nx-calm .nx-ly[data-mode="strip"][data-empty] .nx-ly-c {
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 19px;
+  color: var(--cw-ink2);
+}
+.nx-calm .nx-ly[data-mode="one"] {
+  height: 17px;
+}
+.nx-calm .nx-ly[data-mode="one"] .nx-ly-c {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+  color: var(--cw-ink2);
+}
+.nx-calm .nx-ly[data-mode="one"] .nx-ly-w[data-on] {
+  color: var(--cw-ink);
+}
+.nx-calm .nx-ly-ln {
+  font-weight: 500;
+  color: var(--cw-ink);
+  opacity: 0.36;
+}
+.nx-calm .nx-ly-ln[data-at="past"] {
+  opacity: 0.26;
+}
+.nx-calm .nx-ly-ln[data-at="now"] {
+  opacity: 1;
+  font-weight: 600;
+}
+.nx-calm .nx-ly-ln[data-at="now"] .nx-ly-w {
+  color: var(--cw-ink3);
+}
+.nx-calm .nx-ly-ln[data-at="now"] .nx-ly-w[data-on] {
+  color: var(--cw-ink);
+}
+
+/* ── La portada ── */
+.nx-cw-cov {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  overflow: hidden;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--cw-ink) 8%, transparent);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06);
+  color: var(--cw-ink3);
+}
+.nx-cw-cov img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nx-cw-cov svg {
+  width: 40%;
+  height: 40%;
+}
+
+/* ══ El reproductor: seis formas ══ */
+.nx-pw.nx-calm {
+  cursor: grab;
+  touch-action: none;
+  transform-origin: center;
+}
+.nx-pw.nx-calm:active {
+  cursor: grabbing;
+}
+.nx-pw .nx-cw-t > b,
+.nx-pw .nx-cw-t > span:not(.nx-ly-w) {
+  display: block;
+}
+
+/* Actual 372 × 148 */
+.nx-pw[data-kind="actual"] {
+  --cw-r: 18px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 18px 2px;
+}
+.nx-pw[data-kind="actual"] .nx-cw-cov {
+  width: 76px;
+  height: 76px;
+}
+.nx-pw-col {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.nx-pw-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.nx-pw-top .nx-cw-t {
+  flex: 1;
+  min-width: 0;
+}
+.nx-pw-top .nx-cw-ctl {
+  margin: -4px -6px 0 0;
+}
+.nx-pw[data-kind="actual"] .nx-cw-t b {
+  font-size: 14px;
+}
+.nx-pw[data-kind="actual"] .nx-cw-t span {
+  font-size: 12px;
+}
+.nx-pw[data-kind="actual"] .nx-ly {
+  margin-top: 12px;
+}
+
+/* Píldora 332 × 60 */
+.nx-pw[data-kind="pill"] {
+  --cw-r: 30px;
+  --cw-pi: 30px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 12px;
+}
+.nx-pw[data-kind="pill"] .nx-cw-cov {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+.nx-pw[data-kind="pill"] .nx-cw-t {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  transition: padding var(--nx-dur, 180ms) ease;
+}
+.nx-pw[data-kind="pill"] .nx-cw-t b {
+  font-size: 13px;
+}
+.nx-pw[data-kind="pill"] .nx-cw-ctl {
+  position: absolute;
+  top: 15px;
+  right: 10px;
+}
+.nx-pw[data-kind="pill"]:is(:hover, :focus-within) .nx-cw-t {
+  padding-right: 64px;
+}
+
+/* Tarjeta 288 × 372 */
+.nx-pw[data-kind="card"] {
+  --cw-r: 22px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 0;
+}
+.nx-pw-art {
+  position: relative;
+  flex: none;
+  height: 236px;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.nx-pw-art .nx-cw-cov {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+.nx-pw-art .nx-cw-ctl {
+  position: absolute;
+  inset: auto 0 0 0;
+  justify-content: center;
+  gap: 10px;
+  padding: 26px 0 10px;
+  background: linear-gradient(180deg, transparent, rgb(0 0 0 / 0.55));
+}
+.nx-pw-art .nx-cw-ctl button {
+  color: #fff;
+}
+.nx-pw[data-kind="card"] .nx-cw-t {
+  padding: 14px 6px 0;
+}
+.nx-pw[data-kind="card"] .nx-cw-t b {
+  font-size: 15px;
+}
+.nx-pw[data-kind="card"] .nx-cw-t span {
+  margin-top: 1px;
+  font-size: 12.5px;
+}
+.nx-pw[data-kind="card"] .nx-ly {
+  padding: 12px 6px 0;
+}
+
+/* Letra 448 × 272 */
+.nx-pw[data-kind="lyrics"] {
+  --cw-r: 22px;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 22px 0;
+}
+.nx-pw-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+}
+.nx-pw-head .nx-cw-cov {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.nx-pw-head .nx-cw-t {
+  flex: 1;
+  font-size: 12px;
+}
+.nx-pw-head .nx-cw-t b {
+  color: var(--cw-ink);
+}
+.nx-pw-head .nx-cw-ctl {
+  margin-right: -8px;
+}
+.nx-pw[data-kind="lyrics"] .nx-ly {
+  flex: 1;
+  margin: 4px 0 22px;
+}
+.nx-pw[data-kind="lyrics"] .nx-ly-ln {
+  padding: 5px 0;
+  font-size: 15px;
+}
+.nx-pw[data-kind="lyrics"] .nx-ly-ln[data-at="now"] {
+  font-size: 21px;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+/* Portada (antes «Disco») 240 × 240 */
+.nx-pw[data-kind="disc"] {
+  --cw-r: 26px;
+  display: block;
+}
+.nx-pw[data-kind="disc"] .nx-cw-cov {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+.nx-pw-scrim {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 40px 16px 16px;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--cw-t1) 92%, transparent) 62%);
+}
+.nx-pw-scrim b {
+  display: block;
+  font-size: 14px;
+}
+.nx-pw[data-kind="disc"] .nx-cw-ctl {
+  position: absolute;
+  inset: 0;
+  justify-content: center;
+  gap: 14px;
+  background: rgb(0 0 0 / 0.28);
+  transform: none;
+}
+.nx-pw[data-kind="disc"] .nx-cw-ctl button {
+  width: 40px;
+  height: 40px;
+  color: #fff;
+}
+.nx-pw[data-kind="disc"] .nx-cw-ctl button svg {
+  width: 20px;
+  height: 20px;
+}
+.nx-pw[data-kind="disc"] .nx-cw-ctl button.nx-cw-play svg {
+  width: 26px;
+  height: 26px;
+}
+
+/* Columna 164 × 440 */
+.nx-pw[data-kind="column"] {
+  --cw-r: 22px;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 12px 0;
+}
+.nx-pw[data-kind="column"] .nx-cw-cov {
+  width: 140px;
+  height: 140px;
+  border-radius: 12px;
+}
+.nx-pw[data-kind="column"] .nx-cw-t {
+  padding: 12px 2px 0;
+}
+.nx-pw[data-kind="column"] .nx-cw-t b {
+  font-size: 13.5px;
+}
+.nx-pw[data-kind="column"] .nx-cw-t span {
+  font-size: 12px;
+}
+.nx-pw[data-kind="column"] .nx-cw-ctl {
+  justify-content: center;
+  height: 0;
+  margin: 6px 0 -6px;
+  overflow: visible;
+}
+.nx-pw[data-kind="column"]:is(:hover, :focus-within) .nx-cw-ctl {
+  height: 30px;
+  margin: 8px 0 0;
+}
+.nx-pw[data-kind="column"] .nx-ly {
+  flex: 1;
+  margin: 14px 0 12px;
+  padding: 0 2px;
+}
+.nx-pw[data-kind="column"] .nx-ly-ln {
+  font-size: 12.5px;
+  padding: 4px 0;
+}
+.nx-pw[data-kind="column"] .nx-ly-ln[data-at="now"] {
+  font-size: 13.5px;
+}
+
+/* «Mover con el teclado»: una pista breve sobre el widget. */
+.nx-cw-tip {
+  position: absolute;
+  inset: auto 10px 10px 10px;
+  z-index: 4;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--cw-t1) 94%, transparent);
+  box-shadow: inset 0 0 0 1px var(--cw-line);
+  font-size: 12px;
+  color: var(--cw-ink);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* ══ Widgets del escritorio ══ */
+.nx-dw {
+  cursor: grab;
+  touch-action: none;
+}
+.nx-dw:active {
+  cursor: grabbing;
+}
+
+/* Reloj */
+.nx-dw[data-kind="clock"] {
+  flex-direction: column;
+  justify-content: center;
+  padding: 18px 22px;
+}
+.nx-dw-time {
+  font-size: 46px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.nx-dw-date {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--cw-ink2);
+}
+
+/* Temporizador de enfoque */
+.nx-dw[data-kind="timer"] {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 15px 18px; /* el filo de 1 px del vidrio del estilo cuenta dentro */
+}
+.nx-dw-ring {
+  position: relative;
+  flex: none;
+  width: 74px;
+  height: 74px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--cw-ink);
+  cursor: pointer;
+}
+.nx-dw-ring svg {
+  width: 74px;
+  height: 74px;
+  transform: rotate(-90deg);
+}
+.nx-dw-ring circle {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.nx-dw-ring circle:first-child {
+  stroke: color-mix(in srgb, var(--cw-ink) 10%, transparent);
+}
+.nx-dw-ring circle + circle {
+  stroke: var(--cw-ac);
+  transition: stroke-dashoffset 900ms linear;
+}
+.nx-dw-ring > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  opacity: 0;
+  transition: opacity var(--nx-dur, 180ms) ease;
+}
+.nx-dw-ring > span svg {
+  width: 20px;
+  height: 20px;
+  transform: none;
+  fill: currentColor;
+  stroke-width: 0;
+}
+.nx-calm:is(:hover, :focus-within) .nx-dw-ring > span,
+.nx-dw-ring:focus-visible > span {
+  opacity: 1;
+}
+.nx-dw-ring:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--cw-ac) 90%, transparent);
+  outline-offset: 2px;
+}
+.nx-dw-left b {
+  display: block;
+  font-size: 26px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.nx-dw-left span {
+  font-size: 12.5px;
+  color: var(--cw-ink2);
+}
+
+/* Equipo */
+.nx-dw[data-kind="stats"] {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px 18px;
+}
+.nx-dw-row {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 6px;
+}
+.nx-dw-row > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--cw-ink2);
+}
+.nx-dw-row .nx-dw-v {
+  font-variant-numeric: tabular-nums;
+}
+.nx-dw-bar {
+  position: relative;
+  grid-column: 2 / 4;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--cw-ink) 10%, transparent);
+}
+.nx-dw-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--cw-ac) 90%, transparent);
+  transition: width 600ms ease;
+}
+
+/* Accesos */
+.nx-dw[data-kind="links"] {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-auto-rows: 74px;
+  align-content: start;
+  gap: 4px;
+  padding: 14px;
+}
+.nx-dw-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 2px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.nx-dw-link:is(:hover, :focus-visible) {
+  background: var(--cw-hot);
+}
+.nx-dw-link:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--cw-ac) 90%, transparent);
+  outline-offset: -2px;
+}
+.nx-dw-link > span:last-child {
+  max-width: 100%;
+}
+.nx-dw-ico {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--cw-ink) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cw-ink) 6%, transparent);
+  color: var(--cw-ink2);
+}
+.nx-dw-ico img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+.nx-dw-ico svg {
+  width: 19px;
+  height: 19px;
+}
+.nx-dw-link[data-missing] .nx-dw-ico {
+  opacity: 0.45;
+}
+.nx-dw-empty {
+  grid-column: 1 / -1;
+  align-self: center;
+  margin: 0;
+  padding: 18px 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--cw-ink2);
+  text-align: center;
+}
+
+/* Nota rápida */
+.nx-dw[data-kind="note"] {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 18px 12px;
+  cursor: default;
+}
+.nx-dw-grip {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 14px;
+  cursor: grab;
+}
+.nx-dw-text {
+  flex: 1;
+  width: 100%;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--cw-ink);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.6;
+  caret-color: var(--cw-ac);
+  user-select: text;
+}
+.nx-dw-text::placeholder {
+  color: var(--cw-ink3);
+}
+.nx-dw-foot {
+  font-size: 11.5px;
+  color: var(--cw-ink3);
+}
+
+/* ── Accesibilidad ── */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .nx-cw-ctl,
+  :root:not([data-motion="full"]) .nx-calm .nx-ly-times,
+  :root:not([data-motion="full"]) .nx-dw-ring circle + circle,
+  :root:not([data-motion="full"]) .nx-dw-bar i,
+  :root:not([data-motion="full"]) .nx-pw[data-kind="pill"] .nx-cw-t {
+    transition: none;
+  }
+}
+:root[data-motion="reduced"] .nx-cw-ctl,
+:root[data-motion="reduced"] .nx-calm .nx-ly-times,
+:root[data-motion="reduced"] .nx-dw-ring circle + circle,
+:root[data-motion="reduced"] .nx-dw-bar i,
+:root[data-motion="reduced"] .nx-pw[data-kind="pill"] .nx-cw-t {
+  transition: none;
+}
+@media (forced-colors: active) {
+  .nx-calm {
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: none;
+    outline: 1px solid CanvasText;
+  }
+  .nx-calm:focus-visible {
+    outline: 2px solid Highlight;
+  }
+  .nx-cw-ctl {
+    opacity: 1;
+    transform: none;
+  }
+  .nx-cw-ctl button,
+  .nx-dw-link,
+  .nx-dw-ring {
+    color: ButtonText;
+  }
+  .nx-cw-dim,
+  .nx-cw-faint,
+  .nx-dw-date,
+  .nx-dw-left span,
+  .nx-dw-foot {
+    color: CanvasText;
+  }
+  .nx-dw-bar,
+  .nx-calm .nx-ly-track {
+    background: Canvas;
+    outline: 1px solid CanvasText;
+  }
+  .nx-dw-bar i,
+  .nx-calm .nx-ly-track i {
+    background: Highlight;
+  }
+  .nx-dw-ring circle + circle {
+    stroke: Highlight;
+  }
+  .nx-pw-art .nx-cw-ctl,
+  .nx-pw[data-kind="disc"] .nx-cw-ctl,
+  .nx-pw-scrim {
+    background: Canvas;
+  }
+  .nx-dw-text {
+    color: CanvasText;
+  }
+}

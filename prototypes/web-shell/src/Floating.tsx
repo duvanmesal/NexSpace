@@ -7,6 +7,10 @@ import { DockPanel, deliverPanel } from "./taskbar/DockPanel";
 import { MenuWindow } from "./ui/MenuWindow";
 import { blockNativeDrag } from "./ui/useReorder";
 import { startLiquid } from "./ui/liquid";
+import { startLiquidGlass } from "./ui/liquidGlass";
+import { PlayerWidget } from "./taskbar/PlayerWidget";
+import { DeskWidget } from "./widgets/DeskWidget";
+import { deskKindOf } from "./widgets/model";
 
 /**
  * Entry point of every floating surface. The window label decides which one is drawn:
@@ -18,14 +22,21 @@ export function Floating() {
     root.classList.add("nx-app", "role-" + role);
     const releaseDrag = blockNativeDrag();
     const stopLiquid = startLiquid();
+    // Ónix and Diamante: the containers' glass reacts to the mouse like a liquid (the bar and the widget do it themselves).
+    const stopGlass = role === "dock" || label === "player" || deskKindOf(label) ? () => {} : startLiquidGlass();
     return () => {
       releaseDrag();
       stopLiquid();
+      stopGlass();
       root.classList.remove("nx-app", "role-" + role);
     };
   }, []);
   if (label === "dockpanel") return <DockSurface />;
   if (label === "menu") return <MenuWindow />;
+  if (label === "player") return <PlayerWidget />;
+  // widgets-v2 · the desktop widgets (Reloj, Temporizador, Equipo, Accesos, Nota).
+  const desk = deskKindOf(label);
+  if (desk) return <DeskWidget kind={desk} />;
   if (role === "dock") return <Dock />;
   if (role === "organize") return <Organizer />;
   return <Panel />;

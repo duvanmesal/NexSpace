@@ -8,6 +8,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { barPath, coverTone, insetFor, levels, type Span } from "../engine/obsidian";
 import type { GlassId } from "../engine/look";
+import { mixHex, type WallColors } from "./wallColors";
 
 const FOLD_LEFT = new URL("../assets/neon/bar-left.webp", import.meta.url).href;
 const FOLD_RIGHT = new URL("../assets/neon/bar-right.webp", import.meta.url).href;
@@ -91,7 +92,7 @@ export function useCoverTone(src: string | undefined) {
 }
 
 /** Child of the bar: measures its parent after every render and whenever a module changes its size. */
-export function ObsidianSkin({ neon, sculpted, tone, cover, vertical, modules, finish }: { neon: boolean; /** Minimal finish of the bar (its lit edge). */ finish?: GlassId; /** false = «Taskbar clásica», a plain capsule. */ sculpted: boolean; tone: ObsidianTone; cover?: string; vertical: boolean; /** Modules on the bar, to watch them again when they change. */ modules: string }) {
+export function ObsidianSkin({ neon, sculpted, tone, cover, vertical, modules, finish, wall }: { neon: boolean; /** Minimal finish of the bar (its lit edge). */ finish?: GlassId; /** false = «Taskbar clásica», a plain capsule. */ sculpted: boolean; tone: ObsidianTone; cover?: string; vertical: boolean; /** Modules on the bar, to watch them again when they change. */ modules: string; /** «Colores del fondo de pantalla». */ wall?: WallColors }) {
   const here = useRef<HTMLSpanElement>(null);
   const [geo, setGeo] = useState<ObsidianGeo>();
   const light = useCoverTone(cover);
@@ -132,7 +133,7 @@ export function ObsidianSkin({ neon, sculpted, tone, cover, vertical, modules, f
   return (
     <>
       <span ref={here} hidden className="nx-ob-probe" />
-      {geo && geo.width > 0 && (neon ? <ObsidianArt geo={geo} tone={tone} light={light} /> : sculpted && <GlassEdge geo={geo} finish={finish} />)}
+      {geo && geo.width > 0 && (neon ? <ObsidianArt geo={geo} tone={tone} light={light} wall={wall} /> : sculpted && <GlassEdge geo={geo} finish={finish} />)}
     </>
   );
 }
@@ -156,11 +157,21 @@ const EDGES: Partial<Record<GlassId, { to: [number, number]; stops: Array<[numbe
   agate: { to: [0, 1], stops: [[0, "var(--m-claro)", 1], [0.3, "var(--m-c)", 0.6], [1, "var(--m-c)", 0.3]] },
 };
 
+/**
+ * mockups-estilos-logo · Ónix Eclipse: its half moon rises behind what plays (the player), not in the middle of the bar;
+ * narrower than the bar-wide one. Without a player it stays centred.
+ */
+function centred(edge: (typeof EDGES)[GlassId], finish: GlassId, geo: ObsidianGeo) {
+  if (!edge || finish !== "onyx" || !geo.media || geo.vertical || !geo.width) return edge;
+  const f = (geo.media.from + geo.media.to) / 2 / geo.width;
+  return { ...edge, stops: edge.stops.map(([at, c, o]) => [Math.min(1, Math.max(0, f + (at - 0.5) * 0.55)), c, o] as [number, string, number]) };
+}
+
 /** Edge of the sculpted bar in any style but Neon: one line in the colours of that style. `body` also fills it (thumbnail). */
 export function GlassEdge({ geo, body = false, finish }: { geo: ObsidianGeo; body?: boolean; finish?: GlassId }) {
   const id = "ob" + useId().replace(/[^\w]/g, "");
   const W = geo.width + 2 * BLEED, H = geo.height + 2 * BLEED, path = outline(geo, BLEED);
-  const edge = finish ? EDGES[finish] : undefined;
+  const edge = finish ? centred(EDGES[finish], finish, geo) : undefined;
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden focusable={false} className="nx-ob nx-ob-edge nx-ob-glass" data-finish={edge ? finish : undefined}>
       <clipPath id={id}><path d={path} /></clipPath>
@@ -181,7 +192,7 @@ export function GlassEdge({ geo, body = false, finish }: { geo: ObsidianGeo; bod
 type Stop = [at: number, color: string, opacity?: number];
 
 /** The drawing itself, from a geometry: the bar and its thumbnail in Apariencia use the same one. */
-export function ObsidianArt({ geo, tone, light }: { geo: ObsidianGeo; tone: ObsidianTone; light?: string }) {
+export function ObsidianArt({ geo, tone, light, wall }: { geo: ObsidianGeo; tone: ObsidianTone; light?: string; wall?: WallColors }) {
   const id = "ob" + useId().replace(/[^\w]/g, "");
   const { width, height, vertical: v } = geo;
   const night = tone === "neon";
@@ -211,16 +222,22 @@ export function ObsidianArt({ geo, tone, light }: { geo: ObsidianGeo; tone: Obsi
         <stop offset="1" stopColor={color} stopOpacity="0" />
       </linearGradient>
     );
-  const cyan = "#58e1ff", blue = "#4c8dff", violet = "#9a6bff";
+  // mockups-gif-adaptativo · with the wallpaper's colours the same drawing uses its two vivid colours and its tint.
+  const ac = wall?.accent ?? null, ac2 = wall?.accent2 ?? ac;
+  const cyan = ac ?? "#58e1ff", violet = ac2 ?? "#9a6bff", blue = ac && ac2 ? mixHex(ac, ac2, 0.35) : "#4c8dff";
+  const tintOf = (own: string, mixed: () => string) => (ac && ac2 ? mixed() : own);
   const rim: Stop[] = [
-    [0, "#b6f6ff"], [Math.min(60, long * 0.08), cyan], [Math.min((geo.start ?? 0) + 260, long * 0.36), blue, 0.95], [long * 0.44, "#6f8dff", night ? 0.85 : 0.8],
-    [geo.media?.from ?? long * 0.6, "#8a7bff", 0.95], [geo.media?.to ?? long * 0.74, violet], [long - Math.min(130, long * 0.16), "#b47bff"], [long - Math.min(30, long * 0.05), "#ff8fd6"], [long, "#ffa6dc"],
+    [0, tintOf("#b6f6ff", () => mixHex(cyan, "#ffffff", 0.55))], [Math.min(60, long * 0.08), cyan], [Math.min((geo.start ?? 0) + 260, long * 0.36), blue, 0.95], [long * 0.44, tintOf("#6f8dff", () => mixHex(cyan, violet, 0.5)), night ? 0.85 : 0.8],
+    [geo.media?.from ?? long * 0.6, tintOf("#8a7bff", () => mixHex(cyan, violet, 0.7)), 0.95], [geo.media?.to ?? long * 0.74, violet], [long - Math.min(130, long * 0.16), tintOf("#b47bff", () => violet)], [long - Math.min(30, long * 0.05), tintOf("#ff8fd6", () => mixHex(violet, "#ffffff", 0.3))], [long, tintOf("#ffa6dc", () => mixHex(violet, "#ffffff", 0.45))],
   ];
+  const body = wall
+    ? [mixHex(wall.tint2, cyan, 0.22), wall.tint2, wall.tint, mixHex(wall.tint, violet, 0.14), mixHex(wall.tint2, violet, 0.3)]
+    : night ? ["#103a78", "#0b1d50", "#080f30", "#170f48", "#34166a"] : ["#17447c", "#15285a", "#121b42", "#241c5c", "#452a7c"];
   const mediaAt = geo.media && light ? geo.media.from + Math.min(120, (geo.media.to - geo.media.from) / 2) : null;
   const spots = [
     { n: "s", p: geo.start, c: cyan, r: 130, o: 1 },
     { n: "m", p: mediaAt, c: light ?? violet, r: 210, o: 1 },
-    { n: "c", p: geo.clock === null ? null : geo.clock - 12, c: "#b27bff", r: 66, o: 0.9 },
+    { n: "c", p: geo.clock === null ? null : geo.clock - 12, c: ac2 ?? "#b27bff", r: 66, o: 0.9 },
     { n: "a", p: geo.active, c: cyan, r: 46, o: 1 },
   ].filter((s) => s.p !== null);
   const across = v ? { x1: x0, x2: x1, y1: 0, y2: 0 } : { x1: 0, x2: 0, y1: y0, y2: y1 };
@@ -234,7 +251,7 @@ export function ObsidianArt({ geo, tone, light }: { geo: ObsidianGeo; tone: Obsi
         <defs>
           <clipPath id={id + "clip"}><path d={path} /></clipPath>
           <linearGradient id={id + "fill"} gradientUnits="userSpaceOnUse" x1={x0} y1={y0} x2={x1} y2={y1 + 40}>
-            {(night ? ["#103a78", "#0b1d50", "#080f30", "#170f48", "#34166a"] : ["#17447c", "#15285a", "#121b42", "#241c5c", "#452a7c"]).map((c, i) => (
+            {body.map((c, i) => (
               <stop key={i} offset={[0, 0.22, 0.5, 0.78, 1][i]} stopColor={c} />
             ))}
           </linearGradient>
@@ -253,7 +270,7 @@ export function ObsidianArt({ geo, tone, light }: { geo: ObsidianGeo; tone: Obsi
           <filter id={id + "glow"} filterUnits="userSpaceOnUse" {...whole}><feGaussianBlur stdDeviation="6" /></filter>
           <filter id={id + "soft"} filterUnits="userSpaceOnUse" {...whole}><feGaussianBlur stdDeviation="1.6" /></filter>
           {/* Neon Aurora (ADR-027): the same drawing in the colours of an aurora, cyan-blue turned green-teal. Fixed, never animated. */}
-          {!night && (
+          {!night && !wall && (
             <filter id={id + "aurora"} filterUnits="userSpaceOnUse" {...whole} colorInterpolationFilters="sRGB">
               <feColorMatrix type="hueRotate" values="-52" />
               <feColorMatrix type="saturate" values="1.2" />
@@ -261,7 +278,7 @@ export function ObsidianArt({ geo, tone, light }: { geo: ObsidianGeo; tone: Obsi
             </filter>
           )}
         </defs>
-        <g filter={night ? undefined : url("aurora")}>
+        <g filter={night || wall ? undefined : url("aurora")}>
         <path d={path} transform="translate(0 3)" fill={night ? "#000" : "#1a2340"} opacity={night ? 0.6 : 0.42} filter={url("shade")} />
         <path d={path} fill={url("fill")} opacity={night ? 0.8 : 0.86} />
         <path d={path} fill={url("volume")} />

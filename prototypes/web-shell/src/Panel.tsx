@@ -70,6 +70,7 @@ import {
   clampPage,
   fitHeight,
   pageLabel,
+  dotWindow,
   pageOfIndex,
   pageStart,
   planPages,
@@ -187,7 +188,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
   }, [collapsed]);
   const searching = searchOpen && !collapsed && query.trim().length > 0;
 
-  const look = useAppearance(page?.ui, scope);
+  const look = useAppearance(page?.ui, scope, undefined, true);
   useTourSpot("group", role === "group");
 
   // Measure the area the items may use. Capacity comes from this, never from a constant.
@@ -922,11 +923,11 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
             </button>
             {plan.pages <= 7 && (
               <span className="nx-dots">
-                {Array.from({ length: plan.pages }, (_, i) => (
+                {dotWindow(current, plan.pages).map(({ page: i, edge }) => (
                   <button
                     type="button"
                     key={i}
-                    className={"nx-dot" + (reorder.overPager === String(i) ? " drop-ready" : "")}
+                    className={"nx-dot" + (edge ? " edge" : "") + (reorder.overPager === String(i) ? " drop-ready" : "")}
                     data-pager-go={i}
                     aria-label={`Ir a la página ${i + 1}`}
                     aria-current={i === current ? "page" : undefined}

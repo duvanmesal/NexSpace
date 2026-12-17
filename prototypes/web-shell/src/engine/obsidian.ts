@@ -84,3 +84,40 @@ export function coverTone(rgba: ArrayLike<number>): string {
   const hex = (v: number) => Math.round(v * k * 0.8 + 51).toString(16).padStart(2, "0");
   return "#" + hex(r) + hex(g) + hex(b);
 }
+
+/**
+ * Points of the bar's outline (an absolute M/L/C/A/Z path from engine/obsidian.ts `barPath`): curves split in 12 and
+ * arcs taken as straight lines (they are the round ends, where the water is still).
+ */
+export function flatten(d: string): [number, number][] {
+  const tok = d.match(/[MLCAZ]|-?\d*\.?\d+(?:e[-+]?\d+)?/gi) ?? [];
+  const out: [number, number][] = [];
+  let i = 0, cmd = "", x = 0, y = 0;
+  const num = () => parseFloat(tok[i++]);
+  while (i < tok.length) {
+    if (/^[a-z]$/i.test(tok[i])) {
+      cmd = tok[i++].toUpperCase();
+      if (cmd === "Z" && out.length) out.push(out[0]);
+      continue;
+    }
+    if (cmd === "M" || cmd === "L") {
+      x = num();
+      y = num();
+      out.push([x, y]);
+    } else if (cmd === "C") {
+      const x1 = num(), y1 = num(), x2 = num(), y2 = num(), x3 = num(), y3 = num();
+      for (let k = 1; k <= 12; k++) {
+        const u = k / 12, v = 1 - u;
+        out.push([v * v * v * x + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * x3, v * v * v * y + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * y3]);
+      }
+      x = x3;
+      y = y3;
+    } else if (cmd === "A") {
+      i += 5; // radii, rotation and flags
+      x = num();
+      y = num();
+      out.push([x, y]);
+    } else i++;
+  }
+  return out;
+}

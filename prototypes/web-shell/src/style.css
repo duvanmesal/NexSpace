@@ -12,4 +12,10 @@
 @import "./ui/obsidian.css";
 @import "./ui/minimal.css";
 @import "./ui/liquid.css";
+@import "./ui/player.css";
 @import "./ui/welcome.css";
+@import "./ui/lookviews.css";
+@import "./ui/logs.css";
+@import "./ui/adaptive.css";
+@import "./ui/widgets.css";
+@import "./ui/workspace.css";

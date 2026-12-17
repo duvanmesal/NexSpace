@@ -77,7 +77,7 @@ export async function glass32(t) {
 
   // ───────── M5 · Organizar › Contenedores: modo de tamaño y distribución ─────────
   await open("floating=organize", 520, 640, ".nx-organizer");
-  await click('[role="tab"][id="tab-containers"]');
+  await click("#tab-space"); await click("#tab-containers");
   await delay(350);
   check("M5 sin solape con NexDock no hay aviso", (await count(".nx-warn")) === 0);
   check("M5 el modo de tamaño se elige en Contenedores y se marca como inmediato", (await count('[aria-labelledby="nx-h-sizing"] [role="radio"]')) === 3 && (await count(".nx-immediate .nx-now")) >= 1);
@@ -97,7 +97,7 @@ export async function glass32(t) {
   check("M5 aplicar mueve solo los no bloqueados", moves.length === 2 && !moves.some((m) => m.id.endsWith("3")), JSON.stringify(moves));
   // El deshacer sobrevive a cerrar el organizador (defecto encontrado en el piloto: sessionStorage es por ventana).
   await open("floating=organize", 520, 640, ".nx-organizer");
-  await click('[role="tab"][id="tab-containers"]');
+  await click("#tab-space"); await click("#tab-containers");
   await delay(150);
   check("M5 «Deshacer última distribución» sigue disponible al reabrir el organizador", await read(`!([...document.querySelectorAll("button")].find(b => b.textContent === "Deshacer última distribución")?.disabled ?? true)`));
   await read(`[...document.querySelectorAll("button")].find(b => b.textContent === "Deshacer última distribución").click()`);

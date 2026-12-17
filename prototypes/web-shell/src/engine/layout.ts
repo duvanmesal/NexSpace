@@ -97,6 +97,19 @@ export function wheelStep(deltaX: number, deltaY: number, pages: number, thresho
 
 /** "1 / 3" */
 export const pageLabel = (page: number, pages: number) => `${page + 1} / ${pages}`;
+/**
+ * Page dots shown under a container: all of them up to `max`, otherwise a window of `max` around the current page.
+ * The end dots of a window are drawn smaller when there are more pages beyond them («edge»), so the footer never
+ * fills up and the counter always fits on one line.
+ */
+export function dotWindow(current: number, pages: number, max = 5): Array<{ page: number; edge: boolean }> {
+  if (pages <= max) return Array.from({ length: pages }, (_, page) => ({ page, edge: false }));
+  const first = Math.min(Math.max(0, current - Math.floor(max / 2)), pages - max);
+  return Array.from({ length: max }, (_, i) => {
+    const page = first + i;
+    return { page, edge: (i === 0 && page > 0) || (i === max - 1 && page < pages - 1) };
+  });
+}
 
 /** Equal-sized slots for the standard container; the host scales these logical values per monitor. */
 export const STANDARD_SIZE = { width: 400, height: 288 } as const;

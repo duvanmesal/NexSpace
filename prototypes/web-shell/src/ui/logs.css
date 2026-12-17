@@ -1,0 +1,396 @@
+/* ───────── Espacio de trabajo › Registros (plan R2) ───────── */
+.nx-organizer.is-logs .nx-panelbody {
+  overflow: hidden;
+}
+.nx-logs {
+  --nx-log-error: var(--nx-danger, #e5484d);
+  --nx-log-warn: #d9a21b;
+  --nx-log-info: var(--nx-ink-2);
+  --nx-log-debug: var(--nx-ink-3);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-2);
+}
+.nx-logs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nx-sp-2);
+}
+.nx-logs-bar .nx-search {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.nx-logs .nx-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-logs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nx-sp-2) var(--nx-sp-4);
+}
+.nx-logs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nx-sp-1);
+}
+.nx-logs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--nx-control-edge);
+  border-radius: var(--nx-r-pill);
+  background: transparent;
+  color: var(--nx-ink-2);
+  font: inherit;
+  font-size: var(--nx-fs-sm);
+  cursor: pointer;
+  transition: background-color var(--nx-dur-fast) var(--nx-ease), color var(--nx-dur-fast) var(--nx-ease);
+}
+.nx-logs-chip:hover {
+  background: var(--nx-hover);
+}
+.nx-logs-chip[aria-pressed="true"] {
+  border-color: var(--nx-sel-edge);
+  background: var(--nx-sel);
+  color: var(--nx-ink);
+}
+.nx-logs-chip:focus-visible,
+.nx-logs-list:focus-visible {
+  outline: 2px solid var(--nx-sel-edge);
+  outline-offset: 2px;
+}
+.nx-logs-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot, var(--nx-log-info));
+}
+[data-lvl="error"] {
+  --dot: var(--nx-log-error);
+}
+[data-lvl="warn"] {
+  --dot: var(--nx-log-warn);
+}
+[data-lvl="debug"] {
+  --dot: var(--nx-log-debug);
+}
+.nx-logs-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--nx-ink-3);
+}
+.nx-logs-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 34%);
+  gap: var(--nx-sp-3);
+}
+.nx-logs-list {
+  position: relative;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-r-md);
+  background: var(--nx-control-bg);
+  contain: strict;
+  container-type: inline-size;
+}
+.nx-logs-space {
+  position: relative;
+}
+.nx-logs-row {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 30px;
+  display: grid;
+  grid-template-columns: 88px 58px 72px minmax(80px, 150px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--nx-sp-2);
+  padding: 0 var(--nx-sp-2);
+  border-bottom: 1px solid var(--nx-rule);
+  font-size: var(--nx-fs-sm);
+  color: var(--nx-ink-2);
+  cursor: default;
+  white-space: nowrap;
+}
+.nx-logs-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-logs-row:hover {
+  background: var(--nx-hover);
+}
+.nx-logs-row[aria-selected="true"] {
+  background: var(--nx-sel);
+  box-shadow: inset 3px 0 0 var(--nx-sel-edge);
+  color: var(--nx-ink);
+}
+.nx-logs-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--nx-ink-3);
+}
+.nx-logs-lvl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: var(--nx-fw-medium);
+}
+.nx-logs-lvl::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dot, var(--nx-log-info));
+}
+.nx-logs-row[data-lvl="error"] .nx-logs-lvl,
+.nx-logs-row[data-lvl="error"] .nx-logs-msg {
+  color: var(--nx-log-error);
+}
+.nx-logs-row[data-lvl="debug"] {
+  color: var(--nx-ink-3);
+}
+.nx-logs-ev {
+  color: var(--nx-ink);
+}
+.nx-logs-empty {
+  margin: 0;
+  padding: var(--nx-sp-5);
+  text-align: center;
+  color: var(--nx-ink-3);
+}
+.nx-logs-detail {
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--nx-sp-2);
+  padding: var(--nx-sp-3);
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-r-md);
+}
+.nx-logs-detail dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px var(--nx-sp-2);
+  font-size: var(--nx-fs-sm);
+}
+.nx-logs-detail dt {
+  color: var(--nx-ink-3);
+}
+.nx-logs-detail dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--nx-ink);
+}
+.nx-logs-detail dd[data-lvl="error"] {
+  color: var(--nx-log-error);
+}
+.nx-logs-data {
+  align-self: stretch;
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: var(--nx-sp-2);
+  border-radius: var(--nx-r-sm);
+  background: var(--nx-control-bg);
+  font: var(--nx-fs-xs) / 1.45 Consolas, "Cascadia Mono", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nx-logs-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nx-sp-2);
+}
+.nx-logs-verbose {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nx-sp-2);
+}
+.nx-logs .nx-note {
+  margin: 0;
+}
+.nx-logs-privacy {
+  font-size: var(--nx-fs-xs);
+}
+/* The list decides by its own width: first the part goes (it is in the detail and the filters), then the event. */
+@container (max-width: 560px) {
+  .nx-logs-row {
+    grid-template-columns: 88px 58px minmax(70px, 130px) minmax(0, 1fr);
+  }
+  .nx-logs-part {
+    display: none;
+  }
+}
+@container (max-width: 420px) {
+  .nx-logs-row {
+    grid-template-columns: 88px 58px minmax(0, 1fr);
+  }
+  .nx-logs-ev {
+    display: none;
+  }
+}
+@container (max-width: 780px) {
+  .nx-logs-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .nx-logs-detail {
+    max-height: 150px;
+  }
+}
+@media (forced-colors: active) {
+  .nx-logs-list,
+  .nx-logs-detail,
+  .nx-logs-chip {
+    border-color: CanvasText;
+    background: Canvas;
+    forced-color-adjust: none;
+    color: CanvasText;
+  }
+  .nx-logs-row,
+  .nx-logs-row[data-lvl] .nx-logs-lvl,
+  .nx-logs-row[data-lvl] .nx-logs-msg {
+    color: CanvasText;
+  }
+  .nx-logs-row[aria-selected="true"],
+  .nx-logs-chip[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .nx-logs-row[aria-selected="true"] > * {
+    color: HighlightText;
+  }
+  .nx-logs-dot,
+  .nx-logs-lvl::before {
+    background: CanvasText;
+  }
+}
+
+/* ───────── Registros › Informar de un problema (plan R3) ───────── */
+.nx-report {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-3);
+}
+.nx-report-head {
+  display: flex;
+  align-items: center;
+  gap: var(--nx-sp-3);
+}
+.nx-report-head h3 {
+  margin: 0;
+  font-size: var(--nx-fs-title);
+  font-weight: var(--nx-fw-strong);
+}
+.nx-report .nx-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-report-form,
+.nx-report-preview,
+.nx-report-done {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nx-sp-3);
+  max-width: 680px;
+}
+.nx-report-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: var(--nx-fw-medium);
+}
+.nx-report-field .nx-note {
+  font-weight: var(--nx-fw-regular);
+}
+.nx-report-text,
+.nx-report-date {
+  font: inherit;
+  color: var(--nx-ink);
+  background: var(--nx-control-bg);
+  border: 1px solid var(--nx-control-edge);
+  border-radius: var(--nx-r-sm);
+  padding: var(--nx-sp-2);
+}
+.nx-report-text {
+  resize: vertical;
+  min-height: 96px;
+}
+.nx-report-text:focus-visible,
+.nx-report-date:focus-visible,
+.nx-report-option input:focus-visible,
+.nx-report-file summary:focus-visible {
+  outline: 2px solid var(--nx-sel-edge);
+  outline-offset: 2px;
+}
+.nx-report-date {
+  color-scheme: dark light;
+}
+.nx-report-when {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nx-sp-2) var(--nx-sp-4);
+}
+.nx-report-when legend {
+  margin-bottom: var(--nx-sp-2);
+  padding: 0;
+  font-weight: var(--nx-fw-medium);
+}
+.nx-report-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+.nx-report-file {
+  border: 1px solid var(--nx-rule);
+  border-radius: var(--nx-r-md);
+  padding: var(--nx-sp-2) var(--nx-sp-3);
+}
+.nx-report-file summary {
+  cursor: pointer;
+  color: var(--nx-ink-2);
+}
+.nx-report-file summary b {
+  color: var(--nx-ink);
+  font-weight: var(--nx-fw-medium);
+}
+.nx-report-file pre {
+  margin: var(--nx-sp-2) 0 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: var(--nx-sp-2);
+  border-radius: var(--nx-r-sm);
+  background: var(--nx-control-bg);
+  font: var(--nx-fs-xs) / 1.45 Consolas, "Cascadia Mono", monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (forced-colors: active) {
+  .nx-report-text,
+  .nx-report-date,
+  .nx-report-file {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

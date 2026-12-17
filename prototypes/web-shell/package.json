@@ -1,11 +1,11 @@
 {
   "name": "nexspace-shell-lab",
-  "version": "0.3.0-beta.2",
+  "version": "0.3.0-beta.3",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "test": "node --test \"src/engine/*.test.ts\""
+    "test": "node --test \"src/engine/*.test.ts\" \"src/taskbar/*.test.ts\" \"src/widgets/*.test.ts\""
   },
   "dependencies": {
     "react": "^19",

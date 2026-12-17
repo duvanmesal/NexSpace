@@ -67,7 +67,7 @@ export async function beta2Uso(t) {
     await shot(`u2-dock-${glass}`, "photo");
   }
   await open("floating=organize", 520, 640, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(300);
   check("U2 Apariencia ofrece los materiales con su nombre", JSON.stringify(await texts(".nx-glasses strong")) === JSON.stringify(["Diamante Nítido", "Selenita Bruma", "Zafiro Marea", "Neon Eléctrico", "Neon Aurora", "Cuarzo Rocío", "Ónix Eclipse", "Ópalo Prisma", "Ágata Tinta"]));
   await shot("u2-selector", "dark");
@@ -83,7 +83,7 @@ export async function beta2Uso(t) {
 
   // ───────── U3 · Barras de desplazamiento propias ─────────
   await open("floating=organize", 520, 420, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(250);
   const bars = await read(`(() => { const all = [...document.querySelectorAll("*")].filter(e => ["auto", "scroll"].includes(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1);
     return { n: all.length, thin: all.filter(e => getComputedStyle(e).scrollbarWidth === "thin").length, width: all.map(e => e.offsetWidth - e.clientWidth), thumb: all[0] && getComputedStyle(all[0], "::-webkit-scrollbar-thumb").borderRadius }; })()`);

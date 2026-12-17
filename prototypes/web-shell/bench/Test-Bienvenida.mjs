@@ -182,6 +182,7 @@ async function firstStart() {
   await delay(1500);
   ok("A8 abrir la ventana no muestra la bienvenida", !(await has(org, ".nx-welcome")));
   await click(org, `document.querySelector("#tab-settings")`);
+  await click(org, `document.querySelector("#set-welcome")`);
   await until(() => has(org, "#nx-welcome-again"), "sin opción");
   await shot(org, "05-configuracion");
   await click(org, byText("Volver a ver la bienvenida"));

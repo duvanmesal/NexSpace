@@ -69,10 +69,14 @@ impl Pipe {
             .creation_flags(0x08000000)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(log)
+            .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .map_err(|_| "core-start")?;
+        // core.log keeps its lines (pilot tools read it); the common log gets a structured copy.
+        if let Some(stderr) = child.stderr.take() {
+            crate::logs::follow("core", stderr, Some(log));
+        }
         Ok(Self {
             input: child.stdin.take().ok_or("core-input")?,
             output: BufReader::new(child.stdout.take().ok_or("core-output")?),

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  dotWindow,
   DENSITY, MIN_FIT_HEIGHT, PAGER_HEIGHT, STANDARD_SIZE, fitArea, fitHeight, fitRows, rowPitch, clampPage, dropIndex, gridCapacity, pageAfterChange, pageCount,
   pageLabel, pageOfIndex, pageStart, planPages, rebasePage, wheelStep,
 } from "./layout.ts";
@@ -228,4 +229,18 @@ test("rows before paging: the container stops at the chosen rows and the rest go
       assert.equal(fitRows(rows * cols + 1, width, mode, spec), rows + 1);
       assert.equal(fitHeight(500, width, mode, spec, CHROME, rows), Math.max(MIN_FIT_HEIGHT, CHROME + rows * rowPitch(mode, spec) - spec.gap + PAGER_HEIGHT));
     }
+});
+
+test("page dots: all up to five, then a window of five with smaller ends", () => {
+  assert.deepEqual(dotWindow(0, 4).map((d) => d.page), [0, 1, 2, 3]);
+  assert.ok(dotWindow(0, 5).every((d) => !d.edge));
+  const first = dotWindow(0, 6);
+  assert.deepEqual(first.map((d) => d.page), [0, 1, 2, 3, 4]);
+  assert.deepEqual(first.map((d) => d.edge), [false, false, false, false, true]);
+  const last = dotWindow(5, 6);
+  assert.deepEqual(last.map((d) => d.page), [1, 2, 3, 4, 5]);
+  assert.deepEqual(last.map((d) => d.edge), [true, false, false, false, false]);
+  const mid = dotWindow(3, 7);
+  assert.deepEqual(mid.map((d) => d.page), [1, 2, 3, 4, 5]);
+  assert.ok(mid[0].edge && mid[4].edge && mid.some((d) => d.page === 3));
 });

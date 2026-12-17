@@ -212,7 +212,7 @@ export async function regressions(t) {
   // ───────── R6 · Organizador: campo, pestañas y desbordes ─────────
   for (const [w, h] of [[520, 540], [400, 420]]) {
     await open("floating=organize", w, h, ".nx-organizer");
-    await click('[role="tab"][id="tab-search"]');
+    await click("#tab-search");
     const o = await read(`(() => {
       const input = document.querySelector(".nx-panelbody .nx-search"), tabs = document.querySelector(".nx-tabs");
       return { searchH: input.getBoundingClientRect().height, tabsFit: tabs.scrollWidth <= tabs.clientWidth + 1,
@@ -220,18 +220,21 @@ export async function regressions(t) {
         namesVisible: [...document.querySelectorAll(".nx-tab-name")].every(n => n.getBoundingClientRect().width > 4) };
     })()`);
     check(`R6 organizador ${w}×${h}: el campo de búsqueda mide ≤ 40 px`, o.searchH <= 40, `${o.searchH}`);
-    check(`R6 organizador ${w}×${h}: las seis pestañas caben sin recorte`, o.tabsFit && o.tabsInside, JSON.stringify(o));
+    check(`R6 organizador ${w}×${h}: las tres secciones caben sin recorte`, o.tabsFit && o.tabsInside, JSON.stringify(o));
     if (w === 400) check("R6 ventana compacta: las pestañas pasan a solo icono con nombre accesible", !o.namesVisible && (await read(`[...document.querySelectorAll('[role="tab"]')].every(t => t.getAttribute("aria-label"))`)));
     for (const tab of ["search", "containers", "categories", "profiles", "look"]) {
-      await click(`[role="tab"][id="tab-${tab}"]`);
+      // widgets-v2: las pestañas de antes viven ahora dentro de sus secciones.
+      if (tab === "containers" || tab === "categories") await click("#tab-space");
+      if (tab === "profiles") await click("#tab-settings");
+      await click(tab === "search" ? "#tab-search" : `#tab-${tab}`);
       await delay(120);
       const fit = await read(`(() => { const b = document.querySelector(".nx-panelbody"); return { x: b.scrollWidth <= b.clientWidth + 1, controls: [...b.querySelectorAll("button, select, input")].every(e => { const r = e.getBoundingClientRect(); return r.width === 0 || (r.left >= 0 && r.right <= innerWidth + 0.5); }) }; })()`);
       check(`R6 organizador ${w}×${h} · ${tab}: sin desbordamiento horizontal`, fit.x && fit.controls, JSON.stringify(fit));
     }
-    await click('[role="tab"][id="tab-look"]');
+    await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
     check(`R6 organizador ${w}×${h}: «Apariencia» queda seleccionada y visible`, await read(`(() => { const t = document.getElementById("tab-look"); const r = t.getBoundingClientRect(); return t.getAttribute("aria-selected") === "true" && r.left >= -0.5 && r.right <= innerWidth + 0.5; })()`));
     if (w === 520) {
-      await click('[role="tab"][id="tab-search"]');
+      await click("#tab-search");
       await t.shot("22-organizador-buscar-corregido", "dark");
     }
   }
@@ -283,8 +286,8 @@ export async function regressions(t) {
 
   // ───────── R8 · Búsqueda global por nombre de contenedor ─────────
   await open("floating=organize", 520, 540, ".nx-organizer");
-  await click('[role="tab"][id="tab-search"]');
-  await click('input[aria-label="Buscar en todos los contenedores"]');
+  await click("#tab-search");
+  await click('input[aria-label="Buscar elementos, contenedores y ajustes"]');
   await t.type("juegos");
   await until(() => read(`!!document.querySelector('[aria-label="Contenedores y categorías"]')`), "La búsqueda global no devolvió contenedores por nombre.");
   const owners = await read(`[...document.querySelectorAll('[aria-label="Contenedores y categorías"] .nx-hit')].map(e => e.textContent)`);
@@ -292,7 +295,7 @@ export async function regressions(t) {
   check("R8 un contenedor oculto no aparece salvo que se pidan los ocultos", !owners.some((o) => o.includes("Aplicaciones")));
   await click('[aria-label="Mostrar el contenedor Juegos"]');
   check("R8 «Mostrar» lleva a la ventana del contenedor", (await calls()).some((c) => c === "surface:focus"), JSON.stringify(await calls()));
-  await click('input[aria-label="Buscar en todos los contenedores"]');
+  await click('input[aria-label="Buscar elementos, contenedores y ajustes"]');
   await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
   await t.type("APLIC");

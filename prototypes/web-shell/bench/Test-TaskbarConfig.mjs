@@ -15,7 +15,8 @@ if (!(await open("floating=organize"))) {
 }
 const org = await open("floating=organize");
 await org.read(`document.getElementById("tab-look").click()`); await delay(200);
-await org.read(`document.getElementById("look-taskbar").click()`); await delay(200);
+await org.read(`document.getElementById("look-view-advanced").click()`); await delay(200); // 0.3.0-beta.3: Apariencia abre en Simple
+await org.read(`document.getElementById("look-dock").click()`); await delay(200);
 await org.read(`document.querySelectorAll("details.nx-more").forEach(d=>(d.open=true))`); // medidas y segundos: Opciones avanzadas
 const press = async (expr) => {
   const r = await org.read(`(()=>{const e=${expr}; if(!e) return null; e.scrollIntoView({block:"center"}); const r=e.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
@@ -111,7 +112,7 @@ for (const glass of ["frost", "reflect", "clear"]) {
   d = await state();
   check("Diseño " + glass + " conserva NexDock Taskbar", d.glass === glass && key(d.saved) === tb, d.glass);
 }
-await org.read(`document.getElementById("look-taskbar").click()`); await delay(150);
+await org.read(`document.getElementById("look-dock").click()`); await delay(150);
 await radio("overlap", "Apartarse")(); await apply(); d = await state();
 check("Tras cambiar el diseño se puede volver a configurar", d.saved.overlap === "aside" && d.glass === "clear", d.saved.overlap);
 console.log(failed ? failed + " FAIL" : "Todo PASS");

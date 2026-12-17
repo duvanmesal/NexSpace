@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { contrast, mix, parseHex, type Rgb } from "./color.ts";
 import {
   BUILTIN_PROFILES, DEFAULT_LOOK, GLASSES, GLASS_IDS, LEGACY_DENSITY, PRESETS, PRESET_IDS, diffOverride, effectiveLook, isMinimal, isNeon, lookTokens, minimalBar, minimalVars,
-  minimumAlpha, normalizeLook, platePad, profileBody, serializeLook, tileSpec, type Look,
+  minimumAlpha, normalizeLook, platePad, profileBody, serializeLook, tileSpec, liquidPointer, type Look,
 } from "./look.ts";
 
 const rgba = (text: string): { rgb: Rgb; a: number } => {
@@ -302,4 +302,18 @@ test("rows per container: valid values survive, the default and invalid ones are
   assert.deepEqual(normalizeLook(serializeLook(normalizeLook({ v: 1, rows: { [id]: 2 } }))).rows, { [id]: 2 });
   for (const bad of [1, 9, 2.5, "3", 4]) assert.deepEqual(normalizeLook({ v: 1, rows: { [id]: bad } }).rows, {});
   assert.deepEqual(normalizeLook({ v: 1 }).rows, {});
+});
+
+test("reproductor-v3: only Ónix and Diamante (liquid preset) get the liquid mouse reaction, unless «luz» is chosen", () => {
+  for (const glass of GLASS_IDS) {
+    const look = { preset: "liquid", glass, taskbar: { pointer: "liquid" } };
+    assert.equal(liquidPointer(look), glass === "onyx" || glass === "clear", glass);
+  }
+  assert.equal(liquidPointer({ preset: "liquid", glass: "onyx", taskbar: { pointer: "light" } }), false);
+  assert.equal(liquidPointer({ preset: "liquid", glass: "clear" }), true);
+  assert.equal(liquidPointer({ preset: "solid", glass: "onyx" }), false);
+  const t = lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset: "liquid", glass: "onyx" }), { dark: true, material: "glass" }, "#7fd1c2");
+  assert.equal(t.data.pointer, "liquid");
+  const n = lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset: "liquid", glass: "aurora" }), { dark: true, material: "glass" }, "#7fd1c2");
+  assert.equal(n.data.pointer, undefined);
 });

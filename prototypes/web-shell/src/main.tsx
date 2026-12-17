@@ -16,6 +16,7 @@ import {
 import { send, type Group, type Action } from "./host";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import { installErrorReporting } from "./ui/report";
 interface Entry {
   id: string;
   name: string;
@@ -522,4 +523,5 @@ function Shell() {
     </main>
   );
 }
+if (new URLSearchParams(location.search).has("floating")) installErrorReporting();
 createRoot(document.getElementById("root")!).render(new URLSearchParams(location.search).has("floating")?<Floating/>:<Shell/>);

@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, BatteryMedium, Bell, ChevronLeft, ChevronRight, File, Folder, FolderOpen, LayoutGrid, Link2, Network, PanelTop, Pin, PinOff, Rocket, Search, Shapes, SlidersHorizontal, Volume2, VolumeX, X } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { Check, ImagePlus, Move, MoveHorizontal, RotateCcw, EyeOff, AppWindow, BatteryMedium, Bell, ChevronLeft, ChevronRight, File, Folder, FolderOpen, LayoutGrid, Link2, Network, Palette, PanelTop, Pin, PinOff, Rocket, Search, Settings, Shapes, SlidersHorizontal, Volume2, VolumeX, X } from "lucide-react";
 import { DEFAULT_UI, native, request, type GlobalResult, type Manifest } from "../bridge";
 import { normalizeLook, serializeLook } from "../engine/look";
 import { presentName } from "../engine/labels";
-import { baseName, batteryView, clockParts, groupWindows, monthGrid, samePath, type AppEntry } from "../engine/taskbar";
+import { baseName, batteryView, clockParts, groupWindows, monthGrid, samePath, type AppEntry, type LogoAnimate, type LogoFocus, type TaskbarConfig } from "../engine/taskbar";
 import { useAppearance } from "../ui/appearance";
 import { useShell } from "../ui/primitives";
+import { openOrganizer } from "../Dock";
 import { PANEL_KEY, taskbarCall, useTaskbar, type PanelPayload } from "./useTaskbar";
 
 const close = () => void native("dismiss").catch(() => {});
@@ -91,6 +93,9 @@ export function DockPanel() {
   if (payload?.kind === "calendar") body = <Calendar />;
   else if (payload?.kind === "system") body = <SystemPanel system={live.system} run={run} />;
   else if (payload?.kind === "search") body = <SearchPanel entries={entries} live={live} manifest={manifest} run={run} extensions={look.extensions} />;
+  else if (payload?.kind === "logo")
+    body = <LogoMenu config={look.taskbar} run={run} save={(patch) => request("setUi", { profile: manifest?.profile, ui: { ...ui, look: serializeLook({ ...look, taskbar: { ...look.taskbar, ...patch } }) } })} />;
+  else if (payload?.kind === "menu" && !payload.app) body = <BarMenu run={run} />;
   else if (payload?.kind === "windows" || payload?.kind === "menu") {
     const e = entries.find((x) => x.key === payload.app);
     body = !e ? (
@@ -236,6 +241,118 @@ function WindowList({ entry, images, run }: { entry: AppEntry; images: Record<st
             </button>
           </li>
         ))}
+      </ul>
+    </section>
+  );
+}
+
+/** 0.3.0-beta.3 · Right click on an empty part of the bar: ways into its settings. Nothing here changes a setting. */
+function BarMenu({ run }: { run: (fn: () => Promise<unknown>, then?: boolean) => void }) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  const open = (tab: string) => run(async () => { openOrganizer(tab); await native("organize"); });
+  return (
+    <section aria-label="NexDock">
+      <h2 className="nx-dp-title">NexDock</h2>
+      <ul className="nx-dp-list" role="menu">
+        <li role="none">
+          <button ref={first} type="button" role="menuitem" className="nx-dp-item" onClick={() => open("look:nexdock")}>
+            <SlidersHorizontal aria-hidden="true" /><span className="nx-dp-text">Personalizar NexDock…</span>
+          </button>
+        </li>
+        <li role="none">
+          <button type="button" role="menuitem" className="nx-dp-item" onClick={() => open("look:simple")}>
+            <Palette aria-hidden="true" /><span className="nx-dp-text">Apariencia…</span>
+          </button>
+        </li>
+        <li role="none">
+          <button type="button" role="menuitem" className="nx-dp-item" onClick={() => open("settings")}>
+            <Settings aria-hidden="true" /><span className="nx-dp-text">Configuración de NexSpace</span>
+          </button>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+const ANIMATE: [LogoAnimate, string][] = [["always", "Siempre"], ["hover", "Al pasar el puntero"], ["never", "Nunca (primer fotograma)"]];
+/** mockups-gif-adaptativo · How the picture sits in the glass. */
+const BLEND: Array<[TaskbarConfig["logoBlend"], string]> = [
+  ["auto", "Automático"],
+  ["fade", "Fundido"],
+  ["light", "Solo la luz"],
+  ["oval", "Óvalo"],
+  ["frame", "Con marco"],
+];
+const FOCUS: [LogoFocus, string, string][] = [["left", "Izquierda", "←"], ["top", "Arriba", "↑"], ["center", "Centro", "●"], ["bottom", "Abajo", "↓"], ["right", "Derecha", "→"]];
+
+/**
+ * mockups-estilos-logo · The logo's own menu: choose a picture or GIF (NexSpace keeps a copy; the original is not
+ * touched), how a GIF moves, which part of the picture shows, back to NexSpace's logo, move it with the keyboard,
+ * its normal length, and take it off the bar.
+ */
+function LogoMenu({ config, run, save }: { config: TaskbarConfig; run: (fn: () => Promise<unknown>, then?: boolean) => void; save: (patch: Partial<TaskbarConfig>) => Promise<unknown> }) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  // The dialog takes the focus and this menu closes (light dismiss): the dialog belongs to NexDock, which saves the
+  // picture or shows on the logo what was wrong with the file.
+  const pick = () => {
+    close();
+    void invoke("logo_pick").catch(() => {});
+  };
+  const custom = !!config.logoImage;
+  const item = (key: string, icon: React.ReactNode, text: string, act: () => void, ref?: React.Ref<HTMLButtonElement>) => (
+    <li role="none" key={key}>
+      <button ref={ref} type="button" role="menuitem" className="nx-dp-item" onClick={act}>{icon}<span className="nx-dp-text">{text}</span></button>
+    </li>
+  );
+  const radio = <T extends string>(key: string, value: T, current: T, text: string, set: (v: T) => void) => (
+    <li role="none" key={key + value}>
+      <button type="button" role="menuitemradio" aria-checked={value === current} className="nx-dp-item" onClick={() => set(value)}>
+        {value === current ? <Check aria-hidden="true" /> : <i className="nx-dp-blank" aria-hidden="true" />}
+        <span className="nx-dp-text">{text}</span>
+      </button>
+    </li>
+  );
+  return (
+    <section aria-label="Logo">
+      <h2 className="nx-dp-title">Logo</h2>
+      <ul className="nx-dp-list" role="menu">
+        {item("pick", <ImagePlus aria-hidden="true" />, "Elegir imagen o GIF…", pick, first)}
+        {custom && item("back", <RotateCcw aria-hidden="true" />, "Volver al logo de NexSpace", () => run(async () => { await invoke("logo_clear").catch(() => {}); await save({ logoImage: null }); }))}
+        {item("move", <Move aria-hidden="true" />, "Mover con el teclado", () => run(() => invoke("logo_move")))}
+        {config.logoExtra > 0 && item("size", <MoveHorizontal aria-hidden="true" />, "Tamaño normal", () => run(() => save({ logoExtra: 0 })))}
+      </ul>
+      {custom && (
+        <>
+          <h3 className="nx-dp-sub" id="nx-logo-blend">Integración en la barra</h3>
+          <ul className="nx-dp-list" role="menu" aria-labelledby="nx-logo-blend">
+            {BLEND.map(([v, t]) => radio("b", v, config.logoBlend, t, (x) => run(() => save({ logoBlend: x }))))}
+            <li role="none">
+              <button type="button" role="menuitemcheckbox" aria-checked={config.logoAura} className="nx-dp-item" title="Con imágenes oscuras: su luz ilumina el vidrio de alrededor" onClick={() => run(() => save({ logoAura: !config.logoAura }))}>
+                {config.logoAura ? <Check aria-hidden="true" /> : <i className="nx-dp-blank" aria-hidden="true" />}
+                <span className="nx-dp-text">Derramar su color en la barra</span>
+              </button>
+            </li>
+          </ul>
+          <h3 className="nx-dp-sub" id="nx-logo-anim">Animación del GIF</h3>
+          <ul className="nx-dp-list" role="menu" aria-labelledby="nx-logo-anim">
+            {ANIMATE.map(([v, t]) => radio("a", v, config.logoAnimate, t, (x) => run(() => save({ logoAnimate: x }))))}
+          </ul>
+          <h3 className="nx-dp-sub" id="nx-logo-focus">Encuadre</h3>
+          {/* Five short choices: one row. */}
+          <div className="nx-seg small nx-dp-focus" role="radiogroup" aria-labelledby="nx-logo-focus">
+            {FOCUS.map(([v, t, glyph]) => (
+              <button key={v} type="button" role="radio" aria-checked={config.logoFocus === v} aria-label={t} title={t} onClick={() => run(() => save({ logoFocus: v }))}>
+                <span aria-hidden="true">{glyph}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <ul className="nx-dp-list" role="menu" aria-label="Más">
+        {item("off", <EyeOff aria-hidden="true" />, "Quitar de la barra", () => run(() => save({ modules: config.modules.map((m) => (m.id === "logo" ? { ...m, enabled: false } : m)) })))}
+        {item("custom", <SlidersHorizontal aria-hidden="true" />, "Personalizar NexDock…", () => run(async () => { openOrganizer("look:nexdock"); await native("organize"); }))}
       </ul>
     </section>
   );

@@ -12,7 +12,7 @@ export interface TourStep {
   id: string;
   tab: TourTab;
   /** Section of Apariencia to open. */
-  section?: "dock" | "taskbar" | "styles";
+  section?: "dock" | "styles";
   /** Candidates to highlight; the first one that is visible wins (the layout changes with the window's width). */
   targets: string[];
   /** Windows of this kind outline themselves while the step is shown. */
@@ -29,9 +29,9 @@ const CLASSIC: TourStep = {
   how: "Cambia su aspecto, tamaño y posición en Apariencia › NexDock.",
 };
 const COMPANION: TourStep = {
-  id: "dock", tab: "look", section: "taskbar", targets: ["#look-taskbar", ".nx-look-pick select"], spot: "dock", title: "NexDock Taskbar (experimental)",
+  id: "dock", tab: "look", section: "dock", targets: ["#look-dock", ".nx-look-pick select"], spot: "dock", title: "NexDock Taskbar (experimental)",
   text: "Reúne módulos: inicio y búsqueda, categorías, aplicaciones abiertas, reproducción, sistema y hora.",
-  how: "Elige los módulos y si la barra se aparta en Apariencia › NexDock Taskbar. Ahí mismo puedes volver a «Clásico».",
+  how: "Elige los módulos y si la barra se aparta en Apariencia › NexDock. Ahí mismo puedes volver a «Clásico».",
 };
 
 /** The steps, in order. The one about NexDock depends on the mode in use. */
@@ -39,7 +39,7 @@ export const tourSteps = (mode: TaskbarMode): TourStep[] => [
   {
     id: "containers", tab: "containers", targets: ["#tab-containers"], spot: "group", title: "Contenedores",
     text: "Son los paneles de tu escritorio: agrupan archivos, carpetas y programas. Los originales no se mueven de su sitio.",
-    how: "En esta pestaña los creas, muestras u ocultas.",
+    how: "En Mi espacio › Contenedores los creas, muestras u ocultas.",
   },
   {
     id: "add", tab: "containers", targets: ["#tab-containers"], spot: "group", part: "options", title: "Añadir archivos y carpetas",
@@ -59,17 +59,17 @@ export const tourSteps = (mode: TaskbarMode): TourStep[] => [
   {
     id: "categories", tab: "categories", targets: ["#tab-categories"], title: "Categorías",
     text: "Son los accesos de NexDock. Cada una abre un contenedor o su propia lista de elementos.",
-    how: "Créalas y ordénalas en esta pestaña; ábrelas con un clic en NexDock.",
+    how: "Créalas y ordénalas en Mi espacio › Categorías; ábrelas con un clic en NexDock.",
   },
   {
-    id: "profiles", tab: "profiles", targets: ["#tab-profiles"], title: "Perfiles",
+    id: "profiles", tab: "profiles", targets: [".nx-ws-profile", "#tab-settings"], title: "Perfiles",
     text: "Guardan espacios distintos, por ejemplo trabajo y casa, cada uno con sus contenedores y su apariencia.",
-    how: "Crea uno en esta pestaña y pulsa «Activar» para cambiar.",
+    how: "El perfil activo está abajo a la izquierda: púlsalo para crear otro o cambiar.",
   },
   {
     id: "search", tab: "search", targets: ["#tab-search"], title: "Búsqueda",
     text: "Encuentra cualquier elemento de tus contenedores por nombre, extensión o categoría.",
-    how: "Ábrela en esta pestaña o con el botón de buscar de NexDock.",
+    how: "Está arriba en esta ventana (Ctrl+K) y en el botón de buscar de NexDock. También encuentra ajustes.",
   },
   {
     id: "look", tab: "look", section: "styles", targets: ["#tab-look"], title: "Apariencia",
@@ -78,9 +78,9 @@ export const tourSteps = (mode: TaskbarMode): TourStep[] => [
   },
   mode === "classic" ? CLASSIC : COMPANION,
   {
-    id: "settings", tab: "settings", targets: ["#nx-welcome-again", "#tab-settings"], title: "Configuración",
-    text: "Aquí están las actualizaciones y la opción de repetir esta bienvenida.",
-    how: "Pulsa «Volver a ver la bienvenida» cuando quieras.",
+    id: "settings", tab: "settings", targets: ["#set-welcome", "#tab-settings"], title: "Ajustes",
+    text: "Aquí están los perfiles, las actualizaciones, la ayuda y la opción de repetir esta bienvenida.",
+    how: "Abre «Bienvenida y recorrido» cuando quieras.",
   },
 ];
 

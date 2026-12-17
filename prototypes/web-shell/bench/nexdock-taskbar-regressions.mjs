@@ -4,7 +4,7 @@
 // Edge sin interfaz + agente simulado (bench/liquid-glass.tsx, datos marcados DEMO). Ventanas, GSMTC, iconos reales
 // y sistema reales se validan en el piloto aislado con NEXSPACE_TASKBAR_DEMO=1.
 export async function taskbar(t) {
-  const { read, click, count, open, check, delay, until, calls, key, shot } = t;
+  const { read, click, count, open, check, delay, until, calls, key, shot, page } = t;
   const ui = (o, l) => "ui=" + encodeURIComponent(JSON.stringify({ ...o, ...(l ? { look: JSON.stringify({ v: 1, ...l }) } : {}) }));
   const tb = (extra = {}) => ({ taskbar: { mode: "companion", ...extra } });
   const modules = () => read(`[...document.querySelectorAll(".nx-tb-module")].map(m => m.dataset.module + ":" + m.dataset.variant)`);
@@ -132,12 +132,12 @@ export async function taskbar(t) {
 
   // ───────── T7 · Ajustes: borrador, aplicar, cancelar, restablecer ─────────
   await open(`floating=organize&${ui({ material: "glass" })}`, 760, 640, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]');
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
   await delay(300);
-  await read(`document.getElementById("look-taskbar").click()`); await delay(200);
+  await read(`document.getElementById("look-dock").click()`); await delay(200);
   const replacement = await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-tb-mode"] [role=radio]')].map(b => ({ t: b.textContent, d: b.disabled }))`);
   check("T7 el modo Reemplazo aparece desactivado como «Todavía no disponible»", replacement.some((r) => /Reemplazo/.test(r.t) && /no disponible/i.test(r.t) && r.d), JSON.stringify(replacement));
-  check("T7 en modo clásico los ajustes de la barra están desactivados", await read(`document.querySelector(".nx-look-section fieldset").disabled`));
+  check("T7 en modo clásico se ven los ajustes del NexDock clásico, no los de la barra (un solo apartado)", await read(`document.getElementById("nx-h-tb-modules") === null && document.getElementById("nx-h-dock") !== null`));
   const setUiBefore = (await calls()).filter((c) => c === "setUi").length;
   await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-tb-mode"] [role=radio]')].find(b => b.textContent.includes("complementaria")).click()`); await delay(150);
   await read(`document.querySelector('[aria-label="Bajar Inicio y búsqueda"]').click()`); await delay(120);
@@ -145,13 +145,13 @@ export async function taskbar(t) {
   check("T7 los cambios quedan en borrador hasta Aplicar", (await calls()).filter((c) => c === "setUi").length === setUiBefore && /sin aplicar/.test(await read(`document.querySelector(".nx-look-bar [role=status]").textContent`)));
   await shot("tb-personalizacion-modulos", "photo");
   await read(`[...document.querySelectorAll(".nx-look-bar .nx-btn")].find(b => b.textContent.trim() === "Cancelar").click()`); await delay(150);
-  check("T7 Cancelar descarta el borrador (vuelve a clásico)", await read(`document.querySelector(".nx-look-section fieldset").disabled`));
+  check("T7 Cancelar descarta el borrador (vuelve a clásico)", await read(`document.getElementById("nx-h-tb-modules") === null && document.getElementById("nx-h-dock") !== null`));
   await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-tb-mode"] [role=radio]')].find(b => b.textContent.includes("complementaria")).click()`); await delay(150);
   await read(`document.querySelector('[aria-label="Bajar Inicio y búsqueda"]').click()`); await delay(120);
   await read(`document.querySelector(".nx-look-bar .nx-btn.primary").click()`);
   await until(async () => (await calls()).filter((c) => c === "setUi").length === setUiBefore + 1, "Aplicar no guardó.");
   const saved = JSON.parse(await read(`window.__lg.ui().look`)).taskbar;
-  check("T7 Aplicar guarda modo y orden en el documento de apariencia", saved.mode === "companion" && saved.modules[0].id === "categories" && saved.modules[1].id === "start", JSON.stringify(saved).slice(0, 200));
+  check("T7 Aplicar guarda modo y orden en el documento de apariencia", saved.mode === "companion" && saved.modules[0].id === "logo" && saved.modules[1].id === "start" /* ADR-029: Logo (apagado) va justo después de Inicio */, JSON.stringify(saved).slice(0, 200));
   await read(`[...document.querySelectorAll(".nx-look-section .nx-btn")].find(b => b.textContent.includes("Restablecer NexDock Taskbar")).click()`); await delay(150);
   await read(`document.querySelector(".nx-look-bar .nx-btn.primary").click()`);
   await until(async () => (await calls()).filter((c) => c === "setUi").length === setUiBefore + 2, "Restablecer no se aplicó.");
@@ -181,8 +181,8 @@ export async function taskbar(t) {
   const painted = await open(`floating=dock&${ui({}, { preset: "liquid", ...tb({ ...now }) })}`, 1600, 84, ".nx-tb-app").then(modules);
   check("T8 la barra pinta ese módulo completo y los demás compactos", painted.includes("media:full") && painted.includes("system:compact"), JSON.stringify(painted));
   await open(`floating=organize&slow=1&${ui({}, tb())}`, 760, 640, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]'); await delay(300);
-  await read(`document.getElementById("look-taskbar").click()`); await delay(200);
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced"); await delay(300);
+  await read(`document.getElementById("look-dock").click()`); await delay(200);
   await radio("nx-h-tb-sec", "Sí"); await delay(120);
   await read(`document.querySelector(".nx-look-bar .nx-btn.primary").click()`); await delay(100);
   await radio("nx-h-tb-sep", "No"); await delay(900);
@@ -191,8 +191,8 @@ export async function taskbar(t) {
   now = await stored();
   check("T8 y se puede aplicar después, con el anterior activo", now.clock.seconds === true && now.separators === false, JSON.stringify([now.clock, now.separators]));
   await open(`floating=organize&agent=dead&${ui({}, tb())}`, 760, 640, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]'); await delay(300);
-  await read(`document.getElementById("look-taskbar").click()`); await delay(200);
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced"); await delay(300);
+  await read(`document.getElementById("look-dock").click()`); await delay(200);
   await radio("nx-h-tb-overlap", "Mantener"); await delay(120);
   await read(`document.querySelector(".nx-look-bar .nx-btn.primary").click()`); await delay(600);
   check("T8 si NexDock no confirma, se muestra el error y no «aplicada»", !/aplicada/.test(await status()) && /no responde/.test(await read(`document.body.innerText`)), await status());
@@ -210,8 +210,20 @@ export async function taskbar(t) {
   check("T9 la portada no tapa los controles y es decorativa para lectores de pantalla", order.hit && order.hidden === "true", JSON.stringify(order));
   await shot("tb-portada-fondo", "photo");
   await bar("cover=white", { mediaArt: "cover" });
-  const white = await read(`(() => { const g = getComputedStyle(document.querySelector(".nx-tb-cover"), "::after").backgroundImage; const a = [...g.matchAll(/rgba\\(7, 10, 18, ([\\d.]+)\\)/g)].map(x => Number(x[1])); const lum = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; const l = Math.min(...a.slice(0, -1)); const px = [7, 10, 18].map(c => lum(255 * (1 - l) + c * l)); const L = .2126 * px[0] + .7152 * px[1] + .0722 * px[2]; return { min: l, controls: a[a.length - 1], ratio: 1.05 / (L + .05), ink: getComputedStyle(document.querySelector(".nx-tb-meta b")).color }; })()`);
-  check("T9 sobre una portada blanca el texto mantiene contraste AA (≥ 4,5:1) por el velo", white.ratio >= 4.5 && white.controls >= 0.45 && white.ink === "rgb(255, 255, 255)", JSON.stringify(white));
+  // 0.3.0-beta.3 · la portada se ve a través del material: el contraste se calcula con el velo real bajo todo el título
+  // (velo del material, --pl-keep adaptado a la claridad de la portada, imagen con su brillo sobre el material).
+  await until(async () => (await read(`getComputedStyle(document.querySelector(".nx-tb-media")).getPropertyValue("--pl-keep").trim()`)) === "80%", "La portada blanca no reforzó el velo.", 3000).catch(() => {});
+  const white = await read(`(() => { const m = document.querySelector(".nx-tb-media"), cs = getComputedStyle(m), b = m.getBoundingClientRect(), t = m.querySelector(".nx-tb-meta b").getBoundingClientRect();
+    const rgba = (v) => (v.match(/[\\d.]+/g) || []).map(Number); const scrim = rgba(cs.getPropertyValue("--pl-scrim")), end = rgba(cs.getPropertyValue("--pl-scrim-end")), mat = rgba(cs.getPropertyValue("--pl-mat").replace(/#(..)(..)(..)/, (_, r, g, b) => [r, g, b].map(h => parseInt(h, 16)).join(",")));
+    const keep = parseFloat(cs.getPropertyValue("--pl-keep")) / 100, bri = parseFloat(cs.getPropertyValue("--pl-bri")), op = parseFloat(cs.getPropertyValue("--pl-imgop"));
+    const alpha = (f) => f <= .26 ? scrim[3] : f <= .62 ? scrim[3] + (scrim[3] * keep - scrim[3]) * (f - .26) / .36 : scrim[3] * keep + (end[3] - scrim[3] * keep) * (f - .62) / .38;
+    const lum = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
+    const fg = rgba(getComputedStyle(m.querySelector(".nx-tb-meta b")).color); const L = (c) => .2126 * lum(c[0]) + .7152 * lum(c[1]) + .0722 * lum(c[2]);
+    let worst = 99; for (let x = t.left; x <= t.right; x += 4) { const f = (x - b.left) / b.width, img = Math.min(1, f / .22) * op, a = alpha(f);
+      const under = mat.slice(0, 3).map((c) => c * (1 - img) + Math.min(255, 255 * bri) * img); const px = under.map((c, k) => c * (1 - a) + scrim[k] * a);
+      const l1 = L(fg), l2 = L(px); worst = Math.min(worst, (Math.max(l1, l2) + .05) / (Math.min(l1, l2) + .05)); }
+    return { ratio: Math.round(worst * 100) / 100, keep, material: m.dataset.material, ink: getComputedStyle(m.querySelector(".nx-tb-meta b")).color }; })()`);
+  check("T9 sobre una portada blanca el texto mantiene contraste AA (≥ 4,5:1) por el velo del material", white.ratio >= 4.5 && white.keep === 0.8, JSON.stringify(white));
   await shot("tb-portada-blanca", "light");
   await bar("song=long&cover=1", { mediaArt: "cover" });
   m = await media();
@@ -240,10 +252,106 @@ export async function taskbar(t) {
   m = await media();
   check("T9 compacto: portada de fondo con controles, sin título cortado", m.fills && m.buttons && m.title === undefined, JSON.stringify(m));
 
+  // ───────── T11 · 0.3.0-beta.3: portada a través del material, ensanchar arrastrando el borde, mover el reproductor y olas ─────────
+  await bar("cover=1", { mediaArt: "cover" });
+  const layers = await read(`(() => { const m = document.querySelector(".nx-tb-media"); const cs = getComputedStyle(m); const img = m.querySelector(".nx-pl-img img"); return { material: m.dataset.material, layers: [...m.querySelectorAll(".nx-tb-cover > *")].map(e => e.className), focus: cs.getPropertyValue("--pl-focus").trim(), pos: img && getComputedStyle(img).objectPosition, lens: getComputedStyle(m.querySelector(".nx-tb-ctrl")).backdropFilter, thumb: getComputedStyle(m.querySelector(".nx-tb-art")).display, ring: cs.getPropertyValue("--pl-ring").trim() }; })()`);
+  check("T11 la portada pasa por el material: brillo, imagen recortada por su foco, tinte, velo y reflejo; controles en lente", !!layers.material && layers.layers.join() === "nx-pl-glow,nx-pl-img,nx-pl-grade,nx-pl-scrim,nx-pl-sheen" && layers.pos?.endsWith(layers.focus) && /blur/.test(layers.lens) && layers.thumb === "none" && !!layers.ring, JSON.stringify(layers));
+  await shot("tb-portada-material", "photo");
+  const width = () => read(`Math.round(document.querySelector('.nx-tb-module[data-module="media"]').getBoundingClientRect().width)`);
+  const closed = await width();
+  await click(".nx-tb-media .nx-tb-meta"); await delay(150);
+  check("T11 un clic en el reproductor ya no cambia su ancho", (await width()) === closed, `${closed} → ${await width()}`);
+  // Ratón: sujetar el borde derecho y arrastrar hacia fuera; sigue al puntero en el acto, sin espera.
+  await read(`window.__lg.calls.length = 0`);
+  const grip = await read(`(() => { const g = document.querySelector('.nx-tb-module[data-module="media"] .nx-tb-grip[data-side="end"]'); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, cursor: getComputedStyle(g).cursor }; })()`);
+  const gm = (type, x) => page.send("Input.dispatchMouseEvent", { type, x, y: grip.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "mouse" });
+  await gm("mousePressed", grip.x);
+  for (let i = 1; i <= 8; i++) { await gm("mouseMoved", grip.x + 15 * i); await delay(25); }
+  const during = await width();
+  await gm("mouseReleased", grip.x + 120); await delay(150);
+  const opened = await width();
+  check("T11 arrastrando el borde del reproductor se ensancha con el puntero y el ancho se guarda", grip?.cursor === "ew-resize" && during >= closed + 60 && opened === during && opened <= closed + 321 && (await read(`document.querySelector('.nx-tb-module[data-module="media"]').dataset.expanded`)) === "true" && (await calls()).includes("setUi"), `${JSON.stringify(grip)} · ${closed} → ${during} → ${opened}`);
+  await click(".nx-tb-media .nx-tb-play"); await delay(100);
+  check("T11 los controles siguen funcionando con el reproductor ensanchado (no cambian su ancho)", (await width()) === opened && (await calls()).includes("taskbar:media:toggle"));
+  await read(`document.querySelector('.nx-tb-module[data-module="media"]').focus()`);
+  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37, modifiers: 8 });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37, modifiers: 8 }); await delay(150);
+  check("T11 Mayús+flecha izquierda lo estrecha 40 px y se anuncia", (await width()) === opened - 40 && /más ancho/.test(await read(`[...document.querySelectorAll(".nx-sr[role=status]")].map(e => e.textContent).join(" ")`)), String(await width()));
+  await read(`(() => { const g = document.querySelector('.nx-tb-grip[data-side="start"]'); g.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); })()`); await delay(150);
+  check("T11 doble clic en un borde vuelve al ancho normal", (await width()) === closed, String(await width()));
+  // reproductor-v4 · el asa también lo estrecha por debajo de «Completo», de forma continua, hasta 232 px.
+  const sg = await read(`(() => { const g = document.querySelector('.nx-tb-module[data-module="media"] .nx-tb-grip[data-side="end"]'); const r = g.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const sm = (type, x) => page.send("Input.dispatchMouseEvent", { type, x, y: sg.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "mouse" });
+  await read(`window.__lg.calls.length = 0`);
+  await sm("mousePressed", sg.x);
+  for (let i = 1; i <= 6; i++) { await sm("mouseMoved", sg.x - 12 * i); await delay(25); }
+  await sm("mouseReleased", sg.x - 72); await delay(200);
+  const slim = await width();
+  const nr = await read(`(() => { const m = document.querySelector('.nx-tb-module[data-module="media"]'); return { narrow: m.dataset.narrow ?? null, said: [...document.querySelectorAll(".nx-sr[role=status]")].map(e => e.textContent).join(" "), saved: JSON.parse(JSON.parse(window.__lg.ui().look).taskbar ? window.__lg.ui().look : "{}").taskbar?.playerExtra }; })()`);
+  check("T11 v4 · arrastrando el asa hacia dentro se estrecha por debajo de «Completo» y se guarda en negativo", slim < closed - 40 && slim >= 232 && !!nr.narrow && nr.saved < 0 && /más estrecho/.test(nr.said) && (await calls()).includes("setUi"), `${closed} → ${slim} · ${JSON.stringify(nr)}`);
+  await sm("mousePressed", sg.x - 72);
+  for (let i = 1; i <= 8; i++) { await sm("mouseMoved", sg.x - 72 - 60 * i); await delay(25); }
+  await sm("mouseReleased", sg.x - 600); await delay(200);
+  check("T11 v4 · no baja de 232 px", (await width()) === 232, String(await width()));
+  await read(`(() => { const g = document.querySelector('.nx-tb-grip[data-side="start"]'); g.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); })()`); await delay(150);
+  // Teclado: Espacio levanta, flechas mueven, Espacio suelta (y se guarda); Escape cancela.
+  // Visual order (the DOM keeps the planned order while the player is moved; flex `order` shows the new one).
+  const barOrder = () => read(`[...document.querySelectorAll(".nx-taskbar > .nx-tb-module")].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map(m => m.dataset.module).join()`);
+  const before = await barOrder();
+  await read(`window.__lg.calls.length = 0`);
+  await read(`document.querySelector('.nx-tb-module[data-module="media"]').focus()`);
+  await key(" ", "Space", 32); await delay(80);
+  await key("ArrowLeft", "ArrowLeft", 37); await delay(120);
+  const moving = await barOrder();
+  const said = await read(`document.querySelector(".nx-sr[role=status]")?.textContent ?? ""`);
+  await key(" ", "Space", 32); await delay(300);
+  const moved = await barOrder();
+  check("T11 con el teclado el reproductor pasa al hueco anterior, se anuncia y se guarda", moving === moved && moved.indexOf("media") < before.indexOf("media") && /antes de/.test(said) && (await calls()).includes("setUi"), `${before} → ${moved} · ${said} · ${JSON.stringify(await calls())}`);
+  await read(`document.querySelector('.nx-tb-module[data-module="media"]').focus()`);
+  await key(" ", "Space", 32); await delay(60);
+  await key("ArrowRight", "ArrowRight", 39); await delay(60);
+  await key("Escape", "Escape", 27); await delay(150);
+  check("T11 Escape cancela el movimiento", (await barOrder()) === moved, await barOrder());
+  // Ratón: mantener 0,4 s y arrastrar hasta el principio de la barra.
+  const pr = await read(`(() => { const r = document.querySelector(".nx-tb-media .nx-tb-meta").getBoundingClientRect(); const s = document.querySelector('.nx-tb-module[data-module="start"]').getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2, to: s.x + 4 }; })()`);
+  const mouse = (type, x, extra = {}) => page.send("Input.dispatchMouseEvent", { type, x, y: pr.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "mouse", ...extra });
+  await read(`window.__lg.calls.length = 0`);
+  await mouse("mousePressed", pr.x); await delay(520);
+  const lifted = await read(`!!document.querySelector('.nx-tb-module[data-lifted]')`);
+  for (let i = 1; i <= 12; i++) { await mouse("mouseMoved", pr.x + (pr.to - pr.x) * i / 12); await delay(30); }
+  await mouse("mouseReleased", pr.to); await delay(300);
+  const dragged = await barOrder();
+  check("T11 manteniendo pulsado 0,4 s el reproductor se levanta y se puede llevar al principio de la barra", lifted && dragged.startsWith("media") && (await calls()).includes("setUi") && (await width()) === closed, `${lifted} · ${dragged}`);
+  // Ratón como lo usa una persona: pulsar y arrastrar enseguida (sin esperar) también lo mueve, y no selecciona texto.
+  const pr2 = await read(`(() => { const r = document.querySelector(".nx-tb-media .nx-tb-meta").getBoundingClientRect(); const c = document.querySelector('.nx-tb-module[data-module="clock"]').getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2, to: c.right - 4 }; })()`);
+  await read(`window.__lg.calls.length = 0; getSelection().removeAllRanges()`);
+  await mouse("mousePressed", pr2.x);
+  const trace = [];
+  for (let i = 1; i <= 14; i++) { await mouse("mouseMoved", pr2.x + (pr2.to - pr2.x) * i / 14); await delay(20); trace.push(await read(`(() => { const m = document.querySelector('.nx-tb-module[data-module="media"]'); const r = m.getBoundingClientRect(); return (m.dataset.lifted ? "L" : "-") + Math.round(r.left) + "-" + Math.round(r.right) + ":" + [...document.querySelectorAll(".nx-taskbar > .nx-tb-module")].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left).map(s => s.dataset.module[0]).join(""); })()`)); }
+  await mouse("mouseReleased", pr2.to); await delay(300);
+  const quick = await barOrder();
+  check("T11 pulsar y arrastrar enseguida mueve el reproductor (al final) sin seleccionar el título", quick.endsWith("media") && (await calls()).includes("setUi") && (await read(`getSelection().toString()`)) === "" && (await read(`getComputedStyle(document.querySelector(".nx-taskbar")).userSelect`)) === "none", `${quick} · «${await read(`getSelection().toString()`)}» · ${JSON.stringify(pr2)} · ${trace.join(" ")}`);
+  // Olas: el lienzo no recibe el ratón; con niveles llega el oleaje encima de la barra y se pide la lectura a NexCore.
+  await bar("cover=1", { mediaArt: "cover", waves: "vivid" });
+  const wave = async () => { for (let i = 0; i < 24; i++) { await read(`window.dispatchEvent(new CustomEvent("nx-taskbar", { detail: { t: "levels", peak: ${[0.2, 0.7, 0.5, 0.3][i % 4]} } }))`); await delay(33); }
+    return read(`(() => { const c = document.querySelector(".nx-tb-waves"); if (!c) return null; const n = document.querySelector(".nx-taskbar").getBoundingClientRect(), d = devicePixelRatio; const g = c.getContext("2d").getImageData(0, 0, c.width, Math.max(1, Math.floor((n.top - 1) * d))).data; let on = 0; for (let i = 3; i < g.length; i += 4) if (g[i] > 8) on++; return { on, events: getComputedStyle(c).pointerEvents }; })()`); };
+  const w1 = await wave();
+  check("T11 olas: con niveles el borde superior se mueve sobre la barra; el lienzo no recibe el ratón y se piden niveles", w1 && w1.on > 50 && w1.events === "none" && (await calls()).includes("taskbar:levels"), JSON.stringify(w1));
+  await shot("tb-olas", "photo");
+  // (Diamante, el vidrio por defecto, dibuja además la reacción líquida al ratón: aquí se elige la luz para ver solo las olas.)
+  await bar("cover=1", { mediaArt: "cover", waves: "off", pointer: "light" });
+  check("T11 olas desactivadas: sin lienzo ni lecturas", (await count(".nx-tb-waves")) === 0 && !(await calls()).includes("taskbar:levels"), `${await count(".nx-tb-waves")} · ${await read(`JSON.stringify({ ...document.documentElement.dataset })`)} · ${JSON.stringify(await calls())}`);
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await read(`window.__lg.calls.length = 0`);
+  await bar("cover=1", { mediaArt: "cover", waves: "vivid" });
+  const w2 = await wave();
+  check("T11 con movimiento reducido el borde queda recto y no se piden niveles", (!w2 || w2.on === 0) && !(await calls()).includes("taskbar:levels"), JSON.stringify(w2));
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+
   // ───────── T10 · Ajustes de portada, reemplazo bloqueado y práctica; widget, panel de sistema y separador ─────────
   await open(`floating=organize&${ui({}, tb({ position: "top", height: 72 }))}`, 820, 760, ".nx-organizer");
-  await click('[role="tab"][id="tab-look"]'); await delay(300);
-  await read(`document.getElementById("look-taskbar").click()`); await delay(250);
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced"); await delay(300);
+  await read(`document.getElementById("look-dock").click()`); await delay(250);
   const choice = () => read(`(() => { const b = [...document.querySelectorAll('[aria-labelledby="nx-h-tb-art"] [role=radio]')]; return { names: b.map(x => x.textContent), on: b.map(x => x.getAttribute("aria-checked")), shots: document.querySelectorAll(".nx-mediashot .nx-tb-media").length, inert: [...document.querySelectorAll(".nx-mediashot")].every(x => x.inert), covers: document.querySelectorAll(".nx-mediashot .nx-tb-cover img").length }; })()`);
   let c = await choice();
   check("T10 Apariencia ofrece Miniatura y Fondo del reproductor con vista previa de cada una", c.names.length === 2 && /^Miniatura/.test(c.names[0]) && /^Fondo del reproductor/.test(c.names[1]) && c.on.join() === "true,false" && c.shots === 2 && c.covers === 1 && c.inert, JSON.stringify(c));
@@ -275,7 +383,9 @@ export async function taskbar(t) {
   check("T10 mientras está oculta se puede restaurar desde NexSpace", (await calls()).includes("taskbar:practice:restore"));
   await read(`window.dispatchEvent(new CustomEvent("nx-practice", { detail: { state: "restored", reason: "hotkey" } }))`); await delay(100);
   check("T10 y se dice cómo volvió", /volvió con Ctrl\+Alt\+Mayús\+R/.test(await read(`document.querySelector(".nx-practice [role=status]").textContent`)));
-  check("T10 lo poco frecuente está en Opciones avanzadas, cerradas", await read(`(() => { const d = [...document.querySelectorAll("fieldset .nx-more")][0]; return !d.open && /avanzadas/.test(d.querySelector("summary").textContent) && !!d.querySelector("#nx-h-tb-reserve"); })()`));
+  // 0.3.0-beta.3 · un solo apartado: las opciones de la barra se ven al elegir la barra (aquí, en borrador).
+  await radio("nx-h-tb-mode", "Barra complementaria"); await delay(150);
+  check("T10 lo poco frecuente está en Opciones avanzadas, cerradas", await read(`(() => { const d = [...document.querySelectorAll(".nx-look-section .nx-more")].find(x => /avanzadas/.test(x.querySelector("summary")?.textContent ?? "")); return !!d && !d.open && /avanzadas/.test(d.querySelector("summary").textContent) && !!d.querySelector("#nx-h-tb-reserve"); })()`));
 
   await open(`floating=dock&${ui({}, tb({ pinned: [{ path: "C:\\Demo\\calc.exe", name: "Calc DEMO" }, { path: "shell:AppsFolder\\Demo.App_abc!App", name: "Tienda DEMO" }], modules: [{ id: "stats", enabled: true, variant: "full" }] }))}`, 1700, 84, ".nx-tb-app");
   const strip = await read(`(() => { const s = document.querySelector(".nx-tb-strip"); return [...s.children].map(x => x.classList.contains("nx-tb-sep") ? "|" : x.dataset.state); })()`);
@@ -296,4 +406,181 @@ export async function taskbar(t) {
   await read(`[...document.querySelectorAll(".nx-dp-system button")].find(b => /Notificaciones/.test(b.textContent)).click()`); await delay(150);
   check("T10 «Notificaciones» usa el atajo de Windows", (await calls()).includes("taskbar:shell:notifications"), JSON.stringify(await calls()));
   await read(`localStorage.removeItem("nx-dockpanel")`);
+  // ───────── T12 · reproductor-v3: widget propio, Tormenta, olas en vertical y vidrio líquido ─────────
+  const tbNow = () => read(`JSON.parse(window.__lg.ui().look).taskbar`);
+  const mm = (type, x, y) => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "mouse" });
+  // El banco no entrega el ratón fuera de la página: se abre más alta y con 220 px de «escritorio» sobre la barra.
+  const roomy = async (extra) => { await open(`floating=dock&cover=1&${ui({}, { preset: "liquid", ...tb({ mediaArt: "cover", waves: "vivid", ...extra }) })}`, 1700, 304, ".nx-tb-media");
+    await read(`(() => { const s = document.createElement("style"); s.textContent = ".nx-app.role-dock #root:has(> .nx-taskbar){padding:220px 10px 10px !important}"; document.head.append(s); })()`); await delay(250); };
+  await roomy({});
+  await read(`window.__lg.calls.length = 0`);
+  const pp = await read(`(() => { const r = document.querySelector(".nx-tb-media .nx-tb-meta").getBoundingClientRect(), n = document.querySelector(".nx-taskbar").getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2, top: n.top }; })()`);
+  await mm("mousePressed", pp.x, pp.y);
+  for (const dy of [4, 10, 20, 30]) { await mm("mouseMoved", pp.x, pp.top - dy); await delay(30); }
+  const pulled = await read(`document.querySelector('.nx-tb-module[data-module="media"]').style.translate`);
+  check("T12 tirar del reproductor hacia fuera lo estira hacia el puntero (sin soltarlo aún)", /px/.test(pulled) && !(await calls()).includes("player_widget:show"), pulled);
+  for (const dy of [60, 90, 140, 200]) { await mm("mouseMoved", pp.x + 40, pp.top - dy); await delay(30); }
+  const gone = await read(`document.querySelector('.nx-tb-module[data-module="media"]')?.style.opacity`);
+  check("T12 al pasar el umbral sale como widget (se pide su ventana) y el hueco de la barra se vacía", (await calls()).includes("player_widget:show") && gone === "0", `${gone} · ${JSON.stringify(await calls())}`);
+  await mm("mouseReleased", pp.x + 40, pp.top - 200); await delay(500);
+  let tw = await tbNow();
+  check("T12 al soltarlo lejos de la barra se guarda como widget, con su posición", tw.playerPlace === "widget" && !!tw.playerWidget && Number.isFinite(tw.playerWidget.x) && (await calls()).includes("setUi"), JSON.stringify([tw.playerPlace, tw.playerWidget]));
+  await until(async () => (await count('.nx-tb-module[data-module="media"]')) === 0, "El reproductor siguió en la barra.", 3000).catch(() => {});
+  check("T12 con el widget fuera, la barra ya no lleva reproductor (el ajuste de módulos se conserva)", (await count('.nx-tb-module[data-module="media"]')) === 0 && tw.modules.some((m) => m.id === "media" && m.enabled));
+  // El widget dice dónde lo sueltan: lejos se guarda su sitio; cerca del borde vuelve a la barra.
+  const nb = await read(`(() => { const n = document.querySelector(".nx-taskbar").getBoundingClientRect(); return { x: screenX + n.left, y: screenY + n.top }; })()`);
+  await read(`window.__lg.calls.length = 0`);
+  await send({ t: "player-widget", phase: "end", x: nb.x + 300, y: nb.y - 400 }); await delay(400);
+  tw = await tbNow();
+  check("T12 soltar el widget lejos guarda su nueva posición y sigue fuera", tw.playerPlace === "widget" && tw.playerWidget.x === nb.x + 300 && tw.playerWidget.y === nb.y - 400, JSON.stringify(tw.playerWidget));
+  // Píldora (forma inicial): ventana de 80 px de alto; su borde inferior queda a 10 px de la barra.
+  await send({ t: "player-widget", phase: "end", x: nb.x + 300, y: nb.y - 90 }); await delay(400);
+  tw = await tbNow();
+  await until(async () => (await count('.nx-tb-module[data-module="media"]')) === 1, "El reproductor no volvió.", 3000).catch(() => {});
+  // reproductor-v4 · ya no se oculta al instante: la barra abre el hueco (invisible) y pide al widget que se encoja en él.
+  const gap = await read(`(() => { const m = document.querySelector('.nx-tb-module[data-module="media"]'); const r = m?.getBoundingClientRect(); return m ? { arriving: m.dataset.arriving ?? null, opacity: getComputedStyle(m).opacity, x: Math.round(screenX + r.left), w: Math.round(r.width), sent: window.__lg.widget } : null; })()`);
+  check("T12 soltar el widget junto a la barra lo devuelve a ella: abre su hueco y pide la absorción", tw.playerPlace === "bar" && gap?.arriving === "true" && gap.opacity === "0" && (await calls()).includes("player_widget:absorb") && gap.sent.op === "absorb" && gap.sent.x === gap.x && gap.sent.w === gap.w, JSON.stringify([tw.playerPlace, gap, await calls()]));
+  await send({ t: "player-arrived" }); await delay(500);
+  const landed = await read(`(() => { const m = document.querySelector('.nx-tb-module[data-module="media"]'); return { arriving: m.dataset.arriving ?? null, arrived: m.dataset.arrived ?? null, opacity: getComputedStyle(m).opacity }; })()`);
+  check("T12 v4 · cuando el widget se ha ido, el reproductor aterriza en el hueco y se ve", landed.arriving === null && !!landed.arrived && landed.opacity === "1", JSON.stringify(landed));
+  // Fallo informado (2026-12-15): tras devolverlo, la animación de llegada fijaba transform y el reproductor ya no seguía al puntero.
+  const lp = await read(`(() => { const r = document.querySelector(".nx-tb-media .nx-tb-meta").getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2 }; })()`);
+  await mm("mousePressed", lp.x, lp.y);
+  for (let i = 1; i <= 6; i++) { await mm("mouseMoved", lp.x - 20 * i, lp.y); await delay(30); }
+  const follows = await read(`getComputedStyle(document.querySelector('.nx-tb-module[data-module="media"]')).transform`);
+  await mm("mouseReleased", lp.x - 120, lp.y); await delay(300);
+  check("T12 tras devolverlo desde el widget, el reproductor se puede volver a arrastrar por la barra", /matrix\(/.test(follows) && !/, 0, 0\)$/.test(follows), follows);
+  await open(`floating=dock&cover=1&${ui({}, { preset: "liquid", ...tb({ mediaArt: "cover", waves: "vivid", playerPlace: "widget", playerWidget: { x: 500, y: 300 } }) })}`, 1700, 84, ".nx-tb-app");
+  await read(`window.__lg.calls.length = 0`);
+  // reproductor-v4 · NexDock elige la forma siguiente y conserva el centro del widget.
+  await send({ t: "player-kind" }); await delay(400);
+  const nk = await tbNow();
+  check("T13 NexDock pasa a la forma siguiente (Píldora, la inicial → Tarjeta) y conserva el centro del widget", nk.widgetKind === "card" && nk.playerWidget.x === 500 + (352 - 308) / 2 && nk.playerWidget.y === 300 + (80 - 392) / 2, JSON.stringify([nk.widgetKind, nk.playerWidget]));
+  await send({ t: "player-dock" }); await delay(400);
+  check("T12 «Devolver a la barra» (o cerrar el widget) lo devuelve", (await tbNow()).playerPlace === "bar");
+  await roomy({ playerPull: false });
+  await read(`window.__lg.calls.length = 0`);
+  const pq = await read(`(() => { const r = document.querySelector(".nx-tb-media .nx-tb-meta").getBoundingClientRect(), n = document.querySelector(".nx-taskbar").getBoundingClientRect(); return { x: r.x + 20, y: r.y + r.height / 2, top: n.top }; })()`);
+  await mm("mousePressed", pq.x, pq.y);
+  for (const dy of [10, 40, 90, 160]) { await mm("mouseMoved", pq.x, pq.top - dy); await delay(30); }
+  await mm("mouseReleased", pq.x, pq.top - 160); await delay(300);
+  check("T12 con «Sacarlo arrastrando» en No, tirar hacia fuera no lo saca", !(await calls()).some((c) => c.startsWith("player_widget:show")) && (await count('.nx-tb-module[data-module="media"]')) === 1);
+
+  // Olas con bandas: graves, medios y agudos (NexCore). Tormenta también mueve el borde de dentro.
+  const bands = async (n = 30) => { for (let i = 0; i < n; i++) { await send({ t: "levels", peak: [0.3, 0.8, 0.5, 0.4][i % 4], bass: [0.1, 0.9, 0.2, 0.15][i % 4], mid: 0.5, high: [0.1, 0.2, 0.8, 0.1][i % 4] }); await delay(33); } };
+  const ink = (x0, y0, x1, y1) => read(`(() => { const c = document.querySelector(".nx-tb-waves"); if (!c) return null; const d = devicePixelRatio; const g = c.getContext("2d").getImageData(Math.floor(${x0} * d), Math.floor(${y0} * d), Math.max(1, Math.floor((${x1} - ${x0}) * d)), Math.max(1, Math.floor((${y1} - ${y0}) * d))).data; let on = 0; for (let i = 3; i < g.length; i += 4) if (g[i] > 8) on++; return on; })()`);
+  await bar("cover=1", { mediaArt: "cover", waves: "storm" });
+  await bands();
+  const sn = await read(`(() => { const n = document.querySelector(".nx-taskbar").getBoundingClientRect(); return { top: n.top, bottom: n.bottom, w: innerWidth, h: innerHeight }; })()`);
+  const outer = await ink(0, 0, sn.w, sn.top - 0.5), inner = await ink(0, sn.bottom + 0.5, sn.w, sn.h);
+  check("T12 Tormenta: con bandas se agita el borde de fuera y también el de dentro (opuesto)", outer > 50 && inner > 20, JSON.stringify({ outer, inner }));
+  await shot("tb-olas-tormenta", "photo");
+  await open(`floating=dock&vertical=1&cover=1&${ui({}, { preset: "liquid", ...tb({ mediaArt: "cover", waves: "vivid" }) })}`, 92, 900, ".nx-tb-media");
+  await bands();
+  const vn = await read(`(() => { const n = document.querySelector(".nx-taskbar").getBoundingClientRect(); return { left: n.left, right: n.right, h: innerHeight }; })()`);
+  const right = await ink(vn.right + 0.5, 0, 92, vn.h), left = await ink(0, 0, vn.left - 0.5, vn.h);
+  // (Junto a la pantalla solo queda el eco de 3 px que ya tenía la barra horizontal en su borde de dentro.)
+  check("T12 barra vertical: las olas salen por el borde exterior (derecho), no por el de la pantalla", right > 50 && right > 4 * left, JSON.stringify({ right, left }));
+  await shot("tb-olas-vertical", "photo");
+
+  // Vidrio líquido (Ónix y Diamante): el borde se estira hacia el ratón y los iconos cercanos crecen; la luz no se pinta.
+  await open(`floating=dock&cover=1&${ui({}, { preset: "liquid", glass: "onyx", ...tb({ mediaArt: "cover", waves: "vivid" }) })}`, 1700, 84, ".nx-tb-media");
+  const lq = await read(`(() => { const a = document.querySelector(".nx-tb-app").getBoundingClientRect(), n = document.querySelector(".nx-taskbar").getBoundingClientRect(); return { x: a.x + a.width / 2, y: a.y + a.height / 2, top: n.top, pointer: document.documentElement.dataset.pointer, light: [...document.querySelectorAll(".nx-lq")].every(e => getComputedStyle(e).display === "none") }; })()`);
+  check("T12 Ónix usa «Vidrio líquido» por defecto y no pinta la luz que sigue al ratón", lq.pointer === "liquid" && lq.light, JSON.stringify(lq));
+  for (let i = 0; i < 6; i++) { await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: lq.x, y: lq.top - 4 + i * 0.2, pointerType: "mouse" }); await delay(40); }
+  await delay(250);
+  const lens = await read(`Math.max(...[...document.querySelectorAll(".nx-tb-module button, .nx-tb-module .nx-tb-app")].map(b => +(b.style.scale || 1)))`);
+  const stretch = await ink(lq.x - 30, 0, lq.x + 30, lq.top - 0.5);
+  check("T12 el borde se estira hacia el puntero y los iconos cercanos crecen como bajo una lente (≤ 1,085)", stretch > 20 && lens > 1.01 && lens <= 1.0851, JSON.stringify({ stretch, lens }));
+  await open(`floating=dock&cover=1&${ui({}, { preset: "liquid", glass: "onyx", ...tb({ mediaArt: "cover", pointer: "light" }) })}`, 1700, 84, ".nx-tb-media");
+  check("T12 «Luz que sigue al ratón» devuelve la luz en Ónix", (await read(`document.documentElement.dataset.pointer ?? ""`)) === "");
+  await open(`floating=dock&cover=1&${ui({}, { preset: "liquid", glass: "aurora", ...tb({ mediaArt: "cover" }) })}`, 1700, 84, ".nx-tb-media");
+  check("T12 los demás estilos conservan su luz", (await read(`document.documentElement.dataset.pointer ?? ""`)) === "");
+  await open(`floating=group_00000000-0000-0000-0000-000000000001_10000000-0000-0000-0000-000000000001&n=12&${ui({}, { preset: "liquid", glass: "clear" })}`, 400, 288, ".nx-grid");
+  const gc = await read(`(() => { const t = document.querySelector(".nx-grid > *").getBoundingClientRect(), c = document.querySelector(".nx-card").getBoundingClientRect(); return { x: t.x + t.width / 2, y: t.y + t.height / 2, top: c.top }; })()`);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: gc.x, y: gc.top + 8, pointerType: "mouse" }); await delay(60);
+  await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x: gc.x, y: gc.top + 8, button: "left", buttons: 1, clickCount: 1, pointerType: "mouse" }); await delay(300);
+  const rim = await read(`(() => { const c = document.querySelector(".nx-lg"); if (!c) return null; const g = c.getContext("2d").getImageData(0, 0, c.width, Math.floor(14 * devicePixelRatio)).data; let on = 0; for (let i = 3; i < g.length; i += 4) if (g[i] > 8) on++; return on; })()`);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: gc.x, y: gc.top + 8, button: "left", buttons: 0, clickCount: 1, pointerType: "mouse" }); await delay(60);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: gc.x, y: gc.y, pointerType: "mouse" }); await delay(250);
+  const tile = await read(`+(document.querySelector(".nx-grid > *").style.scale || 1)`);
+  check("T12 contenedor en Diamante: el canto se hunde hacia el puntero al pulsar y el icono bajo el ratón crece", rim > 30 && tile > 1.01, JSON.stringify({ rim, tile }));
+  await shot("contenedor-vidrio-liquido", "photo");
+
+  // El widget: mismo reproductor en su vidrio, con olas arriba y abajo, arrastrable y (widgets-v2) con «Devolver a la
+  // barra» en su menú de clic derecho, sin botón fijo.
+  await open(`floating=player&cover=1&menuhost=1&${ui({}, { preset: "liquid", ...tb({ waves: "storm", lyrics: false, widgetKind: "actual" }) })}`, 392, 124, ".nx-pw .nx-cw-cov");
+  const menuOpen = async () => { await read(`document.querySelector(".nx-pw").focus()`); await key("F10", "F10", 121, 8); await delay(200); };
+  await menuOpen();
+  const pw = await read(`(() => { const n = document.querySelector(".nx-pw").getBoundingClientRect(); return { l: n.left, t: n.top, w: n.width, h: n.height, art: !!document.querySelector(".nx-pw .nx-cw-cov img"), title: document.querySelector(".nx-pw .nx-cw-t b")?.textContent ?? "", dock: [...document.querySelectorAll(".nx-wmenu button")].map((b) => b.textContent).join("|"), fixed: !!document.querySelector(".nx-pw-dock") }; })()`);
+  check("T12 el widget es el reproductor en su propio vidrio, con 10 px de margen para las olas", pw.l === 10 && pw.t === 10 && pw.w === 372 && pw.h === 104 && pw.art && /DEMO/.test(pw.title) && /Devolver a la barra/.test(pw.dock) && !pw.fixed, JSON.stringify(pw));
+  await bands(24);
+  const wTop = await ink(0, 0, 392, 9.5), wBot = await ink(0, 114.5, 392, 124);
+  check("T12 las olas del widget mueven su borde de arriba y el de abajo", wTop > 30 && wBot > 10, JSON.stringify({ wTop, wBot }));
+  await shot("widget-reproductor", "photo");
+  await read(`window.__lg.calls.length = 0`);
+  const wt = await read(`(() => { const r = document.querySelector(".nx-pw .nx-cw-t").getBoundingClientRect(); return { x: r.x + 10, y: r.y + r.height / 2 }; })()`);
+  await mm("mousePressed", wt.x, wt.y);
+  for (let i = 1; i <= 6; i++) { await mm("mouseMoved", wt.x + i * 8, wt.y - i * 5); await delay(30); }
+  await mm("mouseReleased", wt.x + 48, wt.y - 30); await delay(150);
+  const wc = await calls();
+  check("T12 arrastrar el widget lo mueve y al soltar avisa a NexDock", wc.includes("player_widget:move") && wc.at(-1) === "player_widget:end", JSON.stringify(wc));
+  await read(`window.__lg.calls.length = 0`);
+  await menuOpen();
+  await read(`[...document.querySelectorAll(".nx-wmenu button")].find((b) => b.textContent.includes("Devolver a la barra")).click()`); await delay(150);
+  check("T12 «Devolver a la barra» (menú de clic derecho) pide volver", (await calls()).includes("player_widget:dock"));
+  await read(`document.querySelector(".nx-pw").focus(); window.__lg.calls.length = 0`);
+  await key("ArrowLeft", "ArrowLeft", 37); await delay(750);
+  check("T12 con el teclado las flechas mueven el widget", (await calls()).includes("player_widget:move") && (await calls()).includes("player_widget:end"), JSON.stringify(await calls()));
+
+  // ───────── T13 · reproductor-v4: seis formas del widget con letra sincronizada (datos DEMO, letra inventada) ─────────
+  const FORMS = { actual: [392, 168, "strip"], pill: [352, 80, "one"], card: [308, 392, "strip"], lyrics: [468, 292, "stage"], disc: [260, 260, "one"], column: [184, 460, "column"] };
+  for (const [kind, [w, h, mode]] of Object.entries(FORMS)) {
+    await open(`floating=player&cover=1&at=13.2&paused=1&${ui({}, { preset: "liquid", ...tb({ widgetKind: kind, waves: "off" }) })}`, w, h, ".nx-pw .nx-ly");
+    const f = await read(`(() => { const n = document.querySelector(".nx-pw").getBoundingClientRect(), ly = document.querySelector(".nx-ly"); const now = ly.querySelector('[data-at="now"]') ?? ly.querySelector(".nx-ly-c") ?? ly.querySelector("svg"); const t = now?.textContent ?? ""; const over = [...document.querySelectorAll(".nx-pw button, .nx-pw .nx-pw-meta b")].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > n.right + 1 || r.bottom > n.bottom + 1 || r.left < n.left - 1); }).map(e => e.className || e.tagName); return { glass: [Math.round(n.left), Math.round(n.top), Math.round(n.width), Math.round(n.height)], mode: ly.dataset.mode, line: t.trim(), lit: ly.querySelectorAll(".nx-ly-w[data-on]").length, play: !!document.querySelector(".nx-pw .nx-cw-play"), dock: !!document.querySelector(".nx-pw-dock"), over }; })()`);
+    check(`T13 forma «${kind}»: vidrio ${w - 20} × ${h - 20}, la línea que suena con sus palabras encendidas, controles dentro`, f.glass.join() === [10, 10, w - 20, h - 20].join() && f.mode === mode && /palabra a palabra/.test(f.line) && f.lit >= 1 && f.play && !f.dock && f.over.length === 0, JSON.stringify(f));
+    await shot("widget-" + kind, "photo");
+  }
+  await read(`window.__lg.calls.length = 0`);
+  await open(`floating=player&cover=1&lyrics=none&${ui({}, { preset: "liquid", ...tb({ widgetKind: "card", waves: "off" }) })}`, 308, 392, ".nx-pw .nx-ly");
+  const none = await read(`document.querySelector(".nx-ly").textContent`);
+  check("T13 sin letra, la tarjeta dice dónde se buscó (en «Automático», LRCLIB) y cómo añadirla", /LRCLIB/.test(none) && /archivo \.lrc/.test(none), none);
+  check("T13 por defecto la letra se busca sola: archivo .lrc y, si no hay, en línea", (await calls()).includes("taskbar:lyrics:web"), JSON.stringify(await calls()));
+  await read(`window.__lg.calls.length = 0`);
+  const body = await read(`(() => { const r = document.querySelector(".nx-pw .nx-cw-t").getBoundingClientRect(); return { x: r.x + 10, y: r.y + r.height / 2 }; })()`);
+  await mm("mousePressed", body.x, body.y); await mm("mouseReleased", body.x, body.y); await delay(150);
+  check("T13 un clic en el widget (sin arrastrar) pide la forma siguiente", (await calls()).includes("player_widget:kind") && !(await calls()).includes("player_widget:end"), JSON.stringify(await calls()));
+  await read(`document.querySelector(".nx-pw").focus(); window.__lg.calls.length = 0`);
+  await key("Enter", "Enter", 13); await delay(150);
+  check("T13 Intro en el widget también cambia de forma", (await calls()).includes("player_widget:kind"), JSON.stringify(await calls()));
+  await open(`floating=player&cover=1&${ui({}, { preset: "liquid", ...tb({ widgetKind: "card", waves: "off", lyrics: false }) })}`, 308, 392, ".nx-pw .nx-cw-cov");
+  check("T13 con «Mostrar la letra: No» no se pide ni se muestra letra", !(await calls()).some((c) => c.startsWith("taskbar:lyrics")) && !/palabra a palabra/.test(await read(`document.querySelector(".nx-ly")?.textContent ?? ""`)));
+
+  // Ajustes: dónde está el reproductor, sacarlo arrastrando, Tormenta y la reacción al ratón.
+  await open(`floating=organize&${ui({}, tb())}`, 820, 760, ".nx-organizer");
+  // Fallo informado (2026-12-15): el Espacio de trabajo no se podía mover. Se arrastra por su cabecera, como un contenedor.
+  await read(`window.__lg.calls.length = 0`);
+  const oh = await read(`(() => { const r = document.querySelector(".nx-organizer > .nx-head .nx-title").getBoundingClientRect(); return { x: r.x + 10, y: r.y + r.height / 2 }; })()`);
+  await mm("mousePressed", oh.x, oh.y); for (let i = 1; i <= 4; i++) { await mm("mouseMoved", oh.x + 15 * i, oh.y + 6 * i); await delay(40); } await mm("mouseReleased", oh.x + 60, oh.y + 24); await delay(200);
+  const oc = await calls();
+  check("T13 el Espacio de trabajo se mueve arrastrando su cabecera (inicio, movimiento y fin al host)", oc.includes("frame:begin") && oc.includes("frame:update") && oc.includes("frame:end"), JSON.stringify(oc));
+  await read(`window.__lg.calls.length = 0`);
+  await click(".nx-organizer > .nx-head .nx-tool").catch(() => {}); await delay(100);
+  check("T13 el botón Cerrar de la cabecera no inicia un arrastre", !(await calls()).includes("frame:begin"), JSON.stringify(await calls()));
+  await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced"); await delay(300);
+  await read(`document.getElementById("look-dock").click()`); await delay(250);
+  const opts = await read(`Object.fromEntries(["nx-h-tb-place", "nx-h-tb-pull", "nx-h-tb-waves", "nx-h-tb-pointer"].map(g => [g, [...document.querySelectorAll('[aria-labelledby="' + g + '"] [role=radio]')].map(b => b.textContent)]))`);
+  check("T12 Apariencia ofrece En la barra / Widget, Sacarlo arrastrando, Tormenta y la reacción al ratón", opts["nx-h-tb-place"].join() === "En la barra,Widget" && opts["nx-h-tb-pull"].length === 2 && opts["nx-h-tb-waves"].includes("Tormenta") && opts["nx-h-tb-pointer"].join() === "Vidrio líquido,Luz que sigue al ratón", JSON.stringify(opts));
+  check("T12 la nota dice que el sonido se analiza en memoria sin grabarse ni enviarse", /analiza en memoria/.test(await read(`document.querySelector(".nx-look-section").textContent`)) && /no lo graba/.test(await read(`document.querySelector(".nx-look-section").textContent`)));
+  await radio("nx-h-tb-place", "Widget"); await radio("nx-h-tb-waves", "Tormenta"); await apply();
+  const sv = await stored();
+  check("T12 Aplicar guarda el widget y Tormenta", sv.playerPlace === "widget" && sv.waves === "storm", JSON.stringify([sv.playerPlace, sv.waves]));
+  const v4 = await read(`Object.fromEntries(["nx-h-tb-wkind", "nx-h-tb-lyrics", "nx-h-tb-lysrc"].map(g => [g, [...document.querySelectorAll('[aria-labelledby="' + g + '"] [role=radio]')].map(b => b.textContent)]))`);
+  const note = await read(`document.querySelector(".nx-look-section").textContent`);
+  check("T13 Apariencia ofrece las seis formas, la letra y su origen («Automático» por defecto avisa de lo que envía y de que Spotify no comparte su letra)", v4["nx-h-tb-wkind"].join() === "Actual,Píldora,Tarjeta,Letra,Portada,Columna" && v4["nx-h-tb-lyrics"].length === 2 && v4["nx-h-tb-lysrc"].join() === "Automático,Solo archivos .lrc" && /Carpeta de letras/.test(note) && /título, el artista, el álbum y la duración/.test(note) && /Spotify/.test(note), JSON.stringify(v4));
+  await radio("nx-h-tb-lysrc", "Solo archivos"); await delay(150);
+  check("T13 con «Solo archivos .lrc» la nota dice que no se consulta nada en línea", /No se consulta ningún servicio en línea/.test(await read(`document.querySelector(".nx-look-section").textContent`)));
+  await radio("nx-h-tb-wkind", "Portada"); await apply();
+  const sv4 = await stored();
+  check("T13 Aplicar guarda la forma y el origen de la letra", sv4.widgetKind === "disc" && sv4.lyricsSource === "lrc", JSON.stringify([sv4.widgetKind, sv4.lyricsSource]));
 }
