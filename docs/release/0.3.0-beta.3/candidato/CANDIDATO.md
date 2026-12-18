@@ -42,7 +42,7 @@ serenos, widgets del escritorio y Espacio de trabajo en tres secciones) y los re
 | Hashes de la carpeta frente a `SHA256SUMS.txt` | PASS |
 | Piloto aislado: widgets del escritorio, superficie igual a la de un contenedor, Equipo con datos reales | PASS (ADR-031, «Validación») |
 | Firma del actualizador y `latest.json` | BLOCKED: necesita la contraseña de la clave |
-| Instalación sobre 0.3.0-beta.2 | NOT_TESTED: prueba manual de la persona propietaria (abajo) |
+| Instalación sobre 0.3.0-beta.2 de la persona propietaria (2026-12-17, 19:05) | PASS: ver «Instalación real» |
 | Actualización real por el actualizador, ratón físico, varios monitores, escalas, contraste alto real, Wallpaper Engine real, música real | NOT_TESTED |
 
 ## Prueba manual (persona propietaria)
@@ -64,6 +64,24 @@ firmada (igual que pasó con el candidato de beta.2). Los datos no se tocan.
    - Colores del fondo de pantalla, con y sin Wallpaper Engine.
    - Ajustes › Ayuda y diagnóstico: Registros e «Informar de un problema».
 5. Anotar lo que falle; se corrige antes de firmar.
+
+## Instalación real (2026-12-17, hecha por la persona propietaria)
+
+Comprobado después, solo leyendo:
+
+- `DisplayVersion` de la entrada de desinstalación: `0.3.0-beta.3` (consultado en una terminal de la persona usuaria;
+  la copia del registro que ve la app de Claude seguía diciendo beta.2 y no es fiable para esto).
+- `NexSpace.exe` instalado: SHA-256 `31A82435…E266ED223`, idéntico al del payload del build `09e28e20`.
+- Migración: `app-version.json` pasa de 0.3.0-beta.2 a 0.3.0-beta.3 y se creó la copia
+  `backups/20261218T000526Z-version-change-0.3.0-beta.2-to-0.3.0-beta.3`.
+- Registro del día: 90 líneas, todas `info`, sin errores ni avisos. Muestra un arranque, widgets encendidos y apagados
+  (11 y 7 veces; quedan Reloj, Temporizador, Equipo y Nota en posiciones propias), colores del fondo de pantalla, un logo
+  GIF y un paquete de «Informar de un problema».
+- Sin evidencia todavía: widgets restaurados tras cerrar y abrir NexSpace (el registro tiene un solo arranque), texto en
+  la nota, Accesos, reproductor con música.
+- Observación: `widgets.json` y la imagen del logo se guardan en la carpeta `logs` de los datos, no junto a
+  `floating.db`. No corren peligro (la limpieza de registros solo borra `nexspace-*.jsonl` y el informe solo lleva sus
+  cinco archivos), pero es un sitio poco lógico; moverlos requiere migrarlos y queda para una versión posterior.
 
 ## Para publicarla (decisiones de la persona propietaria)
 
