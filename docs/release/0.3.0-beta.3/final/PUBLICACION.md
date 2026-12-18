@@ -1,12 +1,16 @@
 # NexSpace 0.3.0-beta.3 · Build firmado y publicación
 
-Fecha: 2026-12-17. **Estado: BORRADOR en GitHub (pre-release, no público).** Publicar y anunciarla en el canal
-`updater-beta` requieren la confirmación de la persona propietaria.
+Fecha: 2026-12-17. **Estado: PUBLICADA como beta pública (pre-release) y anunciada en el canal `updater-beta`**, con
+autorización de la persona propietaria («Publica y canal»).
+
+- Release: <https://github.com/duvanmesal/NexSpace/releases/tag/v0.3.0-beta.3>, publicada el 2026-12-17 a las 19:27 (GMT-5).
+- Canal: <https://github.com/duvanmesal/NexSpace/releases/download/updater-beta/latest.json> anuncia 0.3.0-beta.3.
+  La etiqueta `updater-beta` no se movió: se borró su `latest.json` de beta.2, se subió el nuevo y se actualizó su texto.
 
 - Etiqueta anotada `v0.3.0-beta.3` sobre el commit `38067e80ca3e10df8c1696c3e0f9085e882e944f` (rama
   `experiment/tauri-nexcore`, en `origin`). El código es idéntico al de `09e28e2`, el del candidato probado; los commits
   posteriores solo cambian documentación.
-- Borrador: título `NexSpace 0.3.0-beta.3 | Public Beta`, notas de `docs/release/notes/0.3.0-beta.3.md`, marcado como
+- Release: título `NexSpace 0.3.0-beta.3 | Public Beta`, notas de `docs/release/notes/0.3.0-beta.3.md`, marcado como
   pre-release, con los cuatro archivos (instalador, `.sig`, `SHA256SUMS.txt`, `latest.json`). El instalador lo subió la
   persona propietaria (el navegador integrado no sube archivos de más de 10 MB).
 
@@ -37,7 +41,7 @@ Clave pública: `src-tauri/updater/nexspace-updater.pub`, SHA-256 `363C3C54…06
 | Pruebas automáticas (TS 154, Rust 78, .NET 177 + 62, interfaz 902) | PASS | `validation-report.json` |
 | Instalación real del candidato (mismo código) sobre 0.3.0-beta.2 y widgets restaurados tras reiniciar | PASS | `../candidato/CANDIDATO.md` |
 | Borrador con los cuatro archivos, etiqueta y pre-release | PASS | página de edición del borrador |
-| Descarga pública y canal `updater-beta` | NOT_TESTED: falta publicar |  |
+| Descarga pública sin sesión de los 4 archivos y del canal: idénticos byte a byte a los firmados; canal en 0.3.0-beta.3 con URL al instalador de `v0.3.0-beta.3`; firma verificada con `Verify-UpdateRelease.mjs` sobre la copia descargada | PASS | `curl` + `cmp` + `Verify-UpdateRelease.mjs` |
 | Actualización real 0.3.0-beta.2 → 0.3.0-beta.3 desde una instalación firmada | NOT_TESTED |  |
 | Ratón físico, varios monitores, otras escalas, contraste alto real | NOT_TESTED |  |
 
