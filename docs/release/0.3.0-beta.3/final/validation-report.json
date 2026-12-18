@@ -1,0 +1,65 @@
+{
+  "product": "NexSpace",
+  "version": "0.3.0-beta.3",
+  "identifier": "com.duvanmesal.nexspace",
+  "architecture": "x64",
+  "commit": "38067e8 (código idéntico a 09e28e2; los commits posteriores solo cambian documentación)",
+  "branch": "experiment/tauri-nexcore",
+  "date": "2026-12-17",
+  "note": "Build firmado de publicación. Mismo código que el candidato 09e28e20, instalado y probado por la persona propietaria sobre 0.3.0-beta.2.",
+  "suites": [
+    {
+      "name": "TypeScript (tsc --noEmit)",
+      "result": "PASS",
+      "detail": "sin errores"
+    },
+    {
+      "name": "Frontend (npm test)",
+      "result": "PASS",
+      "detail": "154/154"
+    },
+    {
+      "name": "Rust (cargo test --release)",
+      "result": "PASS",
+      "detail": "78/78"
+    },
+    {
+      "name": ".NET UnitTests",
+      "result": "PASS",
+      "detail": "177/177"
+    },
+    {
+      "name": ".NET IntegrationTests",
+      "result": "PASS",
+      "detail": "62/62"
+    },
+    {
+      "name": "Arnés Liquid Glass (bench/Test-LiquidGlass.mjs)",
+      "result": "PASS",
+      "detail": "902/902"
+    },
+    {
+      "name": "Piloto aislado: cinco widgets del escritorio creados, apagados y vueltos a crear; nota y posición guardadas; Equipo con datos reales; superficie del widget igual a la de un contenedor",
+      "result": "PASS",
+      "evidence": "docs/decisions/ADR-031-widgets-serenos-y-espacio-en-tres-secciones.md (Validación)"
+    },
+    {
+      "name": "Paquete, primer arranque y persistencia del candidato (Test-WindowsBeta persistence, sin instalar)",
+      "result": "PASS",
+      "evidence": "evidence/persistence-windows-beta.json"
+    },
+    {
+      "name": "Instalación real del candidato sobre 0.3.0-beta.2, migración con copia y widgets restaurados tras reiniciar",
+      "result": "PASS",
+      "evidence": "docs/release/0.3.0-beta.3/candidato/CANDIDATO.md"
+    }
+  ],
+  "blocked": [],
+  "notTested": [
+    "Actualización real 0.3.0-beta.2 → 0.3.0-beta.3 por el actualizador (necesita la versión firmada)",
+    "Texto en la nota, abrir una referencia real desde Accesos, reproductor con música real, arrastre con ratón físico",
+    "Olas al ritmo y GIF del logo arrastrado con ratón físico; Wallpaper Engine real",
+    "Varios monitores, escalas 125/150 %, contraste alto real, lector de pantalla"
+  ],
+  "failed": []
+}
