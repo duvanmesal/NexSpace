@@ -77,8 +77,10 @@ Comprobado después, solo leyendo:
 - Registro del día: 90 líneas, todas `info`, sin errores ni avisos. Muestra un arranque, widgets encendidos y apagados
   (11 y 7 veces; quedan Reloj, Temporizador, Equipo y Nota en posiciones propias), colores del fondo de pantalla, un logo
   GIF y un paquete de «Informar de un problema».
-- Sin evidencia todavía: widgets restaurados tras cerrar y abrir NexSpace (el registro tiene un solo arranque), texto en
-  la nota, Accesos, reproductor con música.
+- Reinicio (la persona propietaria cerró y abrió NexSpace): el registro tiene un segundo `host.start` de 0.3.0-beta.3,
+  sigue sin errores ni avisos, y los cuatro widgets volvieron a sus posiciones (`widgets.json` sin cambios desde
+  antes del reinicio; la persona propietaria confirma que están donde los dejó). PASS.
+- Sin evidencia todavía: texto en la nota, Accesos, reproductor con música.
 - Observación: `widgets.json` y la imagen del logo se guardan en la carpeta `logs` de los datos, no junto a
   `floating.db`. No corren peligro (la limpieza de registros solo borra `nexspace-*.jsonl` y el informe solo lleva sus
   cinco archivos), pero es un sitio poco lógico; moverlos requiere migrarlos y queda para una versión posterior.
