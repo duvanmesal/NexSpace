@@ -12,7 +12,7 @@ public sealed class ConsolidationTests
     public void Drop_only_accepts_storage_items(bool storage, bool expected) => Assert.Equal(expected, ReferenceDropProcessor.CanAccept(storage));
 
     [Theory]
-    [InlineData(-1, 0, 320, 220)]
+    [InlineData(-1, 0, 240, 150)]
     [InlineData(int.MaxValue, int.MaxValue, 16384, 16384)]
     [InlineData(420, 340, 420, 340)]
     public void Invalid_dimensions_are_normalized_before_window_use(int width, int height, int expectedWidth, int expectedHeight)

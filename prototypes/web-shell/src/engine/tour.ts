@@ -4,7 +4,7 @@
  */
 import type { TaskbarMode } from "./taskbar.ts";
 
-export type TourTab = "search" | "containers" | "categories" | "profiles" | "look" | "settings";
+export type TourTab = "search" | "desk" | "containers" | "categories" | "profiles" | "look" | "settings";
 export type TourSpot = "group" | "dock";
 /** Part of a container to outline besides its frame. */
 export type TourPart = "options" | "items" | "grip";
@@ -39,7 +39,7 @@ export const tourSteps = (mode: TaskbarMode): TourStep[] => [
   {
     id: "containers", tab: "containers", targets: ["#tab-containers"], spot: "group", title: "Contenedores",
     text: "Son los paneles de tu escritorio: agrupan archivos, carpetas y programas. Los originales no se mueven de su sitio.",
-    how: "En Mi espacio › Contenedores los creas, muestras u ocultas.",
+    how: "En Mi espacio › Piezas los creas, muestras u ocultas.",
   },
   {
     id: "add", tab: "containers", targets: ["#tab-containers"], spot: "group", part: "options", title: "Añadir archivos y carpetas",
@@ -52,9 +52,9 @@ export const tourSteps = (mode: TaskbarMode): TourStep[] => [
     how: "Con Supr quitas los seleccionados del contenedor; los originales se conservan.",
   },
   {
-    id: "size", tab: "containers", targets: [".nx-group:has(> #nx-h-sizing)", "#tab-containers"], spot: "group", part: "grip", title: "Tamaño y orden",
-    text: "Elige aquí cómo se ajusta el tamaño. En «Personalizado» arrastras la esquina inferior de cada contenedor.",
-    how: "Más abajo, «Organizar el escritorio» los coloca en columnas, con vista previa.",
+    id: "size", tab: "desk", targets: [".nx-desk", "#tab-desk"], spot: "group", part: "grip", title: "Cuadrícula y tamaño",
+    text: "Todo encaja en celdas: contenedores, widgets y el reproductor. La esquina inferior de un contenedor lo hace crecer de celda en celda.",
+    how: "En Mi espacio › Escritorio, «Organizar el escritorio» muestra la cuadrícula y «Acomodar por mí» propone tres formas.",
   },
   {
     id: "categories", tab: "categories", targets: ["#tab-categories"], title: "Categorías",

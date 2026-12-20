@@ -131,7 +131,7 @@ export async function regressions(t) {
   for (const [w, h, minList] of [[386, 272, 80], [320, 220, 48]]) {
     await open(`floating=${t.G(1)}&n=40`, w, h);
     await click('button[aria-label="Opciones"]');
-    await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Organizar y ordenar"))?.click()`);
+    await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Ordenar elementos"))?.click()`);
     await delay(150);
     await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Nombre (Z–A)"))?.click()`);
     await until(() => read(`!!document.querySelector(".nx-sheet")`), "Sin vista previa.");
@@ -156,7 +156,7 @@ export async function regressions(t) {
   // ───────── R5 · Menús dentro de la ventana, con teclado ─────────
   for (const [w, h] of [[386, 272], [320, 220]]) {
     await open(`floating=${t.G(1)}&n=40`, w, h);
-    const views = [["main", null], ["organize", "Organizar y ordenar"], ["view", "Vista y tamaño"], ["manage", "Contenedor"]];
+    const views = [["main", null], ["organize", "Ordenar elementos"], ["view", "Tamaño en la cuadrícula"], ["manage", "Contenedor"]];
     for (const [view, entry] of views) {
       await open(`floating=${t.G(1)}&n=40`, w, h);
       await click('button[aria-label="Opciones"]');
@@ -247,7 +247,7 @@ export async function regressions(t) {
   check("R7 el botón «Opciones» es visible sin pasar el ratón", opacity >= 0.9, `${opacity}`);
   // Aviso de deshacer: no tapa el paginador y es pulsable.
   await click('button[aria-label="Opciones"]');
-  await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Organizar y ordenar"))?.click()`);
+  await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Ordenar elementos"))?.click()`);
   await delay(150);
   await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Nombre (A–Z)"))?.click()`);
   await until(() => read(`!!document.querySelector(".nx-sheet")`), "Sin hoja.");

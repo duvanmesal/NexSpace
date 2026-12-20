@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowDownToLine, Move, Music, Pause, Play, Shapes, SkipBack, SkipForward } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { ArrowDownToLine, LayoutGrid, Move, Music, Pause, Play, Shapes, SkipBack, SkipForward } from "lucide-react";
 import { DEFAULT_UI, request, type Manifest } from "../bridge";
 import { systemDark, useAppearance } from "../ui/appearance";
 import { useShell } from "../ui/primitives";
@@ -114,7 +115,8 @@ export function PlayerWidget() {
       e.preventDefault();
       return void playerWidget("kind").catch(() => {});
     }
-    const step = e.shiftKey ? 96 : 24;
+    // ADR-032 · one cell of the grid per press (it snaps to it a moment later); Shift, four cells.
+    const step = e.shiftKey ? 416 : 104;
     const v = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
     if (!v || e.target !== e.currentTarget) return;
     e.preventDefault();
@@ -187,7 +189,7 @@ export function PlayerWidget() {
         <Body kind={kind} media={media} cover={cover} run={sh.run} lyricsOn={config.lyrics} live={live} none={none} />
         {moving && (
           <span className="nx-cw-tip" role="status">
-            Flechas: moverlo · Mayús: más lejos · Intro: listo
+            Flechas: de celda en celda · Mayús: más lejos · Intro: listo
           </span>
         )}
       </nav>
@@ -204,6 +206,7 @@ export function PlayerWidget() {
           <>
             <Sub menu={menu} icon={<Shapes />} text="Forma" hint={KIND_NAMES[kind]} view="form" />
             <Item menu={menu} icon={<ArrowDownToLine />} text="Devolver a la barra" onClick={dock} />
+            <Item menu={menu} icon={<LayoutGrid />} text="Organizar el escritorio…" onClick={() => void invoke("surface", { op: "arrange", profile: null, category: null, anchor: null, payload: null }).catch(() => {})} />
             <Item menu={menu} icon={<Move />} text="Mover con el teclado" onClick={() => setMoving(true)} />
           </>
         )}

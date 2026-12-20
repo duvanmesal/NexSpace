@@ -1,11 +1,15 @@
 #![windows_subsystem = "windows"]
 
+mod autostart;
 mod core;
 mod beta;
 mod desk;
 mod floating;
+mod grid;
 mod logs;
 mod logo;
+mod organizer;
+mod recent;
 mod report;
 mod material;
 mod pilot_session;

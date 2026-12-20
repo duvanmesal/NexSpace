@@ -282,6 +282,8 @@ export function Taskbar({ data, config, run, sample, tone = "neon", neon = false
         const at = was ? { x: Math.round(was.x + (was.w - size.w) / 2), y: Math.round(was.y + (was.h - size.h) / 2) } : cfg.playerWidget;
         return void onPlayerNow({ widgetKind: next, ...(at ? { playerWidget: at } : {}) });
       }
+      // ADR-032 · the organize mode put the player somewhere: save it there.
+      if (m?.t === "player-place") return void onPlayerNow({ playerPlace: "widget", playerWidget: { x: Math.round(m.x), y: Math.round(m.y) } });
       if (m?.t !== "player-widget" || !bar.current) return;
       const rect: WidgetRect = { x: m.x, y: m.y, ...wsize.current };
       widgetAt.current = rect;
@@ -289,7 +291,8 @@ export function Taskbar({ data, config, run, sample, tone = "neon", neon = false
       attract.current = near && near.dist < 90 && m.phase !== "end" ? { at: near.at, height: 8 * Math.exp(-Math.max(0, near.dist) / 26) } : null;
       if (m.phase === "end") {
         if (near && near.dist < 40) dockPlayer.current(rect);
-        else onPlayerNow({ playerPlace: "widget", playerWidget: { x: Math.round(m.x), y: Math.round(m.y) } });
+        // ADR-032 · saved where the grid put it (sx, sy), not where it was let go.
+        else onPlayerNow({ playerPlace: "widget", playerWidget: { x: Math.round(m.sx ?? m.x), y: Math.round(m.sy ?? m.y) } });
       }
     };
     addEventListener("nx-taskbar", on);

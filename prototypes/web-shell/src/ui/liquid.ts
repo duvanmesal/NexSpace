@@ -13,6 +13,8 @@
  * contrast ui/liquid.css hides the layer. Nothing here changes layout, focus, names or data.
  */
 
+import { pacer } from "../engine/frames";
+
 const LAYERS = ["nx-lq-sheen", "nx-lq-band", "nx-lq-caustic", "nx-lq-rim", "nx-lq-rim2"];
 const CARDS = ".nx-card.glass";
 
@@ -50,10 +52,9 @@ function attach(card: HTMLElement): HTMLElement {
 export function startLiquid(): () => void {
   let lit: Lit[] = [];
   let pointer: { x: number; y: number } | null = null;
-  let frame = 0;
+  const pace = pacer();
 
   const place = () => {
-    frame = 0;
     for (const { card, layer } of lit) {
       if (!card.isConnected) continue;
       const r = card.getBoundingClientRect();
@@ -76,7 +77,7 @@ export function startLiquid(): () => void {
     }
   };
   const schedule = () => {
-    if (!frame) frame = requestAnimationFrame(place);
+    pace.next(place, 60);
   };
   const scan = () => {
     lit = cards().map((card) => ({ card, layer: attach(card) }));
@@ -127,7 +128,7 @@ export function startLiquid(): () => void {
     document.documentElement.removeEventListener("pointerleave", leave);
     removeEventListener("blur", leave);
     removeEventListener("resize", schedule);
-    cancelAnimationFrame(frame);
+    pace.cancel();
     document.querySelectorAll(".nx-lq").forEach((l) => l.remove());
   };
 }

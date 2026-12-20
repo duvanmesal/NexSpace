@@ -107,7 +107,7 @@ export async function beta2Uso(t) {
         await key("Escape", "Escape", 27);
       }
     }
-    for (const entry of [null, "Organizar y ordenar", "Vista y tamaño", "Contenedor"]) {
+    for (const entry of [null, "Ordenar elementos", "Tamaño en la cuadrícula", "Contenedor"]) {
       await click('button[aria-label="Opciones"]');
       if (entry) { await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.trim().startsWith(${JSON.stringify(entry)}))?.click()`); await delay(150); }
       const m = await read(`(() => { const m = document.querySelector("aside.choices"); return { scroll: m.scrollHeight - m.clientHeight, cut: [...m.querySelectorAll("button > span")].filter(s => s.scrollWidth > s.clientWidth + 1).map(s => s.textContent), h: m.offsetHeight }; })()`);

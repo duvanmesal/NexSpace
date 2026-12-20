@@ -1,6 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { equalizeMessage } from "./engine/equalize";
 import { folderPlanFacts, folderProgressText, folderResultText, type FolderJobStatus, type FolderPlan } from "./engine/folderImport";
 import {
   ArrowDownAZ,
@@ -30,7 +29,6 @@ import {
   Pencil,
   Plus,
   Rows3,
-  Ruler,
   Settings2,
   SlidersHorizontal,
   Search,
@@ -58,6 +56,11 @@ import {
   type SearchResult,
 } from "./bridge";
 import { DEFAULT_UI } from "./bridge";
+import { OrganizerBoard, OrganizerStrip, OrganizerTabs } from "./organizer/OrganizerBoard";
+import { nameOf, useOrganizer } from "./organizer/useOrganizer";
+import { MAX_TABS, moveItem, type OrganizerLayout } from "./engine/organizer";
+import { organizerCall } from "./widgets/desk";
+import { CELL_PX, CONTAINER_MAX, CONTAINER_MIN } from "./engine/grid";
 import { useAppearance } from "./ui/appearance";
 import { DEFAULT_ROWS, ROW_CHOICES, effectiveLook, normalizeLook, tileSpec } from "./engine/look";
 import { presentName } from "./engine/labels";
@@ -177,7 +180,20 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
   // Tile geometry follows the effective look (global → this container's override), so capacity always matches the CSS.
   const doc = useMemo(() => normalizeLook(ui.look, ui), [ui]);
   const spec = useMemo(() => tileSpec(effectiveLook(doc, scope)), [doc, scope]);
-  const sizing = popup ? "custom" : doc.sizing;
+  // ADR-032 · with the grid, «Ajustar al contenido» is per container; an organizer always keeps its size.
+  const [organizer, setOrganizer] = useState<OrganizerLayout | null>(null);
+  useEffect(() => {
+    if (popup || role !== "group") return;
+    const read = () => void organizerCall("read").then((v) => setOrganizer(v && typeof v === "object" ? (v as OrganizerLayout) : null)).catch(() => setOrganizer(null));
+    read();
+    addEventListener("nx-organizers", read);
+    return () => removeEventListener("nx-organizers", read);
+  }, []);
+  const org = useOrganizer({ layout: organizer, profile, target, sh, total });
+  const fitsContent = doc.grid ? doc.grid.fit.includes(target) : doc.sizing === "adaptive";
+  const sizing = popup || organizer ? "custom" : doc.grid ? (fitsContent ? "adaptive" : "custom") : doc.sizing;
+  const pitch = CELL_PX[doc.grid?.cell ?? "normal"] + 16;
+  const cellsNow: [number, number] = [Math.max(1, Math.round((window.innerWidth + 16) / pitch)), Math.max(1, Math.round((window.innerHeight + 16) / pitch))];
   const listMode = popup || !!page?.list;
   const collapsed = !popup && !!page?.collapsed;
   // A collapsed container has no search: it closes with the container and stays closed until it is opened again.
@@ -187,6 +203,8 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     setMenu(undefined);
   }, [collapsed]);
   const searching = searchOpen && !collapsed && query.trim().length > 0;
+  // The organizer board replaces the list: there is nothing to measure, but the state of the container is still read.
+  const board = !!organizer && !searching && !collapsed;
 
   const look = useAppearance(page?.ui, scope, undefined, true);
   useTourSpot("group", role === "group");
@@ -203,7 +221,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     const observer = new ResizeObserver(read);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [collapsed]);
+  }, [collapsed, board]);
 
   // Adaptive mode: the container grows until the host says that the screen has no more room, and only then there are
   // pages. The capacity comes from that answer, never from the current window (or shrinking it would create pages).
@@ -271,7 +289,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
 
   // Load the visible page. Re-runs when the capacity, the page or the library changes.
   useEffect(() => {
-    if (collapsed || area.width <= 0) return;
+    if (collapsed || board || area.width <= 0) return;
     let live = true;
     (async () => {
       try {
@@ -295,17 +313,20 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     return () => {
       live = false;
     };
-  }, [current, plan.perPage, sh.tick, sh.retry, collapsed, area.width > 0]);
+  }, [current, plan.perPage, sh.tick, sh.retry, collapsed, board, area.width > 0]);
 
-  // The collapsed header still needs its metadata (name, state) even though no items are drawn.
+  // The collapsed header and the organizer still need the metadata (name, state) even though the list is not drawn.
+  // Without it a collapsed organizer never learnt that it was collapsed, and could not be opened again.
   useEffect(() => {
-    if (!collapsed) return;
+    if (!collapsed && !board) return;
     let live = true;
     request<Page>("page", { ...ownerFields, offset: 0, limit: 1 })
       .then(async (result) => {
         if (!live) return;
         setPage(result);
         setTotal(result.total);
+        sh.setError("");
+        revealNow();
         if (!ready.current) {
           ready.current = true;
           await native("ready");
@@ -315,7 +336,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
     return () => {
       live = false;
     };
-  }, [collapsed, sh.tick, sh.retry]);
+  }, [collapsed, board, sh.tick, sh.retry]);
 
   // Debounced search over every page.
   useEffect(() => {
@@ -1039,6 +1060,8 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
               <X />
             </button>
           </div>
+        ) : org && page && !several && org.org.tabs.length > 1 && !collapsed ? (
+          <OrganizerTabs o={org} name={page.name} />
         ) : (
           <h1 className="nx-title" title={page?.name}>
             {several ? <span className="nx-picked">{picked} seleccionados</span> : page?.name || "Cargando…"}
@@ -1055,6 +1078,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
             </button>
           </div>
         )}
+        {org && collapsed && <OrganizerStrip o={org} />}
         <div className="nx-head-actions">
         {!searchOpen && !collapsed && (
           <Button name="Buscar" title={`Buscar en este contenedor (${ui.searchShortcut})`} action={openSearch} disabled={!page || total === 0} className="nx-tool">
@@ -1092,14 +1116,18 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
         </div>
       </header>
 
-      {body}
+      {board && org && page ? (
+        <OrganizerBoard o={org} name={page.name} menu={(row, trigger, point) => setMenu({ kind: "entry", view: "main", row, trigger, point })} />
+      ) : (
+        body
+      )}
 
       {menu && (
         <aside
           className={"choices" + (inlineMenu ? "" : " mirrored")}
           role="menu"
           ref={menuSurface}
-          aria-label={entry ? (menu.view === "order" ? "Mover " : "Acciones de ") + entry.name : optionsMenu?.view === "organize" ? "Organizar elementos" : optionsMenu?.view === "view" ? "Vista y tamaño" : optionsMenu?.view === "manage" ? "Contenedor" : "Opciones del panel"}
+          aria-label={entry ? (menu.view === "order" ? "Mover " : "Acciones de ") + entry.name : optionsMenu?.view === "organize" ? "Ordenar elementos" : optionsMenu?.view === "view" ? "Tamaño en la cuadrícula" : optionsMenu?.view === "manage" ? "Contenedor" : "Opciones del panel"}
           onKeyDown={(e) => {
             if (e.target instanceof HTMLSelectElement && e.key !== "Escape") return; // the arrows choose the value
             const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
@@ -1124,7 +1152,20 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
               closeMenuAndRestoreFocus();
           }}
         >
-          {entry && menu.view === "order" ? (
+          {entry && menu.view === "order" && org ? (
+            <>
+              {back("Llevar «" + nameOf(entry) + "» a…")}
+              <div className="nx-sep" />
+              {org.org.tabs.flatMap((t) =>
+                t.sections.filter((s) => s.type === "apps").map((s) =>
+                  item((org.org.tabs.length > 1 ? (t.name || page?.name) + " · " : "") + (s.name || "Accesos"), <LayoutGrid />, () => void org.save(moveItem(org.org, entry.id, s.id)), {
+                    key: s.id,
+                    checked: s.type === "apps" && s.items.includes(entry.id),
+                  }),
+                ),
+              )}
+            </>
+          ) : entry && menu.view === "order" ? (
             <>
               {back("Mover «" + presentName(entry, doc.extensions).text + "»")}
               <div className="nx-sep" />
@@ -1140,7 +1181,7 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
                 <span className="nx-sr">{entryNote(entry).long}</span>
               </span>
               <div className="nx-sep" />
-              {item(entry.kind === "Folder" ? "Abrir carpeta" : "Abrir", <FolderOpen />, () => sh.run(() => act("open", { item: entry.id })), { disabled: entry.status !== "available" })}
+              {item(entry.kind === "Folder" ? "Abrir carpeta" : "Abrir", <FolderOpen />, () => (org ? org.open(entry) : sh.run(() => act("open", { item: entry.id }))), { disabled: entry.status !== "available" })}
               {menu?.kind === "entry" && menu.located && item("Mostrar en su posición", <LocateFixed />, () => locate(entry))}
               {entry.status !== "available" && entry.kind !== "SystemResource" &&
                 item("Localizar…", <FileSearch />, () => sh.run(() => invoke("pick", { folder: entry.kind === "Folder", item: entry.id })))}
@@ -1159,14 +1200,14 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
               {entry.status === "available" && entry.origin !== "imported" && entry.kind === "Folder" && !folderCopy &&
                 item("Importar carpeta a NexSpace…", <FolderInput />, () => sh.run(() => importFolder(entry)))}
               {item("Renombrar", <Pencil />, () => rename("Nombre visible (el archivo no cambia)", presentName(entry, doc.extensions).text, "rename", { item: entry.id }))}
-              {!searching && submenu("Mover", <MoveHorizontal />, "order")}
+              {!searching && submenu(org ? "Llevar a…" : "Mover", <MoveHorizontal />, "order")}
               <div className="nx-sep" />
               {several && selection.has(entry.id) && item(`Quitar los ${picked} seleccionados…`, <Trash2 />, () => askRemove(selection), { danger: true })}
               {item(several && selection.has(entry.id) ? "Quitar solo esta referencia" : "Quitar referencia", <Trash2 />, () => remove("¿Quitar la referencia? El original se conserva.", "remove", { item: entry.id }), { danger: true })}
             </>
           ) : optionsMenu?.view === "organize" ? (
             <>
-              {back("Organizar")}
+              {back("Ordenar")}
               <div className="nx-sep" />
               {item("Manual (tu orden)", <Rows3 />, () => {}, { checked: true, hint: "arrastra para ordenar" })}
               <div className="nx-menu-pair" role="none">{ORGANIZE_MODES.slice(0, 4).map((m) => item(m.short, m.icon, () => sh.run(() => preview(m.mode, m.label)), { key: m.mode, title: m.label }))}</div>
@@ -1180,11 +1221,54 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
             </>
           ) : optionsMenu?.view === "view" ? (
             <>
-              {back("Vista y tamaño")}
+              {back("Tamaño en la cuadrícula")}
               <div className="nx-sep" />
-              {item(page?.list ? "Mostrar cuadrícula" : "Mostrar lista", page?.list ? <LayoutGrid /> : <List />, () => sh.run(() => act("listView", { flag: !page?.list })))}
-              {!popup && (
-                <label className="nx-menu-select" title={fitting ? "Filas que puede mostrar este contenedor antes de usar páginas, si caben en la pantalla" : page?.locked ? "Desbloquea el contenedor para cambiarlo" : "Solo en modo Adaptativo (Organizar › Contenedores)"}>
+              {/* ADR-032 · columnas × filas, como al insertar una tabla. */}
+              <div className="nx-cellpick" role="group" aria-label={`Tamaño en celdas, ahora ${cellsNow[0]} × ${cellsNow[1]}`}>
+                {Array.from({ length: CONTAINER_MAX[1] }, (_, r) =>
+                  Array.from({ length: CONTAINER_MAX[0] }, (_, c) => {
+                    const w = c + 1, h = r + 1;
+                    const small = w < CONTAINER_MIN[0] || h < CONTAINER_MIN[1];
+                    return (
+                      <button
+                        key={`${w}x${h}`}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={w === cellsNow[0] && h === cellsNow[1]}
+                        aria-label={`${w} × ${h} celdas`}
+                        title={small ? `Mínimo ${CONTAINER_MIN[0]} × ${CONTAINER_MIN[1]}` : `${w} × ${h}`}
+                        data-in={w <= cellsNow[0] && h <= cellsNow[1] ? "" : undefined}
+                        disabled={small || !!page?.locked || (fitsContent && h !== cellsNow[1])}
+                        onClick={() => sh.run(() => invoke("layout", { op: "cells", targets: null, reference: null, moves: [{ cols: w, rows: h }] }))}
+                      />
+                    );
+                  }),
+                )}
+              </div>
+              {/* En un menú estrecho (contenedor pequeño), la misma elección en una fila: ancho y alto de celda en celda. */}
+              <div className="nx-cellstep" role="group" aria-label={`Tamaño en celdas, ahora ${cellsNow[0]} × ${cellsNow[1]}`}>
+                {([["Ancho", 0], ["Alto", 1]] as const).map(([word, axis]) => {
+                  const go = (d: number) => {
+                    const next: [number, number] = [...cellsNow];
+                    next[axis] = Math.min(CONTAINER_MAX[axis], Math.max(CONTAINER_MIN[axis], next[axis] + d));
+                    sh.run(() => invoke("layout", { op: "cells", targets: null, reference: null, moves: [{ cols: next[0], rows: next[1] }] }));
+                  };
+                  const off = !!page?.locked || (axis === 1 && fitsContent);
+                  return (
+                    <span key={word} className="nx-cellstep-axis">
+                      <span>{word}</span>
+                      <button type="button" aria-label={`${word}: una celda menos`} disabled={off || cellsNow[axis] <= CONTAINER_MIN[axis]} onClick={() => go(-1)}>−</button>
+                      <strong>{cellsNow[axis]}</strong>
+                      <button type="button" aria-label={`${word}: una celda más`} disabled={off || cellsNow[axis] >= CONTAINER_MAX[axis]} onClick={() => go(1)}>+</button>
+                    </span>
+                  );
+                })}
+              </div>
+              <span className="nx-cellpick-now">Ahora {cellsNow[0]} × {cellsNow[1]} celdas{page?.locked ? " · posición bloqueada" : fitsContent ? " · el alto sigue al contenido" : ""}</span>
+              <div className="nx-sep" />
+              {!organizer && item("Ajustar al contenido", <Rows3 />, () => sh.run(() => invoke("layout", { op: "fit", targets: null, reference: fitsContent ? "off" : "on", moves: null })), { checked: fitsContent, hint: "el alto crece por filas" })}
+              {!organizer && (
+                <label className="nx-menu-select" title={fitting ? "Filas que puede mostrar este contenedor antes de usar páginas, si caben en la pantalla" : page?.locked ? "Desbloquea el contenedor para cambiarlo" : "Con «Ajustar al contenido»"}>
                   <Rows3 aria-hidden="true" />
                   <span>Filas antes de paginar</span>
                   <select value={maxRows} disabled={!fitting} onChange={(e) => { const index = Number(e.target.value); sh.run(() => act("rows", { index })); }}>
@@ -1196,15 +1280,8 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
                   </select>
                 </label>
               )}
-              {sizing === "uniform" ? (
-                item("Tamaño uniforme (Organizar › Contenedores)", <Ruler />, () => {}, { disabled: true })
-              ) : (
-                <>
-                  {item("Restablecer tamaño estándar", <Ruler />, () => sh.run(() => invoke<{ resized?: number } | null>("layout", { op: "reset" }).then((r) => { const m = equalizeMessage("standard", r?.resized); sh.toast(m.text, m.changed ? {} : { kind: "error" }); })))}
-                  {item("Igualar todos a este tamaño", <Ruler />, () => sh.run(() => invoke<{ resized?: number } | null>("layout", { op: "match-this" }).then((r) => { const m = equalizeMessage("match", r?.resized); sh.toast(m.text, m.changed ? {} : { kind: "error" }); })))}
-                </>
-              )}
-              {!popup && item("Apariencia de este contenedor…", <Palette />, () => { openOrganizer("look:" + target); sh.run(() => native("organize")); })}
+              {!organizer && item(page?.list ? "Mostrar cuadrícula" : "Mostrar lista", page?.list ? <LayoutGrid /> : <List />, () => sh.run(() => act("listView", { flag: !page?.list })))}
+              {item("Apariencia de este contenedor…", <Palette />, () => { openOrganizer("look:" + target); sh.run(() => native("organize")); })}
             </>
           ) : optionsMenu?.view === "manage" ? (
             <>
@@ -1214,6 +1291,9 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
                 item("Mover a otra pantalla", <Monitor />, () => sh.run(() => invoke("frame", { phase: "next-monitor", resize: false, dx: 0, dy: 0 })))}
               {item(page?.locked ? "Desbloquear posición" : "Bloquear posición", <Lock />, () => sh.run(() => act("lock", { flag: !page?.locked })))}
               {item("Renombrar contenedor", <Pencil />, () => rename("Renombrar contenedor", page?.name || "", "renameGroup", {}))}
+              {/* ADR-032 · los accesos no cambian nunca; al volver, sus widgets quedan sin colocar. */}
+              {item(organizer ? "Volver a contenedor" : "Convertir en organizador", <LayoutGrid />, () =>
+                sh.run(() => organizerCall("set", { data: { on: !organizer } }).then(() => sh.toast(organizer ? "Vuelve a ser un contenedor. Sus accesos siguen aquí; sus secciones se han quitado." : "Ahora es un organizador: pulsa «Editar» para añadirle secciones."))))}
               <div className="nx-sep" />
               {item("Quitar contenedor", <Trash2 />, () => remove("¿Quitar " + page?.name + " y sus referencias?", "deleteGroup", {}), { danger: true })}
             </>
@@ -1222,8 +1302,13 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
               {item("Añadir archivos o accesos", <Plus />, () => picker(false))}
               {item("Añadir carpeta", <FolderPlus />, () => picker(true))}
               <div className="nx-sep" />
-              {submenu("Organizar y ordenar", <ArrowDownAZ />, "organize", !page?.organizable || total < 2)}
-              {!popup && submenu("Vista y tamaño", <SlidersHorizontal />, "view")}
+              {org && item(org.editing ? "Terminar de editar" : "Editar organizador", <Pencil />, () => org.setEditing(!org.editing))}
+              {org && item("Ordenar por mí", <Sparkles />, () => org.trySort("type"), { disabled: !org.tab.sections.some((s) => s.type === "apps" && s.items.length > 1) })}
+              {org && org.org.tabs.length < MAX_TABS && item("Nueva pestaña…", <Plus />, () => org.setSheet("tab"))}
+              {org && <div className="nx-sep" />}
+              {!organizer && submenu("Ordenar elementos", <ArrowDownAZ />, "organize", !page?.organizable || total < 2)}
+              {!popup && submenu("Tamaño en la cuadrícula", <SlidersHorizontal />, "view")}
+              {!popup && item("Organizar el escritorio…", <LayoutGrid />, () => sh.run(() => native("arrange")))}
               {!popup && submenu("Contenedor", <Settings2 />, "manage")}
               {page?.canUndo && item("Deshacer última organización", <Undo2 />, () => sh.run(undo))}
             </>
@@ -1292,7 +1377,9 @@ export function Panel({ reveal }: { reveal?: number } = {}) {
           aria-label="Redimensionar"
           {...gesture(true)}
           onKeyDown={(e) => {
-            const d: Record<string, number[]> = { ArrowLeft: [-12, 0], ArrowRight: [12, 0], ArrowUp: [0, -12], ArrowDown: [0, 12] };
+            // ADR-032 · one cell per press (the host snaps to whole cells).
+            const k = doc.grid?.snap === false ? 12 : 1;
+            const d: Record<string, number[]> = { ArrowLeft: [-k, 0], ArrowRight: [k, 0], ArrowUp: [0, -k], ArrowDown: [0, k] };
             if (d[e.key]) {
               e.preventDefault();
               sh.run(() => invoke("frame", { phase: "key", resize: true, dx: d[e.key][0], dy: d[e.key][1] }));

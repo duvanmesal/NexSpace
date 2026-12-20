@@ -113,6 +113,8 @@ export function clearCategoryScope() {
 }
 /** Per-surface key for remembered UI state (page number…); the dock popup keys it by the category it shows. */
 export const surfaceKey = () => (label === "dockpanel" && role === "category" ? `category_${profile}_${target}` : label);
+/** Opened by Windows when the session started (not by the person): no welcome, no first-run card. */
+export const quiet = new URLSearchParams(location.search).get("quiet") === "1";
 export const panel = role === "group" || role === "category";
 
 export const native = (op: string, extra: object = {}) => invoke("surface", { op, ...extra });
@@ -157,6 +159,14 @@ export const messages: Record<string, string> = {
   "duplicate-profile-name": "Ya existe un perfil visual con ese nombre.",
   "taskbar-agent": "Los cambios se guardaron, pero el servicio de NexDock que habla con Windows no responde, así que no están activos. Pulsa Aplicar otra vez o reinicia NexSpace.",
   "taskbar-not-applied": "Los cambios se guardaron, pero NexDock no confirmó que los aplicó. Reinicia NexSpace si la barra sigue igual.",
+  "autostart-read": "No se pudo consultar el inicio de Windows.",
+  "autostart-write": "Windows no dejó cambiar el inicio automático. No se cambió nada.",
+  "autostart-foreign": "Ya hay otro programa registrado como «NexSpace» en el inicio de Windows. No se ha tocado.",
+  "autostart-path": "Esta copia de NexSpace no está en una ubicación que Windows pueda abrir al iniciar.",
+  "open-failed": "Windows no pudo abrirlo.",
+  "live-missing": "Esa carpeta ya no está donde estaba.",
+  "live-gone": "Ese archivo ya no está en la carpeta.",
+  "folder-slow": "La carpeta tarda demasiado en responder (puede ser una unidad de red).",
   "invalid-profile": "El texto pegado no es un perfil visual exportado por NexSpace.",
 };
 /** A drop of several items reports «<failures> · <code>»: the last code explains it. */

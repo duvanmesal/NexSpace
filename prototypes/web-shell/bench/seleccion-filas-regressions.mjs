@@ -29,7 +29,7 @@ export async function seleccionFilas(t) {
   check("F1 con 8 filas: 33 paginan", same(await tiles(33, 8), [32, 1]));
   const pick = async (n) => {
     await click('button[aria-label="Opciones"]');
-    await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.startsWith("Vista y tamaño")).click()`);
+    await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.startsWith("Tamaño en la cuadrícula")).click()`);
     await delay(150);
     const now = await read(`(() => { const s = document.querySelector(".nx-menu-select select"); return { value: s.value, all: [...s.options].map(o => o.value).join(), off: s.disabled }; })()`);
     if (n) await read(`(() => { const s = document.querySelector(".nx-menu-select select"); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "${n}"); s.dispatchEvent(new Event("change", { bubbles: true })); })()`);

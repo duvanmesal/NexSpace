@@ -3,6 +3,9 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import { Floating } from "../src/Floating";
 import { DEFAULT_UI } from "../src/bridge";
+import { DESK_SIZES } from "../src/engine/grid";
+
+const SIZES = DESK_SIZES as Record<string, [number, number][]>;
 import "../src/style.css";
 
 type Item = { id: string; name: string; kind: string; status: string; added: number; ext: string; category: string; file?: string | null; friendly?: string | null; origin?: string };
@@ -93,6 +96,25 @@ function plan(list: Item[], mode: string) {
   const changes = sorted.map((item, to) => ({ id: item.id, name: item.name, from: list.indexOf(item), to })).filter((c) => c.from !== c.to);
   return { sorted, changes, rules: ["Regla simulada del arnés."], moved: changes.length };
 }
+function demoOrganizer(kinds: string, items: Item[]) {
+  const ids = items.map((i) => i.id);
+  const folder = items.find((i) => i.kind === "Folder")?.id ?? null;
+  if (kinds !== "demo")
+    return { tab: "t1", uses: {}, tabs: [{ id: "t1", name: "", icon: "grid", sections: [
+      { id: "s1", type: "apps", name: "Accesos", half: false, rows: false, items: ids },
+      ...kinds.split(",").filter(Boolean).map((k) => ({ id: "w-" + k, type: "widget", kind: k, name: "", half: false, size: SIZES[k]?.[0] ?? [4, 1] })),
+    ] }] };
+  return { tab: "t1", uses: { [ids[3]]: 9 }, tabs: [
+    { id: "t1", name: "Trabajo", icon: "work", sections: [
+      { id: "go", type: "open", name: "Empezar a trabajar", half: false, items: ids.slice(0, 3) },
+      { id: "s1", type: "apps", name: "Aplicaciones", half: true, rows: false, items: ids.slice(0, 5).filter((i) => i !== folder) },
+      { id: "td", type: "todo", name: "Pendientes", half: true, todos: [{ id: "a", text: "Enviar la propuesta", done: true }, { id: "b", text: "Revisar las fotos del martes", done: false }, { id: "c", text: "Llamar a Julián", done: false }] },
+      { id: "lf", type: "folder", name: "Últimos archivos", half: false, item: folder, show: 5, seen: Date.now() - 3_600_000 },
+      { id: "ln", type: "links", name: "Enlaces", half: false, links: [{ id: "l1", name: "Correo web", url: "https://example.com/correo" }, { id: "l2", name: "Tablero", url: "https://example.com/tablero" }] },
+    ] },
+    { id: "t2", name: "Estudio", icon: "study", sections: [{ id: "s2", type: "apps", name: "Materias", half: false, rows: true, items: ids.slice(5).filter((i) => i !== folder) }] },
+  ] };
+}
 const glyph = (c: string, l: string) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect x="4" y="4" width="40" height="40" rx="11" fill="${c}"/><text x="24" y="31" font-size="20" font-family="Segoe UI" text-anchor="middle" fill="#fff">${l}</text></svg>`);
 const cover = (a: string, b: string) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="480" height="300" fill="url(#g)"/></svg>`);
 const demoWin = (id: string, app: string, name: string, extra: Record<string, unknown> = {}) => ({ id, app, name, title: name + " · DEMO", icon: "app:" + app, minimized: false, active: false, launchable: true, ...extra });
@@ -167,6 +189,7 @@ Object.assign(window, {
             ],
           };
         if (fields.op === "arrange") return { moved: fields.moves?.length ?? 0 };
+        if (fields.op === "cells" || fields.op === "fit") return {};
         return;
       }
       if (command === "logs_read") { calls.push("logs_read:" + (fields.after === null ? "all" : "after")); return demoLogs(fields.after); }
@@ -231,6 +254,13 @@ Object.assign(window, {
           };
           (stops[k] ?? stops.sunset).forEach((s, i, all) => sky.addColorStop(i / (all.length - 1), s));
           g.fillStyle = sky; g.fillRect(0, 0, w, h);
+          // ADR-032 · ?wall=halo: un fondo oscuro con un halo luminoso en el centro (la zona libre que debe respetarse).
+          if (k === "halo") {
+            g.fillStyle = "#0a0d1a"; g.fillRect(0, 0, w, h);
+            const r = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 4);
+            r.addColorStop(0, "#fff6d8"); r.addColorStop(0.5, "#f0b860"); r.addColorStop(1, "rgba(10,13,26,0)");
+            g.fillStyle = r; g.fillRect(0, 0, w, h);
+          }
           const d = g.getImageData(0, 0, w, h).data, out: number[] = [];
           for (let i = 0; i < d.length; i += 4) out.push(d[i + 2], d[i + 1], d[i], 255);
           return out;
@@ -272,20 +302,74 @@ Object.assign(window, {
         return;
       }
       // reproductor-v3 · ventana del widget simulada: se anota cada operación y su posición.
+      // ADR-033 · inicio con Windows simulado, solo en memoria (?boot=on|blocked|foreign).
+      if (command === "autostart") {
+        calls.push("autostart:" + fields.op + (fields.op === "set" ? ":" + fields.on : ""));
+        const lg = (window as any).__lg;
+        lg.boot ??= params.get("boot") ?? "off";
+        if (fields.op === "set") lg.boot = fields.on ? "on" : "off";
+        return { state: lg.boot, pilot: true, failed: false };
+      }
       if (command === "player_widget") { calls.push("player_widget:" + fields.op); (window as any).__lg.widget = fields; return null; }
       // widgets-v2 · widgets del escritorio simulados: cuáles están puestos y lo que guarda cada uno, solo en memoria.
       if (command === "desk_widget") {
         const desk = ((window as any).__lg.desk ??= { on: (params.get("desk") ?? "").split(",").filter(Boolean), data: {} as Record<string, unknown> });
         const self = (params.get("floating") ?? "").startsWith("widget-") ? params.get("floating")!.slice(7) : "";
+        // ADR-034 · ?size=4x2: tamaño del widget; ?own={…}: lo que ya tenía guardado; ?recent=k,min,…: accesos abiertos
+        // hace esos minutos (k = posición en el contenedor); ?load=memory|disk|cpu: un equipo con ese problema.
+        if (params.get("size")) desk.size ??= { [self]: params.get("size")!.split("x").map(Number) };
+        if (params.get("own")) desk.data[self] ??= JSON.parse(params.get("own")!);
         calls.push("desk_widget:" + fields.op + (fields.kind ? ":" + fields.kind + ":" + fields.on : ""));
         switch (fields.op) {
-          case "list": return { on: desk.on };
+          // Cada widget encendido, a la derecha y en fila, con su primer tamaño (ventana = vidrio + 10 px de margen).
+          case "list": {
+            const px = (n: number) => n * 88 + (n - 1) * 16 + 20;
+            const placed = Object.fromEntries(desk.on.map((k: string, i: number) => {
+              const cells = SIZES[k]?.[0] ?? [4, 1];
+              return [k, { at: { x: 1440, y: 40 + i * 220 }, cells, window: [px(cells[0]), px(cells[1])], room: 10, sizes: SIZES[k] ?? [cells] }];
+            }));
+            return { on: desk.on, placed, inside: {} };
+          }
+          // ADR-032 · tamaño en celdas (el primero de cada widget) y colocación desde el modo organizar.
+          case "size": if (fields.x) (desk.size ??= {})[self] = [fields.x, fields.y]; return { cells: (desk.size ??= {})[self] ?? SIZES[self]?.[0] ?? [4, 1], sizes: SIZES[self] ?? [[4, 1]] };
+          case "place": return null;
           case "set": desk.on = fields.on ? [...new Set([...desk.on, fields.kind])] : desk.on.filter((k: string) => k !== fields.kind); return { on: desk.on };
           case "read": return desk.data[self] ?? null;
           case "save": desk.data[self] = fields.data; return null;
           case "move": case "end": return null;
           case "close": desk.on = desk.on.filter((k: string) => k !== self); return null;
-          case "load": return { cpu: 23, memory: { used: 9_400_000_000, total: 16_000_000_000 }, disk: { free: 182_000_000_000, total: 476_000_000_000, drive: "C:" } };
+          case "recent": {
+            const list = (params.get("recent") ?? "").split(",").filter(Boolean).map(Number);
+            return (desk.recent ??= Object.fromEntries(list.flatMap((k, i) => (i % 2 ? [] : [[items()[k].id, Date.now() - list[i + 1] * 60000 - 2000]]))));
+          }
+          case "load": {
+            const bad = params.get("load"), n = (desk.reads = (desk.reads ?? 0) + 1), GB = 1024 ** 3;
+            const curve = [14, 12, 16, 13, 11, 19, 34, 58, 47, 26, 18, 15, 14, 22, 31, 27, 17, 13, 12, 15, 24, 41, 36, 25, 23];
+            return {
+              cpu: bad === "cpu" ? 97 : curve[n % curve.length],
+              memory: { used: (bad === "memory" ? 14.9 : 9.7) * GB, total: 15.8 * GB },
+              disk: { free: (bad === "disk" ? 4.2 : 170) * GB, total: 476 * GB, drive: "C:" },
+              top: fields.data?.top ? { name: "Navegador DEMO", bytes: (bad === "memory" ? 9.2 : 2.1) * GB } : null,
+            };
+          }
+        }
+        throw "unsupported-operation";
+      }
+      // ADR-033 · organizadores por secciones simulados. ?org=demo: dos pestañas con una sección de cada tipo;
+      // ?org=clock,note: sus accesos y esos widgets; ?org=: solo accesos. La carpeta en vivo es ficticia.
+      if (command === "organizer") {
+        calls.push("organizer:" + fields.op + (fields.op === "link" ? ":" + fields.target : ""));
+        const own = (params.get("floating") ?? "").split("_").slice(2).join("_");
+        const lg = window as any;
+        if (lg.__lg.org === undefined) lg.__lg.org = params.get("org") === null ? null : demoOrganizer(params.get("org")!, lib[own] ?? []);
+        switch (fields.op) {
+          case "list": return { ids: lg.__lg.org ? [own] : [], widgets: {} };
+          case "read": return lg.__lg.org;
+          case "save": lg.__lg.org = { ...structuredClone(fields.data), uses: lg.__lg.org?.uses ?? {} }; return null;
+          case "set": lg.__lg.org = fields.data?.on ? (fields.data.tabs ? { tab: fields.data.tab, tabs: fields.data.tabs, uses: {} } : demoOrganizer("", [])) : null; lg.__lg.made = fields.data; window.dispatchEvent(new Event("nx-organizers")); return null;
+          case "used": lg.__lg.org.uses = { ...lg.__lg.org.uses, [fields.target]: (lg.__lg.org.uses?.[fields.target] ?? 0) + 1 }; return null;
+          case "folder": return { item: lib[own]?.find((i) => i.kind === "Folder")?.id ?? null, name: "Carpeta DEMO" };
+          case "take": case "release": case "link": return null;
         }
         throw "unsupported-operation";
       }
@@ -381,6 +465,14 @@ Object.assign(window, {
         case "removeItems": lib[own] = list0.filter((i) => !r.items.includes(i.id)); calls.push("removeItems:" + r.items.length); notify(); return { removed: r.items.length };
         case "rows": { const l = JSON.parse(ui.look || "{}"); ui = { ...ui, look: JSON.stringify({ ...l, rows: { ...l.rows, [own]: r.index } }) }; calls.push("rows:" + r.index); notify(); return true; }
         case "remove": lib[own] = list0.filter((i) => i.id !== r.item); notify(); return true;
+        case "liveList": {
+          calls.push("liveList");
+          if (params.get("live") === "gone") throw "live-missing";
+          const min = 60_000, n = Date.now();
+          const files: Array<[string, number, boolean?]> = [["Propuesta cliente v3.docx", 5], ["Logo final.png", 22], ["Presupuesto 2027.xlsx", 60 * 26], ["Acta reunión.pdf", 60 * 50], ["Facturas", 60 * 75, true], ["Notas.txt", 60 * 200], ["Fotos.zip", 60 * 400]];
+          return { name: "Proyectos", total: files.length, entries: files.slice(0, r.limit).map(([name, m, folder]) => ({ name, folder: !!folder, modified: n - m * min })) };
+        }
+        case "liveOpen": case "liveReveal": case "livePin": calls.push(r.op + ":" + r.name); return true;
         case "open": calls.push("open:" + (list0.find((i) => i.id === r.item)?.name ?? r.item)); return true;
         case "collapse": collapsed = !!r.flag; notify(); return true;
         case "listView": list = !!r.flag; notify(); return true;

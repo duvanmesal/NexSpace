@@ -272,7 +272,9 @@
 .nx-taskbar:has(> .nx-tb-wglow) {
   isolation: isolate;
 }
+/* Its own layer: the light of the song changes its opacity all the time, and that must not repaint the bar (ADR-035). */
 .nx-tb-wglow {
+  will-change: opacity;
   position: absolute;
   inset: 0;
   z-index: -1;
@@ -624,13 +626,6 @@ html[data-pointer="liquid"] .nx-lq {
   margin: -70px 0 0 -62px;
   border-radius: 50%;
 }
-.nx-pw[data-kind="disc"] .nx-pw-cov img {
-  animation: nx-pw-spin 18s linear infinite;
-  animation-play-state: paused;
-}
-.nx-pw[data-kind="disc"][data-playing] .nx-pw-cov img {
-  animation-play-state: running;
-}
 .nx-pw[data-kind="disc"] .nx-pw-cov::before {
   content: "";
   position: absolute;
@@ -643,11 +638,6 @@ html[data-pointer="liquid"] .nx-lq {
   border-radius: 50%;
   background: rgba(8, 10, 22, 0.9);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
-}
-@keyframes nx-pw-spin {
-  to {
-    transform: rotate(1turn);
-  }
 }
 .nx-pw[data-kind="disc"] .nx-pw-ctl {
   position: absolute;
@@ -864,8 +854,7 @@ html[data-pointer="liquid"] .nx-lq {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent, #62dcff);
-  transition: width 900ms linear;
+  background: var(--accent, #62dcff); /* a step a second is 1 px or less: a transition only kept the screen awake */
 }
 .nx-ly-times {
   display: flex;
@@ -910,7 +899,6 @@ html[data-pointer="liquid"] .nx-lq {
   }
   :root:not([data-motion="full"]) .nx-ly-c,
   :root:not([data-motion="full"]) .nx-ly-n,
-  :root:not([data-motion="full"]) .nx-pw-cov img,
   :root:not([data-motion="full"]) .nx-tb-module[data-arrived] {
     animation: none;
   }
@@ -923,7 +911,6 @@ html[data-pointer="liquid"] .nx-lq {
 }
 :root[data-motion="reduced"] .nx-ly-c,
 :root[data-motion="reduced"] .nx-ly-n,
-:root[data-motion="reduced"] .nx-pw-cov img,
 :root[data-motion="reduced"] .nx-tb-module[data-arrived] {
   animation: none;
 }

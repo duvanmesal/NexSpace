@@ -219,6 +219,9 @@ internal sealed class FloatingLibrary
         return link is { Local: true, Path: { } path } && !File.Exists(path) && !Directory.Exists(path);
     }
 
+    static string Live(ContainerItemReference reference) =>
+        reference.Kind == ContainerItemKind.Folder && Directory.Exists(reference.Target) ? reference.Target : throw new Fault("live-missing");
+
     /// <summary>«Importar a NexSpace»: copy a small resource into the managed folder and point this reference at the copy.</summary>
     void Import(ContainerItemReference reference, NexContainer? group, Guid target)
     {
@@ -574,6 +577,35 @@ internal sealed class FloatingLibrary
                             job.Work = Task.Run(() => ManagedFolderImport.Copy(imported, plan, job.Progress, job.Cancel.Token));
                             folderJob = job;
                             return new { job = job.Id, summary };
+                        }
+                    // ADR-033 · «Carpeta en vivo»: names and dates of the folder this reference points to, newest first.
+                    case "liveList":
+                        {
+                            var folder = Live(reference);
+                            var read = Task.Run(() => LiveFolder.List(folder, r.Limit ?? 12));
+                            try { if (!read.Wait(TimeSpan.FromSeconds(4))) throw new Fault("folder-slow"); }
+                            catch (AggregateException) { throw new Fault("access-denied"); }
+                            return new { name = reference.DisplayName, entries = read.Result.Entries, total = read.Result.Total };
+                        }
+                    case "liveOpen":
+                    case "liveReveal":
+                    case "livePin":
+                        {
+                            var child = LiveFolder.Child(Live(reference), r.Name) ?? throw new Fault("live-gone");
+                            if (r.Op == "liveReveal")
+                            {
+                                using var explorer = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{child}\"") { UseShellExecute = false });
+                                break;
+                            }
+                            if (r.Op == "livePin")
+                            {
+                                var known = items.Select(i => i.Id).ToHashSet();
+                                Execute(r with { Op = "add", Path = child, Item = null, Name = null });
+                                return new { item = containers.Get(target)!.Items.FirstOrDefault(i => !known.Contains(i.Id))?.Id };
+                            }
+                            var launched = shell.Open(reference with { Kind = Directory.Exists(child) ? ContainerItemKind.Folder : ContainerItemKind.File, Target = child });
+                            if (!launched.Succeeded) throw new Fault(launched.Code);
+                            break;
                         }
                     case "relink":
                         {

@@ -29,7 +29,7 @@ function useSung(lines: [number, string][] | null, timeline: Timeline | null, le
   const live = useRef({ lines, timeline, length });
   live.current = { lines, timeline, length };
   useEffect(() => {
-    let raf = 0, last = "";
+    let timer = 0, last = "";
     const tick = () => {
       const { lines: L, timeline: t, length: len } = live.current;
       const p = positionAt(t, Date.now());
@@ -40,11 +40,12 @@ function useSung(lines: [number, string][] | null, timeline: Timeline | null, le
         last = key;
         setAt({ i, n, p });
       }
-      raf = t?.playing ? requestAnimationFrame(tick) : 0;
+      // Its own clock, not the screen's: a word lights at most 50 ms late, and the bar only needs the seconds.
+      timer = t?.playing ? window.setTimeout(tick, L ? 50 : 250) : 0;
     };
     tick();
     // Paused: one reading is enough; a new report from Windows (play, seek) starts it again.
-    return () => cancelAnimationFrame(raf);
+    return () => clearTimeout(timer);
   }, [lines, timeline]);
   return at;
 }

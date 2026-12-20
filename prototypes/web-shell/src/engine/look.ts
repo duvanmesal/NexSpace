@@ -13,6 +13,7 @@ import { contrast, ensureContrast, mix, parseHex, readableInk, toHex, type Rgb }
 
 import { DEFAULT_TASKBAR, normalizeTaskbar, type TaskbarConfig } from "./taskbar.ts";
 import { DEFAULT_WALLPAPER, normalizeWallpaper, parseRgb, type WallPalette, type WallpaperLook } from "./wallpaper.ts";
+import { normalizeGrid, type GridLook } from "./grid.ts";
 
 export const LOOK_VERSION = 1;
 export const PRESET_IDS = ["liquid", "frosted", "fluent", "minimal", "solid"] as const;
@@ -110,12 +111,14 @@ export interface Look extends Surface, Layout {
   taskbar: TaskbarConfig;
   /** mockups-gif-adaptativo · «Colores del fondo de pantalla»: NexDock and the containers take the wallpaper's colours. */
   wallpaper: WallpaperLook;
+  /** ADR-032 · the grid of the desktop. Absent in a document written before it: the Workspace offers to align. */
+  grid?: GridLook;
   /** Step at which the welcome resumes. NexCore sets «pending» in a brand-new library; gone once it was completed or left. */
   welcome?: "pending" | "dock" | "offer";
 }
 export type DockLook = Partial<Omit<Surface, "intensity">> & { spacing?: number; indicators?: "dot" | "bar" | "none" };
 export type ContainerLook = Partial<Omit<Surface, "intensity">> & Partial<Layout>;
-export type ProfileBody = Omit<Look, "v" | "containers" | "profiles" | "profile" | "sizing" | "frame" | "rows" | "taskbar" | "wallpaper" | "welcome">;
+export type ProfileBody = Omit<Look, "v" | "containers" | "profiles" | "profile" | "sizing" | "frame" | "rows" | "taskbar" | "wallpaper" | "welcome" | "grid">;
 export interface AppearanceProfile {
   id: string;
   name: string;
@@ -412,7 +415,7 @@ function bodyPart(raw: Record<string, unknown>, base: Look): ProfileBody {
 }
 
 export function profileBody(look: Look): ProfileBody {
-  const { v: _v, containers: _c, profiles: _p, profile: _id, sizing: _s, frame: _f, rows: _r, taskbar: _t, wallpaper: _wp, welcome: _w, ...body } = look as Look;
+  const { v: _v, containers: _c, profiles: _p, profile: _id, sizing: _s, frame: _f, rows: _r, taskbar: _t, wallpaper: _wp, welcome: _w, grid: _g, ...body } = look as Look;
   return JSON.parse(JSON.stringify(body)) as ProfileBody;
 }
 
@@ -459,6 +462,8 @@ export function normalizeLook(input: unknown, legacy?: LegacyUi): Look {
     if (ID.test(id) && ROW_CHOICES.includes(value as number) && value !== DEFAULT_ROWS) look.rows[id] = value as number;
   look.taskbar = normalizeTaskbar(raw.taskbar);
   look.wallpaper = normalizeWallpaper(raw.wallpaper);
+  if (raw.grid && typeof raw.grid === "object") look.grid = normalizeGrid(raw.grid);
+  else delete look.grid;
   return look;
 }
 

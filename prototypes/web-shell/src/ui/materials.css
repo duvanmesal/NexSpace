@@ -218,6 +218,81 @@
   gap: 1px;
 }
 
+/* ADR-032 · «Tamaño en la cuadrícula»: columnas × filas, como al insertar una tabla. */
+.nx-app aside.choices .nx-cellpick {
+  display: grid;
+  grid-template-columns: repeat(8, 18px);
+  gap: 3px;
+  padding: 6px 10px 4px;
+}
+.nx-app aside.choices .nx-cellpick button {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-ink, #fff) 12%, transparent);
+}
+.nx-app aside.choices .nx-cellpick button[data-in] {
+  background: color-mix(in srgb, var(--accent, #62dcff) 55%, transparent);
+}
+.nx-app aside.choices .nx-cellpick button:hover:not(:disabled),
+.nx-app aside.choices .nx-cellpick button:focus-visible {
+  background: var(--accent, #62dcff);
+  outline: none;
+}
+.nx-app aside.choices .nx-cellpick button:disabled {
+  opacity: 0.35;
+}
+.nx-app aside.choices .nx-cellstep {
+  display: none;
+  gap: 14px;
+  padding: 2px 10px;
+  font-size: 12.5px;
+}
+.nx-app aside.choices .nx-cellstep-axis {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.nx-app aside.choices .nx-cellstep button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  min-height: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 8%, transparent);
+}
+.nx-app aside.choices .nx-cellstep strong {
+  min-width: 1.2em;
+  text-align: center;
+  font-weight: 640;
+}
+.nx-app aside.choices[data-tight] .nx-cellpick,
+.nx-app aside.choices[data-tight] .nx-cellpick-now {
+  display: none;
+}
+.nx-app aside.choices[data-tight] .nx-cellstep {
+  display: flex;
+}
+.nx-app aside.choices .nx-cellpick-now {
+  display: block;
+  padding: 2px 12px 6px;
+  font-size: 12px;
+  color: var(--nx-ink-2, rgb(255 255 255 / 0.64));
+}
+@media (forced-colors: active) {
+  .nx-app aside.choices .nx-cellpick button {
+    border: 1px solid ButtonText;
+  }
+  .nx-app aside.choices .nx-cellpick button[data-in] {
+    background: Highlight;
+  }
+}
+
 /* ───────── Carpetas: vínculo o copia ───────── */
 .nx-link-badge {
   position: absolute;

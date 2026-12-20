@@ -432,7 +432,7 @@ pub fn apply_layer(app: &AppHandle) {
             }
         } else if *hidden {
             *hidden = false;
-            let _ = dock.show();
+            let _ = crate::floating::reveal(&dock);
         }
     }
     if wanted == Layer::Hidden {

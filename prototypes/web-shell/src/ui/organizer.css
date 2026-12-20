@@ -1,0 +1,1007 @@
+/* ADR-033 · Organizador por secciones: títulos y aire, ninguna caja dentro de otra. El color es el del tema. */
+.nx-org {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.nx-org button {
+  font: inherit;
+}
+.nx-os-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  padding: 6px 16px 14px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--nx-ink, #fff) 22%, transparent) transparent;
+}
+.nx-os-line {
+  display: grid;
+  flex: none;
+  gap: 24px;
+}
+.nx-os-line[data-two] {
+  grid-template-columns: 1.1fr 1fr;
+}
+.nx-os-sec {
+  position: relative;
+  min-width: 0;
+}
+.nx-os-sec > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  margin: 0 0 6px;
+}
+.nx-os-sec h3 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 640;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-os-sec header small {
+  flex: none;
+  font-size: 12px;
+  color: var(--nx-ink-2);
+}
+.nx-app .nx-os-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-inline: auto -8px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 12px;
+  color: var(--nx-ink-2);
+  cursor: pointer;
+}
+.nx-os-folder svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* ── Abrir todo ── */
+.nx-os-open {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+}
+.nx-os-open p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--nx-ink-2);
+  text-wrap: balance;
+}
+.nx-os-open .nx-btn,
+.nx-os-ask .nx-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.nx-app .nx-os-go {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  max-width: 62%;
+  height: 44px;
+  padding: 0 18px 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 640;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform var(--nx-dur-fast) var(--nx-ease), opacity var(--nx-dur-fast);
+}
+.nx-app .nx-os-go:hover {
+  background: color-mix(in srgb, var(--accent) 88%, #fff);
+}
+.nx-os-go:active {
+  transform: scale(0.98);
+}
+.nx-os-go:disabled {
+  opacity: 0.6;
+}
+.nx-os-go svg,
+.nx-os-play svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+.nx-os-stack {
+  display: flex;
+  flex: none;
+}
+.nx-os-stack .nx-os-mini + .nx-os-mini {
+  margin-inline-start: -8px;
+  box-shadow: -2px 0 0 color-mix(in srgb, #000 45%, transparent);
+}
+.nx-app .nx-os-mini {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 12%, var(--nx-float));
+  color: var(--nx-ink-2);
+}
+.nx-os-mini img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.nx-os-mini svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ── Accesos ── */
+.nx-os-apps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 6px 4px;
+}
+.nx-app .nx-os-app {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 2px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nx-os-ico {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 7%, transparent);
+  color: var(--nx-ink-2);
+}
+.nx-os-ico img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+.nx-os-ico svg {
+  width: 21px;
+  height: 21px;
+}
+.nx-os-name {
+  overflow: hidden;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-org [data-missing] .nx-os-ico {
+  opacity: 0.45;
+}
+.nx-app .nx-os-add {
+  color: var(--nx-ink-2);
+}
+.nx-os-add .nx-os-ico {
+  background: none;
+  border: 1.5px dashed color-mix(in srgb, var(--nx-ink, #fff) 30%, transparent);
+}
+
+/* ── Filas: archivos en vivo y accesos en lista ── */
+.nx-os-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -8px;
+}
+.nx-app .nx-os-row {
+  position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+.nx-os-row .nx-os-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+.nx-os-row .nx-os-ico img {
+  width: 20px;
+  height: 20px;
+}
+.nx-os-row .nx-os-ico svg {
+  width: 15px;
+  height: 15px;
+}
+.nx-os-file {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.nx-app .nx-os-file > .nx-os-row {
+  flex: 1;
+}
+.nx-os-when {
+  flex: none;
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: var(--nx-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.nx-os-new {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.nx-os-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--ft, #646a74);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+}
+.nx-os-badge svg {
+  width: 15px;
+  height: 15px;
+}
+.nx-os-badge[data-kind="folder"] { --ft: #8a6114; }
+.nx-os-badge[data-kind="doc"] { --ft: #2b62c9; }
+.nx-os-badge[data-kind="pdf"] { --ft: #bc362e; }
+.nx-os-badge[data-kind="sheet"] { --ft: #187645; }
+.nx-os-badge[data-kind="slides"] { --ft: #ab4e1b; }
+.nx-os-badge[data-kind="image"] { --ft: #8048c6; }
+.nx-os-badge[data-kind="media"] { --ft: #a83a76; }
+.nx-os-badge[data-kind="zip"] { --ft: #76602c; }
+.nx-os-badge[data-kind="app"] { --ft: #4a6580; }
+.nx-os-acts {
+  position: absolute;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  pointer-events: none;
+}
+.nx-os-file:is(:hover, :focus-within) .nx-os-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+.nx-os-file:is(:hover, :focus-within) .nx-os-when {
+  visibility: hidden;
+}
+.nx-os-file:is(:hover, :focus-within) .nx-os-name {
+  margin-inline-end: 118px;
+}
+.nx-app .nx-os-acts button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 16%, var(--nx-float));
+  color: var(--nx-ink);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nx-os-acts svg {
+  width: 13px;
+  height: 13px;
+}
+.nx-app .nx-org :is(.nx-os-app, .nx-os-row, .nx-os-folder):is(:hover, :focus-visible),
+.nx-app .nx-os-file:is(:hover, :focus-within) > .nx-os-row {
+  background: var(--nx-hover);
+}
+.nx-org :is(button, input, select):focus-visible,
+.nx-os-tabs button:focus-visible,
+.nx-os-strip button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 90%, transparent);
+  outline-offset: -2px;
+}
+
+/* ── Pendientes ── */
+.nx-os-todo {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nx-os-todo li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.nx-os-todo li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nx-os-todo li[data-done] > span {
+  color: var(--nx-ink-2);
+  text-decoration: line-through;
+}
+.nx-app .nx-os-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--nx-ink, #fff) 55%, transparent);
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.nx-app .nx-os-check[aria-checked="true"],
+.nx-app [aria-checked="true"] > .nx-os-check {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.nx-os-check svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.nx-org .nx-os-todo input {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+}
+.nx-org .nx-os-todo input:focus-visible {
+  outline-offset: 3px;
+}
+.nx-os-newtodo > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 1px;
+  color: var(--nx-ink-2);
+}
+.nx-org input::placeholder {
+  color: var(--nx-ink-2);
+  opacity: 1;
+}
+.nx-app .nx-os-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--nx-ink-2);
+  cursor: pointer;
+}
+.nx-app .nx-os-x svg {
+  width: 13px;
+  height: 13px;
+  color: inherit;
+}
+.nx-os-todo .nx-os-x {
+  opacity: 0;
+}
+.nx-os-todo li:is(:hover, :focus-within) .nx-os-x {
+  opacity: 1;
+}
+
+/* ── Enlaces ── */
+.nx-os-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nx-os-link {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 7%, transparent);
+}
+.nx-app .nx-os-link > button:first-child,
+.nx-app .nx-os-addlink {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 13px 0 10px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.nx-os-link span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-os-link .nx-os-x {
+  margin-inline: -6px 6px;
+}
+.nx-app .nx-os-link > button:first-child:hover,
+.nx-app .nx-os-addlink:hover {
+  background: var(--nx-hover);
+}
+.nx-os-link svg,
+.nx-os-addlink svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+.nx-app .nx-os-addlink {
+  padding: 0 9px;
+  color: var(--nx-ink-2);
+}
+.nx-os-linkform {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+.nx-org :is(.nx-os-linkform, .nx-os-edit, .nx-os-sheet footer) input,
+.nx-org .nx-os-tools :is(input, select) {
+  flex: 1 1 120px;
+  min-width: 0;
+  height: 32px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 8%, transparent);
+  box-shadow: none;
+  color: var(--nx-ink);
+  font: inherit;
+  font-size: 13px;
+}
+.nx-org .nx-os-linkform input[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--nx-danger);
+}
+.nx-os-linkform p {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  color: var(--nx-danger);
+}
+.nx-os-ask {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.nx-os-ask p,
+.nx-os-note {
+  flex: 1;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--nx-ink-2);
+}
+.nx-os-rows .nx-os-note,
+.nx-os-sheet .nx-os-note {
+  padding: 4px 8px;
+}
+
+/* ── Widget: escala con su sitio ── */
+.nx-org-w {
+  container-type: size;
+}
+.nx-org-w > .nx-dw {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+}
+.nx-dw.nx-dw-in {
+  background: color-mix(in srgb, var(--nx-ink, #fff) 5%, transparent);
+  box-shadow: none;
+  backdrop-filter: none;
+  cursor: default;
+}
+/* ── Pestañas y tira contraída ── */
+.nx-os-tabs {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.nx-app .nx-os-tabs button {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--nx-ink-2);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.nx-app .nx-os-tabs button[aria-selected="true"] {
+  flex-shrink: 0;
+  max-width: 70%;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 11%, transparent);
+  color: var(--nx-ink);
+  font-weight: 640;
+}
+.nx-app .nx-os-tabs button:hover {
+  color: var(--nx-ink);
+}
+.nx-os-tabs svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.nx-os-tabs span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-os-one {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 16px 6px 8px;
+}
+.nx-app .nx-os-one .nx-os-tabs button {
+  flex: none;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+.nx-org[data-single] .nx-os-body {
+  padding-top: 2px;
+}
+.nx-os-strip {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin-inline: auto 4px;
+}
+.nx-app button.nx-os-mini {
+  cursor: pointer;
+}
+.nx-app .nx-os-play.nx-os-mini {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+/* ── Editar ── */
+.nx-os-edit {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 2px 16px 10px;
+}
+.nx-os-edit .nx-btn,
+.nx-os-sort .nx-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.nx-org[data-editing] .nx-os-body {
+  gap: 26px;
+  padding: 8px 22px 20px;
+}
+.nx-org[data-editing] .nx-os-sec {
+  outline: 1.5px dashed color-mix(in srgb, var(--nx-ink, #fff) 24%, transparent);
+  outline-offset: 7px;
+  border-radius: 6px;
+}
+.nx-org[data-editing] .nx-os-line {
+  gap: 32px;
+}
+.nx-org[data-editing] .nx-os-sec[data-moving] {
+  outline: 2px solid var(--accent);
+  opacity: 0.6;
+}
+.nx-os-sec[data-drop]::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  top: -15px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.nx-os-sec[data-drop="after"]::before {
+  top: auto;
+  bottom: -15px;
+}
+.nx-app .nx-os-tools button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--nx-ink-2);
+  cursor: pointer;
+}
+.nx-app .nx-os-tools button:hover {
+  background: var(--nx-hover);
+  color: var(--nx-ink);
+}
+.nx-os-tools svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-app .nx-os-tools .nx-os-grip {
+  width: 20px;
+  margin-inline-start: -4px;
+  cursor: grab;
+  touch-action: none;
+}
+.nx-org .nx-os-tools {
+  gap: 4px;
+}
+.nx-org .nx-os-tools input {
+  height: 28px;
+  font-weight: 640;
+}
+.nx-org .nx-os-tools select {
+  flex: none;
+  width: 52px;
+  height: 28px;
+  padding: 0 6px;
+}
+.nx-os-tools select option {
+  background: var(--nx-float);
+  color: var(--nx-ink);
+}
+.nx-os-tools h3 {
+  flex: 1;
+}
+.nx-org[data-editing] [data-item] {
+  cursor: grab;
+  touch-action: none;
+}
+.nx-app .nx-org [data-item][data-drag] {
+  z-index: 4;
+  opacity: 0.85;
+  pointer-events: none;
+}
+.nx-org [data-item][data-drop]::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.nx-org .nx-os-row[data-drop]::before {
+  left: 6px;
+  right: 6px;
+  top: -2px;
+  bottom: auto;
+  width: auto;
+  height: 3px;
+}
+.nx-org [data-drop-end] .nx-os-add .nx-os-ico {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.nx-app .nx-os-plus,
+.nx-app .nx-os-loose {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--nx-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nx-app .nx-os-loose {
+  min-height: 36px;
+  font-weight: 400;
+}
+.nx-os-plus svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-app .nx-os-editlink {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  margin: -4px 0 0 -8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--nx-ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.nx-app .nx-os-editlink:hover {
+  background: var(--nx-hover);
+  color: var(--nx-ink);
+}
+.nx-os-editlink svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ── Ordenar por mí ── */
+.nx-os-sort {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 5%, transparent);
+}
+.nx-os-sort p {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--nx-ink-2);
+}
+.nx-os-sort .nx-seg {
+  margin-inline-end: auto;
+}
+.nx-org[data-sorting] .nx-os-sec:not([data-type="apps"]) {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* ── Hojas: añadir sección, nueva pestaña, qué abre ── */
+.nx-os-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+}
+/* La hoja es el mismo vidrio: lo que hay debajo se retira mientras está abierta. */
+.nx-org:has(> .nx-os-sheet) > :not(.nx-os-sheet) {
+  visibility: hidden;
+}
+.nx-os-sheet > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 0 16px;
+}
+.nx-os-sheet h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 640;
+}
+.nx-os-sheet > p {
+  margin: 2px 16px 8px;
+  font-size: 12.5px;
+  color: var(--nx-ink-2);
+}
+.nx-os-sheet-body {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 8px 10px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+.nx-os-sheet h3 {
+  margin: 10px 8px 6px;
+  font-size: 13px;
+  font-weight: 640;
+}
+.nx-os-sheet footer {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+}
+.nx-app .nx-os-lib,
+.nx-app .nx-os-pick,
+.nx-app .nx-os-tpl > button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.nx-app :is(.nx-os-lib, .nx-os-pick, .nx-os-tpl > button):hover {
+  background: var(--nx-hover);
+}
+:is(.nx-os-lib, .nx-os-tpl) b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 640;
+}
+:is(.nx-os-lib, .nx-os-tpl) small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--nx-ink-2);
+}
+.nx-os-libw {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 8px;
+}
+.nx-app .nx-os-pick {
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.nx-os-pick small {
+  margin-inline-start: auto;
+  color: var(--nx-ink-2);
+}
+.nx-os-pv {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 72px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 6%, transparent);
+}
+.nx-os-pv i {
+  position: absolute;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--nx-ink, #fff) 34%, transparent);
+}
+.nx-os-pv i[data-accent] {
+  background: var(--accent);
+}
+.nx-app .nx-os-tpl > button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* En «Crear…» del Espacio de trabajo, en cuadrícula, como en la maqueta. */
+.nx-create .nx-os-tpl {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.nx-app .nx-create .nx-os-tpl > button {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  height: 100%;
+  padding: 6px;
+}
+/* Cinco en una fila solo con su nombre; debajo, qué trae la elegida. */
+.nx-create .nx-os-tpl small,
+.nx-os-sheet .nx-os-tpl-note {
+  display: none;
+}
+.nx-create .nx-os-tpl-note {
+  margin: -4px 0 0;
+}
+.nx-create .nx-os-tpl b {
+  overflow: hidden;
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+}
+.nx-create .nx-os-pv {
+  width: 100%;
+  height: 72px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx-os-sheet {
+    animation: nx-os-in var(--nx-dur) var(--nx-ease);
+  }
+}
+@keyframes nx-os-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (forced-colors: active) {
+  .nx-os-sheet {
+    background: Canvas;
+  }
+  .nx-app .nx-os-go,
+  .nx-app .nx-os-play.nx-os-mini {
+    border: 1px solid ButtonText;
+  }
+  .nx-app .nx-os-tabs button[aria-selected="true"],
+  .nx-app .nx-os-tpl > button[aria-checked="true"] {
+    outline: 2px solid Highlight;
+  }
+  .nx-os-new,
+  .nx-os-pv i,
+  .nx-os-sec[data-drop]::before,
+  .nx-app .nx-os-check[aria-checked="true"],
+  .nx-app [aria-checked="true"] > .nx-os-check {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .nx-os-badge {
+    border: 1px solid CanvasText;
+  }
+}

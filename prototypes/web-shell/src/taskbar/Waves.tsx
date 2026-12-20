@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { flatten } from "../engine/obsidian";
 import type { Waves } from "../engine/taskbar";
 import type { PlayerMaterial } from "./cover";
+import { along, pacer } from "../engine/frames";
 import { taskbarCall } from "./useTaskbar";
 
 /**
@@ -102,6 +103,8 @@ const CAP = ROOM - 1;
 const IN = 7;
 /** Width of a column of water (px). */
 const DX = 3;
+/** Frames a second: the sea of a song, and what answers the hand, a new song or «Tormenta» (ADR-035). */
+const CALM = 30, BRISK = 60;
 const ACCENTS = [1, 0.6, 0.88, 0.6];
 const crest = (th: number) => ((Math.sin(th) + 1) / 2) ** 1.7;
 const gauss = (u: number) => Math.exp(-u * u);
@@ -239,13 +242,20 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
   const live = useRef({ material, colors, level, edge, playing, source, inner, mouse, lens, attract });
   live.current = { material, colors, level, edge, playing, source, inner, mouse, lens, attract };
   const wake = useRef<() => void>(() => {});
+  const heard = useRef(0);
 
-  // Ask NexCore for readings only while a song plays.
+  // Ask NexCore for readings only while a song plays. The first request can arrive while NexCore is still starting (or it
+  // may restart): while no reading comes, ask again every 3 s. NexCore ignores the request when it is already measuring.
   useEffect(() => {
     if (!listening) return;
-    void taskbarCall("levels", { value: 1 }).catch(() => {});
+    const ask = () => void taskbarCall("levels", { value: 1 }).catch(() => {});
+    ask();
     wake.current();
-    return () => void taskbarCall("levels", { value: 0 }).catch(() => {});
+    const again = setInterval(() => performance.now() - heard.current > 2000 && ask(), 3000);
+    return () => {
+      clearInterval(again);
+      void taskbarCall("levels", { value: 0 }).catch(() => {});
+    };
   }, [listening]);
 
   useEffect(() => {
@@ -277,11 +287,10 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
       clear();
       return;
     }
-    const now0 = performance.now() / 1000;
     const s = {
       // Song: loudness (peak meter) and bands, each with its own automatic gain.
       p: { loud: 0, bass: 0, mid: 0, high: 0 }, top: { loud: 0.2, bass: 0.12, mid: 0.12, high: 0.08 }, bands: false,
-      at: -9, slow: 0.05, slowB: 0.1, slowH: 0.1, last: -9, lastH: -9, beats: 0, asked: now0,
+      at: -9, slow: 0.05, slowB: 0.1, slowH: 0.1, last: -9, lastH: -9, beats: 0, rush: -9,
       swell: 0, loud: 0, high: 0, bass: 0,
       xp: NaN, half: 100, sides: [side(0), side(0)] as [Side, Side],
       spray: [] as { x: number; y: number; vx: number; vy: number; life: number; max: number; r: number }[],
@@ -335,7 +344,8 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
     const onLevel = (e: Event) => {
       const m = (e as CustomEvent).detail;
       if (m?.t !== "levels" || typeof m.peak !== "number") return;
-      const now = performance.now() / 1000;
+      heard.current = performance.now();
+      const now = heard.current / 1000;
       s.p.loud = gain("loud", Math.min(1, Math.max(0, m.peak)), 0.12);
       s.bands = typeof m.bass === "number";
       if (s.bands) {
@@ -365,6 +375,7 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
     // reproductor-v4 · the player lands in the bar (back from its widget): one big wave from where it came in.
     const onSplash = () => {
       s.pending.push([0, 1.25]);
+      s.rush = performance.now() / 1000;
       wake.current();
     };
     addEventListener("nx-splash", onSplash);
@@ -430,26 +441,20 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
           dst[i] = c ? Math.min(hh / 2, Math.max(0, v / c)) : 0;
         }
     };
-    let raf = 0;
+    const pace = pacer();
     let last = performance.now();
+    let glowing = "";
     const frame = (ms: number) => {
-      raf = 0;
       const nav = bar.current;
       const t = ms / 1000;
-      const dt = Math.min(1 / 30, Math.max(0, (ms - last) / 1000));
+      const dt = Math.min(1 / 20, Math.max(0, (ms - last) / 1000));
       last = ms;
-      const { material: mt, colors, playing, edge, mouse } = live.current;
+      const { material: mt, colors, playing, edge, mouse, level } = live.current;
       const L = lookOf(mt), sim = L.sim, lv = LV();
       // Ágata: the water is ink of the chosen colour (its light a lighter tone of it).
       const acc = L.accent ? accentRgb() : null;
       const body: [string, string] = acc ? [rgba(mix(acc, [10, 20, 22], 0.35), 0.85), rgba(mix(acc, [3, 16, 18], 0.55), 0.95)] : L.body;
       const sgn = !!lv.signed || mouse;
-      // The first request can arrive while NexCore is still starting (or it may restart): while a song plays and no
-      // reading comes, ask again, at most every 3 s. NexCore ignores the request when it is already measuring.
-      if (music && playing && t - s.at > 2 && t - s.asked > 3) {
-        s.asked = t;
-        void taskbarCall("levels", { value: 1 }).catch(() => {});
-      }
       // A new song (new colours): its colours travel outwards with a bigger wave.
       const key = colors.join();
       if (key !== s.key) {
@@ -457,15 +462,16 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
         if (s.key && playing && music) {
           s.col = { from: s.col.to, to, t0: t };
           kick(1.15);
+          s.rush = t;
         } else s.col = { from: to, to, t0: -99 };
         s.key = key;
       }
       const quiet = !music || t - s.at > 0.45;
-      const ease = (k: "loud" | "high", v: number, up: number, down: number) => (s[k] += (v - s[k]) * (v > s[k] ? up : down));
+      const ease = (k: "loud" | "high", v: number, up: number, down: number) => (s[k] += (v - s[k]) * along(v > s[k] ? up : down, dt));
       ease("loud", quiet ? 0 : s.p.loud, 0.35, 0.08);
       ease("high", quiet || !s.bands ? 0 : s.p.high, 0.5, 0.2);
       const swellTarget = quiet ? 0 : s.bands ? 0.5 * s.p.mid + 0.5 * s.p.loud : s.p.loud;
-      s.swell += (swellTarget - s.swell) * (swellTarget > s.swell ? 0.35 : 0.08);
+      s.swell += (swellTarget - s.swell) * along(swellTarget > s.swell ? 0.35 : 0.08, dt);
       s.bass *= Math.exp(-dt * 5);
       const gate = Math.min(1, s.loud * 5);
 
@@ -480,12 +486,12 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
         c.globalAlpha = 1;
         c.clearRect(0, 0, W, Hh);
       }
-      if (!nav) return void (raf = requestAnimationFrame(frame));
+      if (!nav) return pace.next(frame, CALM);
       const br = nav.getBoundingClientRect();
       const { w, hh, m: fm } = frameOf(edge, br);
       const src = live.current.source?.() ?? null;
       const goal = src ? src.at : w / 2;
-      s.xp = Number.isNaN(s.xp) ? goal : s.xp + (goal - s.xp) * 0.25; // follows the player, also while it is dragged
+      s.xp = Number.isNaN(s.xp) ? goal : s.xp + (goal - s.xp) * along(0.25, dt); // follows the player, also while it is dragged
       s.half = src?.half ?? 100;
       const x0 = s.xp, half = s.half;
       const r = Math.min(hh / 2, parseFloat(getComputedStyle(nav).borderTopLeftRadius) || hh / 2);
@@ -522,8 +528,8 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
       }
       const near = live.current.attract?.current;
       if (near) out.forces.push({ u: near.at, A: Math.min(CAP, near.height), wd: 34, k: 200 });
-      const D0 = sim.D + (quiet ? 4 : 0), c2 = (sim.c * sim.c) / (DX * DX), sub = 4, h2 = dt / sub;
-      let energy = 0;
+      const D0 = sim.D + (quiet ? 4 : 0), c2 = (sim.c * sim.c) / (DX * DX), sub = Math.max(4, Math.ceil(dt * 120)), h2 = dt / sub;
+      let energy = 0, speed = 0;
       for (const sd of s.sides) {
         const H = sd.h, V = sd.v, F = sd.forces;
         const D = D0 + (sd.ws ? 0 : 2.5);
@@ -542,7 +548,10 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
           }
           for (let i = 0; i < n; i++) H[i] += V[i] * h2;
         }
-        for (let i = 0; i < n; i++) energy = Math.max(energy, Math.abs(H[i]));
+        for (let i = 0; i < n; i++) {
+          energy = Math.max(energy, Math.abs(H[i]));
+          speed = Math.max(speed, Math.abs(V[i]));
+        }
       }
       for (const p of s.spray) {
         p.life += dt;
@@ -552,13 +561,14 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
       }
       s.spray = s.spray.filter((p) => p.life < p.max && p.y < 1 && p.y > -ROOM + 3);
       const glow = glowEl();
-      // Calm: nothing to draw. Without a song (and the pointer away) the loop stops until something happens.
+      // Calm: nothing to draw. In silence (and with the pointer away) the loop stops until a reading or the pointer wakes it.
       const pointerLive = mouse && (pointerNear || s.press || t - s.moved < 0.3);
       if (gate < 0.01 && s.bass < 0.01 && energy < 0.3 && !s.spray.length && !pointerLive && !near) {
         if (glow) glow.style.opacity = "0";
+        glowing = "";
         unclip();
         unlens();
-        if (music && playing) raf = requestAnimationFrame(frame);
+        s.xp = NaN; // it starts again from where the player is then
         return;
       }
       const fade = mouse ? 1 : Math.min(1, gate * 3 + energy / 2);
@@ -793,22 +803,28 @@ export function BarWaves({ bar, level, material, colors, playing, edge, source, 
 
       // The bar's glass takes a faint reflection of the water above the player (under the content).
       if (glow) {
-        glow.style.opacity = quiet ? "0" : String((0.1 + 0.22 * gate + 0.3 * Math.min(1, s.bass) * (lv.sc >= 1 ? 1 : 0.6)) * L.glow * fade);
-        glow.style.setProperty("--wg-x", `${x0}px`);
-        glow.style.setProperty("--wg-c", rgba(colAt(x0), 0.55));
+        glow.style.opacity = quiet ? "0" : ((0.1 + 0.22 * gate + 0.3 * Math.min(1, s.bass) * (lv.sc >= 1 ? 1 : 0.6)) * L.glow * fade).toFixed(2);
+        // Its place and colour repaint it; the opacity alone does not (it has its own layer).
+        const now = `${Math.round(x0)}px ${rgba(colAt(x0), 0.55)}`;
+        if (now !== glowing) {
+          glowing = now;
+          glow.style.setProperty("--wg-x", `${Math.round(x0)}px`);
+          glow.style.setProperty("--wg-c", rgba(colAt(x0), 0.55));
+        }
       }
-      raf = requestAnimationFrame(frame);
+      // The pointer rests on the glass: the water has taken its shape, which stays drawn until something moves.
+      if (quiet && gate < 0.01 && speed < 0.4 && !s.press && !near && !s.spray.length && t - s.moved > 0.3) return;
+      const brisk = level === "storm" || pointerLive || !!near || t - s.rush < 1.5;
+      pace.next(frame, brisk ? BRISK : CALM);
     };
     wake.current = () => {
-      if (!raf) {
-        last = performance.now();
-        raf = requestAnimationFrame(frame);
-      }
+      if (pace.waiting) return;
+      last = performance.now();
+      pace.next(frame, BRISK);
     };
     wake.current();
     return () => {
-      cancelAnimationFrame(raf);
-      raf = 0;
+      pace.cancel();
       wake.current = () => {};
       removeEventListener("nx-taskbar", onLevel);
       removeEventListener("nx-splash", onSplash);

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, ChevronLeft, ChevronRight, Clock, Compass, Cpu, Eye, EyeOff, Folder, FileText, LayoutGrid, LifeBuoy, Link2, LocateFixed, Palette, Power, RefreshCw, Search, SearchX, Settings2, Shapes, SlidersHorizontal, StickyNote, Timer, Users, X } from "lucide-react";
-import { DESK_KINDS, DESK_WIDGETS, listDeskWidgets, setDeskWidget, type DeskKind } from "./widgets/desk";
+import { ChevronLeft, ChevronRight, Compass, Folder, FileText, LayoutGrid, LifeBuoy, LocateFixed, MonitorUp, Palette, Power, RefreshCw, Search, SearchX, Settings2, Shapes, SlidersHorizontal, Users, X } from "lucide-react";
+import { DESK_KINDS, DESK_WIDGETS } from "./widgets/desk";
 import {
   DEFAULT_UI,
   native,
@@ -14,6 +14,7 @@ import {
 import { useAppearance } from "./ui/appearance";
 import { AppearancePanel, confirmTaskbar, isDirty, SECTIONS as LOOK_SECTIONS, SECTION_WORDS, type LookView } from "./ui/AppearancePanel";
 import { Button, EmptyState, Highlighted, useShell } from "./ui/primitives";
+import { StartupSection } from "./ui/StartupSection";
 import { UpdatesSection } from "./ui/UpdatesSection";
 import { LogsTab } from "./ui/LogsTab";
 import { DockStep, ThemeStep, TourCard, TourOffer, type WelcomeStage } from "./ui/Welcome";
@@ -22,19 +23,8 @@ import { tourSteps, stepForTab } from "./engine/tour";
 import { fold } from "./engine/text";
 import type { TaskbarMode } from "./engine/taskbar";
 import { OPEN_TAB_KEY } from "./Dock";
-import { STANDARD_SIZE } from "./engine/layout";
-import { equalizeMessage, equalizeScope } from "./engine/equalize";
-import { FRAME_SIZES, normalizeLook, serializeLook, type FrameClass, type Sizing } from "./engine/look";
-import { overlaps, planArrangement, undoMoves, type ArrangePlan, type Geometry, type Move } from "./engine/arrange";
-
-const SIZING_TEXT: Record<Sizing, { name: string; text: string }> = {
-  uniform: { name: "Uniforme", text: "Todos los contenedores toman el tamaño de la clase elegida y no se redimensionan a mano." },
-  adaptive: { name: "Adaptativo", text: "El alto sigue a los elementos y tú eliges el ancho. El contenedor crece y aparta a los de debajo mientras quepa en la pantalla; solo entonces usa páginas." },
-  custom: { name: "Personalizado", text: "Cada contenedor conserva el tamaño que le des con el tirador." },
-};
-const FRAME_TEXT: Record<FrameClass, string> = { compact: "Compacto", standard: "Estándar", large: "Amplio" };
-/** The previous positions survive closing the organizer (each window has its own sessionStorage; localStorage is shared). */
-const UNDO_KEY = "nx-arrange-undo";
+import { DeskTab, PiecesTab } from "./ui/SpaceDesk";
+import { normalizeLook, serializeLook } from "./engine/look";
 
 /**
  * widgets-v2 (aprobado 2026-12-17) · De siete pestañas a tres secciones: Mi espacio (contenedores, categorías y
@@ -48,13 +38,14 @@ const SECTIONS = [
   { id: "settings", name: "Ajustes", icon: <SlidersHorizontal /> },
 ] as const;
 type Section = (typeof SECTIONS)[number]["id"];
-type SpaceView = "containers" | "categories" | "widgets";
-type SettingsView = "home" | "profiles" | "welcome" | "updates" | "help";
-const TAB_IDS = ["search", "containers", "categories", "widgets", "profiles", "look", "settings", "logs"] as const;
+type SpaceView = "desk" | "containers" | "categories" | "widgets";
+type SettingsView = "home" | "profiles" | "welcome" | "startup" | "updates" | "help";
+const TAB_IDS = ["search", "desk", "containers", "categories", "widgets", "profiles", "look", "settings", "logs"] as const;
 type TabId = (typeof TAB_IDS)[number];
 const SETTINGS_PAGES: Array<{ id: Exclude<SettingsView, "home">; dom: string; name: string; text: string; icon: React.ReactNode }> = [
   { id: "profiles", dom: "tab-profiles", name: "Perfiles", text: "Espacios distintos, cada uno con sus contenedores y su apariencia", icon: <Users /> },
   { id: "welcome", dom: "set-welcome", name: "Bienvenida y recorrido", text: "Vuelve a ver la presentación de NexSpace", icon: <Compass /> },
+  { id: "startup", dom: "set-startup", name: "Inicio con Windows", text: "Abre NexSpace solo al iniciar sesión, si tú quieres", icon: <MonitorUp /> },
   { id: "updates", dom: "set-updates", name: "Actualizaciones", text: "Busca versiones nuevas e instálalas cuando quieras", icon: <RefreshCw /> },
   { id: "help", dom: "tab-logs", name: "Ayuda y diagnóstico", text: "Recuperar ventanas, registros e informe de errores", icon: <LifeBuoy /> },
 ];
@@ -87,16 +78,17 @@ export function Organizer() {
     setSearching(false);
     setQuery("");
     if (t === "look") setWhere((w) => ({ ...w, section: "look" }));
-    else if (t === "containers" || t === "categories" || t === "widgets") setWhere((w) => ({ ...w, section: "space", space: t }));
+    else if (t === "desk" || t === "containers" || t === "categories" || t === "widgets") setWhere((w) => ({ ...w, section: "space", space: t }));
     else setWhere((w) => ({ ...w, section: "settings", settings: t === "profiles" ? "profiles" : t === "logs" ? "help" : "home" }));
   }
   /** What the search at the top finds of NexSpace itself, besides the references. */
   const places: Place[] = [
     ...SETTINGS_PAGES.map((p) => ({ name: p.name, where: "Ajustes", words: p.text, go: () => { setSearching(false); setWhere((w) => ({ ...w, section: "settings" as const, settings: p.id })); } })),
     { name: "Cerrar NexSpace", where: "Ajustes", words: "salir quit apagar", go: () => goSection("settings") },
-    { name: "Widgets del escritorio", where: "Mi espacio", words: "reloj temporizador enfoque pomodoro equipo cpu memoria disco accesos nota", go: () => setTab("widgets") },
-    ...DESK_KINDS.map((k) => ({ name: DESK_WIDGETS[k].name, where: "Mi espacio › Widgets", words: DESK_WIDGETS[k].text, go: () => setTab("widgets") })),
-    { name: "Contenedores", where: "Mi espacio", words: "tamaños ordenar organizar", go: () => setTab("containers") },
+    { name: "Cuadrícula del escritorio", where: "Mi espacio › Escritorio", words: "organizar acomodar celdas encajar zona libre iconos tamaño de celda alinear", go: () => setTab("desk") },
+    { name: "Widgets del escritorio", where: "Mi espacio › Piezas", words: "reloj temporizador enfoque pomodoro equipo cpu memoria disco accesos nota", go: () => setTab("widgets") },
+    ...DESK_KINDS.map((k) => ({ name: DESK_WIDGETS[k].name, where: "Mi espacio › Piezas", words: DESK_WIDGETS[k].text, go: () => setTab("widgets") })),
+    { name: "Contenedores y organizadores", where: "Mi espacio › Piezas", words: "crear nuevo mostrar ocultar tamaños organizador", go: () => setTab("containers") },
     { name: "Categorías", where: "Mi espacio", words: "reglas extensiones tipos", go: () => setTab("categories") },
     ...LOOK_SECTIONS.map((s) => ({ name: s.name, where: "Apariencia", words: SECTION_WORDS[s.id], go: () => { setSection(s.id); setTab("look"); } })),
   ];
@@ -380,17 +372,18 @@ export function Organizer() {
             <div className="nx-ws-page">
               <div>
                 <h2>Mi espacio</h2>
-                <p>{where.space === "widgets" ? "Piezas pequeñas que viven en el escritorio, fuera de los contenedores." : where.space === "categories" ? "Grupos automáticos por tipo de archivo, con sus reglas." : "Tus contenedores del perfil activo. Son referencias: los archivos siguen donde están."}</p>
+                <p>{where.space === "desk" ? "Todo lo que pones en el escritorio encaja en una cuadrícula. Aquí la ves desde arriba y eliges cómo se comporta." : where.space === "categories" ? "Grupos automáticos por tipo de archivo, con sus reglas." : "Contenedores, organizadores, widgets y el reproductor, con su tamaño en celdas. Son referencias: los archivos siguen donde están."}</p>
               </div>
             </div>
             <span className="nx-seg nx-ws-views" role="tablist" aria-label="Mi espacio">
-              {([["containers", "Contenedores"], ["categories", "Categorías"], ["widgets", "Widgets"]] as const).map(([id, name]) => (
-                <button key={id} type="button" role="tab" id={"tab-" + id} aria-selected={where.space === id} aria-checked={where.space === id} title={name} onClick={() => setTab(id)}>{name}</button>
-              ))}
+              {([["desk", "Escritorio"], ["containers", "Piezas"], ["categories", "Categorías"]] as const).map(([id, name]) => {
+                const on = where.space === id || (id === "containers" && where.space === "widgets");
+                return <button key={id} type="button" role="tab" id={"tab-" + id} aria-selected={on} aria-checked={on} title={name} onClick={() => setTab(id)}>{name}</button>;
+              })}
             </span>
-            {where.space === "containers" && <ContainersTab data={data} act={act} sh={sh} rename={rename} />}
+            {where.space === "desk" && <DeskTab sh={sh} tick={data} />}
+            {(where.space === "containers" || where.space === "widgets") && <PiecesTab data={data} act={act} sh={sh} tick={data} start={where.space === "widgets" ? "widget" : "all"} />}
             {where.space === "categories" && <CategoriesTab data={data} act={act} sh={sh} rename={rename} remove={remove} link={link} setLink={setLink} />}
-            {where.space === "widgets" && <WidgetsTab sh={sh} />}
           </>
         )}
         {data && !searching && where.section === "look" && (
@@ -446,6 +439,7 @@ export function Organizer() {
                 </div>
               </div>
             )}
+            {where.settings === "startup" && <StartupSection sh={sh} />}
             {where.settings === "updates" && <UpdatesSection sh={sh} />}
             {where.settings === "help" && (
               <LogsTab sh={sh} look={current} ui={ui} />
@@ -630,274 +624,6 @@ function SearchTab({ data, act, sh, places = [] }: { data: Manifest; act: Act; s
   );
 }
 
-/* ───────── Contenedores y tamaños ───────── */
-/** Miniature of the desktop: work areas, the dock, the current frames (dashed) and the planned ones. */
-function ArrangeMap({ geo, plan }: { geo: Geometry; plan: ArrangePlan }) {
-  const used = geo.monitors.filter((m) => geo.groups.some((g) => g.monitor === m.key) || m.primary);
-  const xs = used.flatMap((m) => [m.work[0], m.work[0] + m.work[2]]);
-  const ys = used.flatMap((m) => [m.work[1], m.work[1] + m.work[3]]);
-  const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
-  const [w, h] = [Math.max(...xs) - x0, Math.max(...ys) - y0];
-  const stroke = Math.max(w, h) / 320;
-  return (
-    <svg className="nx-arrange-map" viewBox={`${x0} ${y0} ${w} ${h}`} role="img" aria-label="Vista previa de la distribución">
-      {used.map((m) => (
-        <rect key={m.key} x={m.work[0]} y={m.work[1]} width={m.work[2]} height={m.work[3]} className="screen" strokeWidth={stroke} />
-      ))}
-      {geo.dock && <rect x={geo.dock[0]} y={geo.dock[1]} width={geo.dock[2]} height={geo.dock[3]} rx={stroke * 6} className="dock" />}
-      {geo.groups.map((g) => (
-        <rect key={"b" + g.id} x={g.rect[0]} y={g.rect[1]} width={g.rect[2]} height={g.rect[3]} rx={stroke * 4} className="before" strokeWidth={stroke} strokeDasharray={`${stroke * 4} ${stroke * 3}`} />
-      ))}
-      {geo.groups.map((g) => {
-        const f = plan.frames[g.id];
-        return (
-          <g key={"a" + g.id} className={g.locked ? "locked" : "after"}>
-            <rect x={f[0]} y={f[1]} width={f[2]} height={f[3]} rx={stroke * 4} strokeWidth={stroke} />
-            <text x={f[0] + f[2] / 2} y={f[1] + f[3] / 2} fontSize={Math.min(f[3] * 0.24, f[2] / Math.max(6, ((g.locked ? 2 : 0) + (g.name ?? "").length) * 0.62))} textAnchor="middle" dominantBaseline="middle">
-              {(g.locked ? "🔒 " : "") + (g.name ?? "")}
-            </text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-function SizingGroup({ data, act, sh }: { data: Manifest; act: Act; sh: Shell }) {
-  const ui = data.ui ?? DEFAULT_UI;
-  const look = useMemo(() => normalizeLook(ui.look, ui), [ui]);
-  const save = (patch: { sizing?: Sizing; frame?: FrameClass }) =>
-    sh.run(async () => {
-      await act("setUi", { ui: { ...ui, look: serializeLook({ ...look, ...patch }) } });
-      sh.toast("Tamaño de los contenedores: " + SIZING_TEXT[patch.sizing ?? look.sizing].name.toLowerCase() + ".");
-    });
-  return (
-    <div className="nx-group nx-immediate">
-      <h3 id="nx-h-sizing">Tamaño de los contenedores</h3>
-      <div className="nx-seg" role="radiogroup" aria-labelledby="nx-h-sizing">
-        {(["uniform", "adaptive", "custom"] as const).map((m) => (
-          <button key={m} type="button" role="radio" aria-checked={look.sizing === m} onClick={() => look.sizing !== m && save({ sizing: m })}>
-            {SIZING_TEXT[m].name}
-          </button>
-        ))}
-      </div>
-      <p className="nx-note" style={{ margin: 0 }}>{SIZING_TEXT[look.sizing].text} Los contenedores bloqueados conservan su tamaño.</p>
-      {look.sizing === "uniform" && (
-        <div className="nx-seg small" role="radiogroup" aria-label="Clase de tamaño">
-          {(["compact", "standard", "large"] as const).map((f) => (
-            <button key={f} type="button" role="radio" aria-checked={look.frame === f} onClick={() => look.frame !== f && save({ frame: f })}>
-              {FRAME_TEXT[f]} · {FRAME_SIZES[f].width} × {FRAME_SIZES[f].height}
-            </button>
-          ))}
-        </div>
-      )}
-      <p className="nx-now">Se aplica al momento · no depende de Apariencia</p>
-    </div>
-  );
-}
-
-function ArrangeGroup({ sh }: { sh: Shell }) {
-  const [preview, setPreview] = useState<{ geo: Geometry; plan: ArrangePlan }>();
-  const [undo, setUndo] = useState<Move[] | null>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(UNDO_KEY) ?? "null");
-    } catch {
-      return null;
-    }
-  });
-  const remember = (moves: Move[] | null) => {
-    setUndo(moves);
-    if (moves) localStorage.setItem(UNDO_KEY, JSON.stringify(moves));
-    else localStorage.removeItem(UNDO_KEY);
-  };
-  const open = () =>
-    sh.run(async () => {
-      const geo = await invoke<Geometry>("layout", { op: "geometry" });
-      const plan = planArrangement(geo);
-      if (!plan.changed) {
-        sh.toast("Los contenedores ya están distribuidos.");
-        return;
-      }
-      setPreview({ geo, plan });
-    });
-  const apply = () =>
-    sh.run(async () => {
-      if (!preview) return;
-      await invoke("layout", { op: "arrange", moves: preview.plan.moves });
-      remember(undoMoves(preview.geo));
-      setPreview(undefined);
-      sh.toast("Distribución aplicada.", { action: { label: "Deshacer", run: () => restore() } });
-    });
-  const restore = () =>
-    sh.run(async () => {
-      const moves = JSON.parse(localStorage.getItem(UNDO_KEY) ?? "null") as Move[] | null;
-      if (!moves) return;
-      await invoke("layout", { op: "arrange", moves });
-      remember(null);
-      sh.toast("Distribución anterior restaurada.");
-    });
-  const locked = preview?.geo.groups.filter((g) => g.locked).length ?? 0;
-  // NexDock covering a container (for instance after switching it to vertical) is reported, never fixed silently.
-  const [covered, setCovered] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    invoke<Geometry>("layout", { op: "geometry" })
-      .then((geo) => live && setCovered(geo?.dock ? geo.groups.filter((g) => overlaps(g.rect, geo.dock!)).map((g) => g.name ?? "") : []))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [preview, undo]);
-  return (
-    <div className="nx-group">
-      <h3>Organizar el escritorio</h3>
-      {covered.length > 0 && !preview && (
-        <p className="nx-note nx-warn" role="status" style={{ margin: 0 }}>
-          NexDock tapa {covered.length === 1 ? `«${covered[0]}»` : `${covered.length} contenedores`}. La distribución reserva su franja.
-        </p>
-      )}
-      <p className="nx-note" style={{ margin: 0 }}>
-        Coloca los contenedores visibles en columnas junto a los bordes, deja libre el centro y la franja de NexDock. No cambia tamaños, no mueve los
-        bloqueados ni el contenido de ningún contenedor.
-      </p>
-      {preview ? (
-        <>
-          <ArrangeMap geo={preview.geo} plan={preview.plan} />
-          <p className="nx-note" style={{ margin: 0 }} aria-live="polite">
-            {preview.plan.changed} {preview.plan.changed === 1 ? "contenedor cambia" : "contenedores cambian"} de posición
-            {locked ? ` · ${locked} bloqueado${locked === 1 ? "" : "s"} no se mueve${locked === 1 ? "" : "n"}` : ""}
-            {preview.plan.overflow ? ` · ${preview.plan.overflow} no caben sin solaparse y se escalonan` : ""}.
-          </p>
-          <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
-            <button type="button" className="nx-btn primary" onClick={apply}>
-              Aplicar distribución
-            </button>
-            <button type="button" className="nx-btn" onClick={() => setPreview(undefined)}>
-              Cancelar
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="nx-actions" style={{ justifyContent: "flex-start" }}>
-          <button type="button" className="nx-btn" onClick={open}>
-            Vista previa de la distribución…
-          </button>
-          <button type="button" className="nx-btn" disabled={!undo} onClick={restore}>
-            Deshacer última distribución
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ContainersTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh: Shell; rename: Rename }) {
-  const uniform = useMemo(() => normalizeLook(data.ui?.look, data.ui).sizing === "uniform", [data.ui]);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [reference, setReference] = useState("");
-  const visible = useMemo(() => data.groups.filter((g) => g.shown), [data.groups]);
-  // Only visible containers count: a container picked earlier may have been hidden, deleted or left with its profile.
-  const scope = equalizeScope(visible.map((g) => g.id), selected, reference);
-  const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
-  const equalize = (op: "standard" | "match") =>
-    sh.run(async () => {
-      const done = await invoke<{ resized?: number } | null>("layout", { op, targets: scope.targets, reference: op === "match" ? scope.reference || null : null });
-      const message = equalizeMessage(op, done?.resized);
-      sh.toast(message.text, message.changed ? {} : { kind: "error" });
-    });
-
-  const count = scope.selected.length;
-  const hidden = data.groups.length - visible.length;
-  // Presentation only: the selection, the reference and what the buttons send all come from `scope` above.
-  const target = count ? (count === 1 ? "1 contenedor seleccionado" : `${count} contenedores seleccionados`) : `todos los visibles (${visible.length})`;
-  const refName = visible.find((g) => g.id === scope.reference)?.name;
-  return (
-    <>
-      <section className="nx-group nx-cl" aria-labelledby="nx-h-containers">
-        <div className="nx-cl-head">
-          <h3 id="nx-h-containers">Contenedores</h3>
-          <span className="nx-cl-count" aria-live="polite">
-            {visible.length} visible{visible.length === 1 ? "" : "s"}
-            {hidden ? ` · ${hidden} oculto${hidden === 1 ? "" : "s"}` : ""}
-            {count ? <strong> · {count} seleccionado{count === 1 ? "" : "s"}</strong> : null}
-          </span>
-          {count > 0 && (
-            <button type="button" className="nx-cl-link" onClick={() => setSelected([])}>
-              Quitar selección
-            </button>
-          )}
-        </div>
-        <ul className="nx-cl-list" aria-label="Contenedores" data-many={data.groups.length > 8 || undefined}>
-          {data.groups.map((g) => {
-            const checked = g.shown && selected.includes(g.id);
-            return (
-              <li key={g.id} className="nx-cl-row" data-selected={checked || undefined} data-hidden={!g.shown || undefined}>
-                <label className="nx-cl-pick" title={g.shown ? g.name : `${g.name} · oculto: muéstralo para seleccionarlo`}>
-                  <input type="checkbox" aria-label={"Seleccionar " + g.name} checked={checked} disabled={!g.shown} onChange={() => toggle(g.id)} />
-                  <span className="nx-cl-name">{g.name}</span>
-                </label>
-                <button
-                  type="button"
-                  className="nx-cl-vis"
-                  aria-pressed={g.shown}
-                  aria-label={(g.shown ? "Ocultar " : "Mostrar ") + g.name}
-                  title={g.shown ? "Visible en el escritorio · pulsa para ocultarlo" : "Oculto · pulsa para mostrarlo"}
-                  onClick={() => sh.run(() => act("show", { target: g.id, flag: !g.shown }))}
-                >
-                  {g.shown ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
-                  <span>{g.shown ? "Visible" : "Oculto"}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div>
-          <button type="button" className="nx-btn" onClick={() => rename("Crear contenedor", "", "createGroup", {})}>
-            ＋ Nuevo contenedor
-          </button>
-        </div>
-      </section>
-      {!uniform && <section className="nx-group nx-eq" aria-labelledby="nx-h-equalize">
-        <h3 id="nx-h-equalize">Mismo tamaño para varios</h3>
-        <p className="nx-eq-target" aria-live="polite">
-          Se aplica a <strong>{target}</strong>
-          {!count && visible.length > 1 && <span className="nx-note"> · marca contenedores en la lista para elegir solo algunos</span>}
-        </p>
-        <div className="nx-eq-ref">
-          <label htmlFor="nx-ref">Medida de referencia</label>
-          <select id="nx-ref" value={scope.reference} onChange={(e) => setReference(e.target.value)}>
-            <option value="">Tamaño estándar · {STANDARD_SIZE.width} × {STANDARD_SIZE.height}</option>
-            {visible.length > 0 && (
-              <optgroup label="Igual que el contenedor">
-                {visible.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-        </div>
-        <p className="nx-note" style={{ margin: 0 }}>
-          {refName
-            ? `Tomarán el tamaño actual de «${refName}». Posiciones y contenido no cambian.`
-            : "El tamaño estándar se adapta a la escala de cada pantalla. Posiciones y contenido no cambian."}
-        </p>
-        <div className="nx-actions nx-eq-actions">
-          <button type="button" className="nx-btn primary" data-action="equalize" disabled={!visible.length} onClick={() => equalize(scope.reference ? "match" : "standard")}>
-            Igualar tamaños
-          </button>
-          <button type="button" className="nx-btn" disabled={!visible.length} onClick={() => equalize("standard")}>
-            Restablecer estándar
-          </button>
-        </div>
-      </section>}
-      <SizingGroup data={data} act={act} sh={sh} />
-      <ArrangeGroup sh={sh} />
-    </>
-  );
-}
-
 /* ───────── Categorías ───────── */
 function CategoriesTab({
   data, act, sh, rename, remove, link, setLink,
@@ -968,36 +694,6 @@ function CategoriesTab({
     </>
   );
 }
-
-/* ───────── Mi espacio › Widgets (widgets-v2) ───────── */
-const DESK_ICONS: Record<DeskKind, React.ReactNode> = { clock: <Clock />, timer: <Timer />, stats: <Cpu />, links: <Link2 />, note: <StickyNote /> };
-function WidgetsTab({ sh }: { sh: Shell }) {
-  const [on, setOn] = useState<DeskKind[] | null>(null);
-  useEffect(() => {
-    const read = () => void listDeskWidgets().then((r) => setOn(r.on)).catch(() => setOn([]));
-    read();
-    addEventListener("nx-widgets", read);
-    return () => removeEventListener("nx-widgets", read);
-  }, []);
-  return (
-    <section className="nx-ws-rows" aria-label="Widgets del escritorio">
-      <p className="nx-note" style={{ margin: "0 0 4px" }}>Cada widget es una pieza de vidrio pequeña. Muévelo arrastrándolo; su menú de clic derecho tiene sus opciones.</p>
-      {DESK_KINDS.map((k) => {
-        const checked = !!on?.includes(k);
-        return (
-          <div key={k} className="nx-ws-row" id={"widget-row-" + k}>
-            <span className="nx-ws-ico" aria-hidden="true">{DESK_ICONS[k]}</span>
-            <span className="nx-ws-tx"><b>{DESK_WIDGETS[k].name}</b><small>{DESK_WIDGETS[k].text}</small></span>
-            <span className="nx-ws-tag">{DESK_WIDGETS[k].data}</span>
-            <button type="button" role="switch" className="nx-switch" aria-label={"Poner " + DESK_WIDGETS[k].name + " en el escritorio"} aria-checked={checked} disabled={on === null}
-              onClick={() => sh.run(async () => setOn((await setDeskWidget(k, !checked)).on))} />
-          </div>
-        );
-      })}
-    </section>
-  );
-}
-
 
 /* ───────── Perfiles ───────── */
 function ProfilesTab({ data, act, sh, rename }: { data: Manifest; act: Act; sh: Shell; rename: Rename }) {

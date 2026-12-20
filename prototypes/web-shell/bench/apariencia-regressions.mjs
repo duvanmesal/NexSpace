@@ -94,7 +94,7 @@ export async function apariencia(t) {
   await read(`localStorage.setItem("nx-dockpanel", JSON.stringify({ kind: "menu", app: "", at: Date.now() })); dispatchEvent(new StorageEvent("storage", { key: "nx-dockpanel" }))`);
   await delay(300);
   const items = await read(`[...document.querySelectorAll('.nx-dockpanel [role="menuitem"]')].map(e => e.textContent)`);
-  check("A5 el menú de la barra ofrece Personalizar NexDock, Apariencia y Configuración", JSON.stringify(items) === JSON.stringify(["Personalizar NexDock…", "Apariencia…", "Configuración de NexSpace"]), JSON.stringify(items));
+  check("A5 el menú de la barra ofrece Personalizar NexDock, Apariencia y Configuración", JSON.stringify(items) === JSON.stringify(["Personalizar NexDock…", "Organizar el escritorio…", "Apariencia…", "Configuración de NexSpace"]), JSON.stringify(items));
 
   // ───────── A6 · Pie de un contenedor con seis páginas ─────────
   await open(`floating=${G(1)}&n=23&list=1&${ui({ glass: "clear" })}`, 310, 272, ".nx-pager");

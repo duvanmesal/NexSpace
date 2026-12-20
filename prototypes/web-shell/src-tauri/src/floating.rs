@@ -247,12 +247,12 @@ enum Sizing {
     Custom,
 }
 
-fn sizing(data: &Value) -> Sizing {
-    let look: Value = data["ui"]["look"]
-        .as_str()
-        .and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or(Value::Null);
-    match look["sizing"].as_str() {
+/// ADR-032 · sizing of one container. With the grid, «Ajustar al contenido» is chosen per container (`look.grid.fit`);
+/// an appearance saved before the grid keeps its old global mode until the Workspace migrates it.
+fn sizing(data: &Value, g: &Value) -> Sizing {
+    let settings = crate::grid::settings(data);
+    let look = crate::grid::look(data);
+    match settings.legacy.as_deref() {
         Some("uniform") => {
             let (w, h) = match look["frame"].as_str() {
                 Some("compact") => (336., 272.),
@@ -261,7 +261,7 @@ fn sizing(data: &Value) -> Sizing {
             };
             Sizing::Uniform(w, h)
         }
-        Some("adaptive") => Sizing::Adaptive,
+        _ if settings.fits(g["id"].as_str().unwrap_or_default()) => Sizing::Adaptive,
         _ => Sizing::Custom,
     }
 }
@@ -307,11 +307,29 @@ mod sizing_tests {
 
     #[test]
     fn reads_the_mode_from_the_appearance_document() {
-        assert_eq!(sizing(&look(r#"{"sizing":"uniform","frame":"large"}"#)), Sizing::Uniform(488., 376.));
-        assert_eq!(sizing(&look(r#"{"sizing":"uniform"}"#)), Sizing::Uniform(400., 288.));
-        assert_eq!(sizing(&look(r#"{"sizing":"adaptive"}"#)), Sizing::Adaptive);
-        assert_eq!(sizing(&look("not json")), Sizing::Custom);
-        assert_eq!(sizing(&json!({})), Sizing::Custom);
+        let a = json!({"id":"a"});
+        assert_eq!(sizing(&look(r#"{"sizing":"uniform","frame":"large"}"#), &a), Sizing::Uniform(488., 376.));
+        assert_eq!(sizing(&look(r#"{"sizing":"uniform"}"#), &a), Sizing::Uniform(400., 288.));
+        assert_eq!(sizing(&look(r#"{"sizing":"adaptive"}"#), &a), Sizing::Adaptive);
+        assert_eq!(sizing(&look("not json"), &a), Sizing::Custom);
+        assert_eq!(sizing(&json!({}), &a), Sizing::Custom);
+        // ADR-032: once the grid exists the old mode is gone and «Ajustar al contenido» is per container.
+        let grid = look(r#"{"sizing":"uniform","grid":{"fit":["a"]}}"#);
+        assert_eq!(sizing(&grid, &a), Sizing::Adaptive);
+        assert_eq!(sizing(&grid, &json!({"id":"b"})), Sizing::Custom);
+    }
+
+    #[test]
+    fn fit_takes_a_switch_and_every_other_layout_operation_takes_ids() {
+        let id = "434dc757-ad38-43e0-aad3-dfdd816d6ab1";
+        assert!(layout_args("fit", None, Some("on")).is_ok());
+        assert!(layout_args("fit", None, Some("off")).is_ok());
+        assert!(layout_args("fit", None, Some(id)).is_err());
+        assert!(layout_args("fit", None, None).is_err());
+        assert!(layout_args("cells", None, None).is_ok());
+        assert!(layout_args("match", Some(&[id.to_owned()]), Some(id)).is_ok());
+        assert!(layout_args("match", None, Some("on")).is_err());
+        assert!(layout_args("standard", Some(&["x".to_owned()]), None).is_err());
     }
 
     #[test]
@@ -336,11 +354,28 @@ mod sizing_tests {
 fn window(app: &AppHandle, label: &str, title: &str, r: Rect) -> Result<WebviewWindow, String> {
     build(app, label, title, r, true)
 }
+/// Windows of NexSpace are not application windows: the containers, NexDock, the widgets, the menus and the organize
+/// mode have no button in the Windows taskbar. Only the Espacio de trabajo keeps one, while it is open.
+fn on_taskbar(label: &str) -> bool {
+    label == "organize"
+}
+/// Every show goes through here. Windows adds a button each time a hidden window appears, so it is taken away again
+/// right after (`ITaskbarList::DeleteTab`, the documented way; tao repeats it if Explorer restarts).
+pub(crate) fn reveal(view: &WebviewWindow) -> Result<(), String> {
+    view.show().map_err(err)?;
+    if !on_taskbar(view.label()) {
+        view.set_skip_taskbar(true).map_err(err)?;
+    }
+    Ok(())
+}
 pub(crate) fn build(app: &AppHandle, label: &str, title: &str, r: Rect, show: bool) -> Result<WebviewWindow, String> {
-    let view = WebviewWindowBuilder::new(
+    // Opened by Windows when the session starts: nothing takes the keyboard, and NexDock keeps the welcome and the
+    // first-run card for when the person opens NexSpace.
+    let quiet = label != "organize" && crate::autostart::launched();
+    let mut spec = WebviewWindowBuilder::new(
         app,
         label,
-        WebviewUrl::App(format!("index.html?floating={label}").into()),
+        WebviewUrl::App(format!("index.html?floating={label}{}", if quiet { "&quiet=1" } else { "" }).into()),
     )
     .title(title)
     .decorations(false)
@@ -348,6 +383,8 @@ pub(crate) fn build(app: &AppHandle, label: &str, title: &str, r: Rect, show: bo
     .shadow(false)
     .resizable(false)
     .visible(false)
+    .skip_taskbar(!on_taskbar(label))
+    .focused(!quiet)
     .background_color(tauri::window::Color(0, 0, 0, 0))
     .data_directory(app.state::<Runtime>().webview_data.clone())
     .on_navigation(|u| {
@@ -355,15 +392,19 @@ pub(crate) fn build(app: &AppHandle, label: &str, title: &str, r: Rect, show: bo
             && matches!(u.scheme(), "https" | "http")
             && u.path() == "/index.html"
     })
-    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-    .build()
+    .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    if quiet && show {
+        // Only a window created visible can appear without being activated: it is born out of sight and then placed.
+        spec = spec.visible(true).position(-30000., -30000.);
+    }
+    let view = spec.build()
     .map_err(|e| match e {
         tauri::Error::WindowLabelAlreadyExists(_) | tauri::Error::WebviewLabelAlreadyExists(_) => {
             "label-closing".into()
         }
         other => err(other),
     })?;
-    if let Err(error) = place(&view, r).and_then(|_| if show { view.show().map_err(err) } else { Ok(()) }) {
+    if let Err(error) = place(&view, r).and_then(|_| if show { reveal(&view) } else { Ok(()) }) {
         let _ = view.destroy();
         return Err(error);
     }
@@ -472,7 +513,6 @@ async fn ensure_player(app: &AppHandle) -> Result<WebviewWindow, String> {
         }
         match build(app, PLAYER_VIEW, "Reproductor", Rect::new(0., 0., PLAYER_SIZE.0, PLAYER_SIZE.1), false) {
             Ok(view) => {
-                view.set_skip_taskbar(true).map_err(err)?;
                 let (w, h) = player_dim();
                 view.set_size(tauri::LogicalSize::new(w, h)).map_err(err)?;
                 return Ok(view);
@@ -534,6 +574,7 @@ async fn player_widget(window: WebviewWindow, op: String, x: Option<f64>, y: Opt
     let allowed = match from.as_str() {
         "dock" => matches!(op.as_str(), "show" | "move" | "hide" | "absorb"),
         PLAYER_VIEW => matches!(op.as_str(), "move" | "end" | "dock" | "glide" | "absorbed" | "kind"),
+        ARRANGE_VIEW => op == "place",
         _ => false,
     };
     if !allowed {
@@ -563,19 +604,35 @@ async fn player_widget(window: WebviewWindow, op: String, x: Option<f64>, y: Opt
             view.set_position(tauri::LogicalPosition::new(x, y)).map_err(err)?;
             if !view.is_visible().unwrap_or(false) {
                 memory_target(&view, false);
-                view.show().map_err(err)?;
+                reveal(&view)?;
             }
         }
         "move" | "end" => {
             let (x, y) = at.ok_or("invalid-request")?;
+            // ADR-032 · let go away from the bar, the player's glass takes the nearest cell (Alt: by hand). NexDock
+            // still decides from where it was let go whether it goes back into the bar.
+            let settings = crate::grid::current();
+            let (sx, sy) = if op == "end" && from == PLAYER_VIEW && settings.snap && !crate::grid::alt_down() {
+                crate::grid::snap_logical(app, &settings, (x, y), player_dim(), 10.)
+            } else {
+                (x, y)
+            };
             if let Some(view) = app.get_webview_window(PLAYER_VIEW) {
-                view.set_position(tauri::LogicalPosition::new(x, y)).map_err(err)?;
+                view.set_position(tauri::LogicalPosition::new(sx, sy)).map_err(err)?;
             }
             if from == PLAYER_VIEW {
-                tell_dock(app, json!({"t": "player-widget", "phase": if op == "end" { "end" } else { "move" }, "x": x, "y": y}));
+                tell_dock(app, json!({"t": "player-widget", "phase": if op == "end" { "end" } else { "move" }, "x": x, "y": y, "sx": sx, "sy": sy}));
             }
         }
         "hide" => hide_player(app),
+        // ADR-032 · «Listo» of the organize mode: the player goes there and NexDock saves it (it owns that setting).
+        "place" => {
+            let (x, y) = at.ok_or("invalid-request")?;
+            if let Some(view) = app.get_webview_window(PLAYER_VIEW) {
+                view.set_position(tauri::LogicalPosition::new(x, y)).map_err(err)?;
+            }
+            tell_dock(app, json!({"t": "player-place", "x": x, "y": y}));
+        }
         // reproductor-v4 · a click on the widget: NexDock (which may save settings; the widget may not) picks the next form.
         // widgets-v2 · from its menu, a given form (x = its place in the list); a plain click passes none.
         "kind" => tell_dock(app, match x.filter(|v| v.is_finite() && (0. ..6.).contains(v)) {
@@ -654,7 +711,6 @@ async fn ensure_menu(app: &AppHandle) -> Result<WebviewWindow, String> {
         match build(app, MENU_VIEW, "Menú", Rect::new(0., 0., 320., 400.), false) {
             Ok(view) => {
                 view.set_always_on_top(true).map_err(err)?;
-                view.set_skip_taskbar(true).map_err(err)?;
                 return Ok(view);
             }
             Err(e) if e == "label-closing" => tokio::time::sleep(Duration::from_millis(25)).await,
@@ -761,7 +817,7 @@ async fn menu(window: WebviewWindow, op: String, serial: u64, payload: Option<Va
             let frame = menu_frame(anchor, (width * scale - 2. * pad, height * scale - 2. * pad), work, 4. * scale);
             place(&window, Rect::new(frame.x - pad, frame.y - pad, frame.width + 2. * pad, frame.height + 2. * pad))?;
             if now.shown.is_none() {
-                window.show().map_err(err)?;
+                reveal(&window)?;
                 window.set_focus().map_err(err)?;
                 if let Some(m) = state.menu.lock().map_err(err)?.as_mut().filter(|m| m.serial == serial) {
                     m.shown = Some(std::time::Instant::now());
@@ -785,7 +841,7 @@ async fn menu(window: WebviewWindow, op: String, serial: u64, payload: Option<Va
     Ok(())
 }
 
-async fn ipc(app: &AppHandle, msg: Value) -> Result<Value, String> {
+pub(crate) async fn ipc(app: &AppHandle, msg: Value) -> Result<Value, String> {
     app.state::<Core>().exchange(msg).await
 }
 pub(crate) fn refresh(app: &AppHandle) {
@@ -840,7 +896,7 @@ fn reveal_category(app: &AppHandle, serial: u64) -> Result<(), String> {
     }
     let view = app.get_webview_window(CATEGORY_VIEW).ok_or("not-found")?;
     if !view.is_visible().unwrap_or(false) {
-        view.show().map_err(err)?;
+        reveal(&view)?;
         view.set_focus().map_err(err)?;
     }
     Ok(())
@@ -861,7 +917,10 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
     let profile = profile_id.as_str();
     let groups = data["groups"].as_array().ok_or("invalid-library")?.clone();
     let categories = data["categories"].as_array().ok_or("invalid-library")?.clone();
-    let mode = sizing(&data);
+    // ADR-032 · the widgets follow the size of the cells.
+    if crate::grid::remember(&data) {
+        crate::desk::resize_all(app);
+    }
     if change.is_some() {
         trace_displays(app, "display-placement", json!({
             "profile":profile,"dockMonitor":data["dockMonitor"],
@@ -933,14 +992,14 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
         place_for_layout(&w, dock, dock_key, change).await?;
         if recover {
             w.unminimize().map_err(err)?;
-            w.show().map_err(err)?;
+            reveal(&w)?;
         }
     }
     // 0.3.0-beta.2 · layer of the dock for its mode (Companion: taskbar layer; Classic: normal window).
     taskbar::apply_layer(app);
-    if mode == Sizing::Adaptive {
+    if groups.iter().any(|g| sizing(&data, g) == Sizing::Adaptive) {
         // Locking a fitted container keeps the size it has on screen instead of jumping to the old frame.
-        for g in groups.iter().filter(|g| g["shown"] == true && g["isPositionLocked"] == true && g["isCollapsed"] != true) {
+        for g in groups.iter().filter(|g| g["shown"] == true && g["isPositionLocked"] == true && g["isCollapsed"] != true && sizing(&data, g) == Sizing::Adaptive) {
             let id = ident(&g["id"])?;
             let label = group_label(profile, id);
             let Some(h) = state.fitted.lock().map_err(err)?.remove(&label).map(|f| f.granted) else { continue };
@@ -971,7 +1030,7 @@ async fn reconcile(app: &AppHandle, recover: bool, change: Option<&DisplayChange
                 .map_err(err)?;
             if recover {
                 w.unminimize().map_err(err)?;
-                w.show().map_err(err)?;
+                reveal(&w)?;
             }
         } else {
             create(app, &label, g["name"].as_str().unwrap_or("NexSpace"), rect).await?;
@@ -1200,14 +1259,13 @@ fn separate(app: &AppHandle, data: &Value) -> Result<Vec<Spot>, String> {
     let state = app.state::<Runtime>();
     let profile = ident(&data["profile"])?;
     let groups = data["groups"].as_array().ok_or("invalid-library")?;
-    let mode = sizing(data);
     let mut fitted = state.fitted.lock().map_err(err)?;
     let mut homes = state.homes.lock().map_err(err)?;
     let shown = || groups.iter().enumerate().filter(|(_, g)| g["shown"] == true);
     // Until every panel has said how tall its content is, the frames would be the saved ones: nobody is moved yet.
     let mut ready = true;
-    if mode == Sizing::Adaptive {
-        for (_, g) in shown() {
+    for (_, g) in shown() {
+        if sizing(data, g) == Sizing::Adaptive {
             ready &= g["isPositionLocked"] == true || g["isCollapsed"] == true || fitted.contains_key(&group_label(profile, ident(&g["id"])?));
         }
     }
@@ -1219,6 +1277,7 @@ fn separate(app: &AppHandle, data: &Value) -> Result<Vec<Spot>, String> {
     let mut spots = vec![];
     let mut lists: Vec<(tauri::window::Monitor, Vec<Stage>)> = vec![];
     for (index, g) in shown() {
+        let mode = sizing(data, g);
         let label = group_label(profile, ident(&g["id"])?);
         let monitor = placement::named(app, g["placement"]["monitorKey"].as_str().unwrap_or_default())?;
         let (work, scale) = (placement::area(&monitor), monitor.scale_factor());
@@ -1360,6 +1419,10 @@ fn authorized(label: &str, owner: Option<(String, String, String)>, r: &Action) 
     if crate::desk::kind_of(label).is_some() {
         return crate::desk::may_ask(label, &r.op, r.category);
     }
+    // ADR-032 · the organize mode reads the library and saves the grid settings (in the appearance document).
+    if label == ARRANGE_VIEW {
+        return matches!(r.op.as_str(), "manifest" | "setUi");
+    }
     // The player widget only reads the settings (its style and its waves).
     if label == PLAYER_VIEW {
         return r.op == "manifest";
@@ -1423,7 +1486,7 @@ fn authorized(label: &str, owner: Option<(String, String, String)>, r: &Action) 
     ) || kind == "group"
         && matches!(
             r.op.as_str(),
-            "renameGroup" | "deleteGroup" | "collapse" | "lock" | "listView" | "rows" | "show"
+            "renameGroup" | "deleteGroup" | "collapse" | "lock" | "listView" | "rows" | "show" | "liveList" | "liveOpen" | "liveReveal" | "livePin"
         )
 }
 /// Applies or removes the native (DWM acrylic) material on the calling window and reports what DWM accepted.
@@ -1444,6 +1507,7 @@ async fn library(window: WebviewWindow, request: Action) -> Result<Value, String
     }
     let app = window.app_handle();
     let op = request.op.clone();
+    let opened = (op == "open").then(|| request.item.clone()).flatten();
     let mut message = serde_json::to_value(request).map_err(err)?;
     if matches!(op.as_str(), "page" | "search" | "searchAll") {
         let scale = window.scale_factor().unwrap_or(1.0);
@@ -1456,6 +1520,10 @@ async fn library(window: WebviewWindow, request: Action) -> Result<Value, String
         });
     }
     let mut result = ipc(app, message).await?;
+    // ADR-034 · Accesos enseña primero lo último que se abrió.
+    if let Some(item) = opened {
+        crate::recent::note(app, &item);
+    }
     if op == "page" && app.state::<Runtime>().crowded.lock().map_err(err)?.iter().any(|l| l == window.label()) {
         result["crowded"] = json!(true);
     }
@@ -1478,7 +1546,7 @@ async fn library(window: WebviewWindow, request: Action) -> Result<Value, String
         || op == "folderJob" && result["state"] != "done";
     if !folder_read_only && !matches!(
         op.as_str(),
-        "open" | "page" | "search" | "searchAll" | "organizePreview" | "findSystem" | "findIcons" | "openFound"
+        "open" | "page" | "search" | "searchAll" | "organizePreview" | "findSystem" | "findIcons" | "openFound" | "liveList" | "liveOpen" | "liveReveal"
     ) {
         sync(app, false).await?;
     }
@@ -1887,7 +1955,28 @@ async fn frame(
         .ok_or("not-found")?;
     // A fitted (adaptive) container keeps its own saved height: the one on screen belongs to its content. Saving it
     // when the container was only moved made one row its maximum, so the next item opened a second page.
-    let fitted = sizing(&data) == Sizing::Adaptive && g["isPositionLocked"] != true;
+    let fitted = sizing(&data, g) == Sizing::Adaptive && g["isPositionLocked"] != true;
+    // ADR-032 · dropped, resized or stepped with the keyboard, the container takes whole cells of its monitor's grid
+    // (Alt held places it by hand, that once). A fitted or collapsed container keeps the height its content gives.
+    let settings = crate::grid::settings(&data);
+    let rect = if settings.snap && g["isPositionLocked"] != true && !crate::grid::alt_down() {
+        let grid = crate::grid::of(app, &monitor, &settings);
+        let size = if phase == "key" {
+            let before = placement::frame(&window)?;
+            let step = |d: f64, n: u32| if d > 0. { n + 1 } else if d < 0. { n.saturating_sub(1) } else { n };
+            Some((step(dx, grid.spans_of(before.width)), step(dy, grid.spans_of(before.height))))
+        } else {
+            None
+        };
+        let (mut snapped, _) = grid.snap(rect, size, crate::grid::CONTAINER_MIN);
+        if fitted || g["isCollapsed"] == true {
+            snapped.height = rect.height;
+        }
+        place(&window, snapped)?;
+        snapped
+    } else {
+        rect
+    };
     // A click on the header is not a move.
     if !resize && (g["placement"]["x"] != json!(rect.position().x) || g["placement"]["y"] != json!(rect.position().y)) {
         *state.dropped.lock().map_err(err)? = Some(window.label().to_owned());
@@ -1916,7 +2005,8 @@ async fn fit(window: &WebviewWindow, id: &str, height: f64, row: f64, search: bo
     let data = ipc(app, json!({"op":"manifest"})).await?;
     let groups = data["groups"].as_array().ok_or("invalid-library")?;
     let g = groups.iter().find(|g| g["id"] == id).ok_or("not-found")?;
-    let mode = sizing(&data);
+    let mode = sizing(&data, g);
+    let cell = crate::grid::settings(&data).cell;
     let scale = window.scale_factor().map_err(err)?;
     let label = window.label().to_owned();
     if !height.is_finite() || !row.is_finite() || state.gestures.lock().map_err(err)?.contains_key(&label) {
@@ -1946,7 +2036,8 @@ async fn fit(window: &WebviewWindow, id: &str, height: f64, row: f64, search: bo
         place(window, rect)?;
         return Ok(Value::Null);
     }
-    let wanted = if height > 0. { height.clamp(MIN_FIT_LOGICAL, 100_000.) } else { frame };
+    // ADR-032 · a fitted container grows by whole rows of the grid.
+    let wanted = crate::grid::whole_rows(if height > 0. { height.clamp(MIN_FIT_LOGICAL, 100_000.) } else { frame }, cell);
     let before = {
         let mut fitted = state.fitted.lock().map_err(err)?;
         let before = fitted.clone();
@@ -2100,7 +2191,10 @@ async fn geometry(app: &AppHandle) -> Result<Value, String> {
         groups.push(json!({"id":id,"name":g["name"],"rect":[r.x,r.y,r.width,r.height],"monitor":key(&monitor),
             "locked":g["isPositionLocked"] == true}));
     }
-    Ok(json!({"monitors":screens,"dock":dock,"groups":groups}))
+    // ADR-032 · the player as a widget (its window, physical px) for the organize mode.
+    let player = app.get_webview_window(PLAYER_VIEW).filter(|w| w.is_visible().unwrap_or(false))
+        .and_then(|w| placement::frame(&w).ok()).map(|r| json!([r.x, r.y, r.width, r.height]));
+    Ok(json!({"monitors":screens,"dock":dock,"groups":groups,"player":player}))
 }
 
 /// Moves containers to the given top-left corners (physical px). Sizes, locked containers and the items inside
@@ -2126,17 +2220,140 @@ async fn arrange(app: &AppHandle, moves: &[Value]) -> Result<Value, String> {
         let Some(w) = app.get_webview_window(&group_label(&profile, id)) else { continue };
         let current = placement::frame(&w)?;
         let monitor = app.monitor_from_point(x + 1., y + 1.).map_err(err)?.unwrap_or(placement::primary(app)?);
-        let rect = Rect::new(x, y, current.width, current.height).fit(placement::area(&monitor));
+        // ADR-032 · the organize mode may also give a new size (whole cells); a fitted or collapsed container keeps
+        // the height its content or its header gives.
+        let size = |v: &Value, now: f64| v.as_f64().filter(|n| n.is_finite() && *n >= 40. && *n <= 16384.).unwrap_or(now);
+        let width = size(&m["width"], current.width);
+        let height = size(&m["height"], current.height);
+        let rect = Rect::new(x, y, width, if g["isCollapsed"] == true { current.height } else { height }).fit(placement::area(&monitor));
         place(&w, rect)?;
         let mut saved = g["placement"].clone();
         saved["x"] = json!(rect.position().x);
         saved["y"] = json!(rect.position().y);
+        saved["width"] = json!(rect.size().width);
+        if m["height"].is_number() && g["isCollapsed"] != true {
+            saved["height"] = json!(rect.size().height);
+        }
         saved["monitorKey"] = json!(monitor.name().map(String::as_str).unwrap_or("primary"));
         ipc(app, json!({"op":"placement","profile":profile,"target":id,"placement":saved})).await?;
         moved += 1;
     }
     sync(app, false).await?;
     Ok(json!({"moved": moved}))
+}
+
+/// ADR-032 · a container takes `cols` × `rows` cells of its monitor's grid, keeping its nearest place. A fitted or
+/// collapsed container keeps the height its content or its header gives.
+async fn cells(app: &AppHandle, window: &WebviewWindow, id: &str, cols: u32, rows: u32) -> Result<Value, String> {
+    let data = ipc(app, json!({"op":"manifest"})).await?;
+    let profile = ident(&data["profile"])?.to_owned();
+    let g = data["groups"].as_array().and_then(|a| a.iter().find(|g| g["id"] == id)).ok_or("not-found")?;
+    if g["isPositionLocked"] == true {
+        return Err("locked".into());
+    }
+    let settings = crate::grid::settings(&data);
+    let monitor = window.current_monitor().map_err(err)?.unwrap_or(placement::primary(app)?);
+    let grid = crate::grid::of(app, &monitor, &settings);
+    let before = placement::frame(window)?;
+    let (mut rect, _) = grid.snap(before, Some((cols, rows)), crate::grid::CONTAINER_MIN);
+    let keep = sizing(&data, g) == Sizing::Adaptive || g["isCollapsed"] == true;
+    if keep {
+        rect.height = before.height;
+    }
+    place(window, rect)?;
+    let mut saved = g["placement"].clone();
+    saved["monitorKey"] = json!(monitor.name().map(String::as_str).unwrap_or("primary"));
+    saved["x"] = json!(rect.position().x);
+    saved["y"] = json!(rect.position().y);
+    saved["width"] = json!(rect.size().width);
+    if !keep {
+        saved["height"] = json!(rect.size().height);
+    }
+    ipc(app, json!({"op":"placement","profile":profile,"target":id,"placement":saved})).await?;
+    sync(app, false).await?;
+    Ok(json!({ "cells": [cols, rows] }))
+}
+
+/// ADR-032 · «Ajustar al contenido» lives in the appearance document (`look.grid.fit`). The first time the grid is
+/// written, the old global «Adaptativo» becomes the list of every container (and «Uniforme» goes away).
+async fn set_fit(app: &AppHandle, id: &str, on: bool) -> Result<Value, String> {
+    let data = ipc(app, json!({"op":"manifest"})).await?;
+    let profile = ident(&data["profile"])?.to_owned();
+    let mut ui = data["ui"].clone();
+    if !ui.is_object() {
+        return Err("invalid-library".into());
+    }
+    let mut look = crate::grid::look(&data);
+    if !look.is_object() {
+        look = json!({});
+    }
+    if !look["grid"].is_object() {
+        let all: Vec<Value> = if look["sizing"] == "adaptive" {
+            data["groups"].as_array().into_iter().flatten().map(|g| g["id"].clone()).collect()
+        } else {
+            vec![]
+        };
+        look["grid"] = json!({"snap": true, "cell": "normal", "free": "auto", "freeCols": {}, "reserved": {}, "fit": all, "intro": "pending", "guide": false});
+        look["sizing"] = json!("custom");
+    }
+    let mut fit: Vec<Value> = look["grid"]["fit"].as_array().cloned().unwrap_or_default();
+    fit.retain(|x| x != id);
+    if on {
+        fit.push(json!(id));
+    }
+    look["grid"]["fit"] = Value::Array(fit);
+    ui["look"] = json!(look.to_string());
+    ipc(app, json!({"op":"setUi","profile":profile,"ui":ui})).await?;
+    sync(app, false).await?;
+    Ok(json!({ "fit": on }))
+}
+
+/// ADR-032 · the organize mode: one FLOATING window over the work area of one monitor (never HWND_BOTTOM, never
+/// topmost). The windows of NexSpace stay where they are; the mode draws a card for each and moves nothing until
+/// «Listo». `payload`: «intro» for the first-run card, «screen:<key>» to move to another monitor.
+const ARRANGE_VIEW: &str = "arrange";
+async fn open_arrange(app: &AppHandle, from: &WebviewWindow, payload: Option<&str>) -> Result<(), String> {
+    let monitors = app.available_monitors().map_err(err)?;
+    let wanted = payload.and_then(|p| p.strip_prefix("screen:"));
+    let monitor = match wanted.and_then(|k| monitors.iter().find(|m| m.name().map(String::as_str) == Some(k))) {
+        Some(m) => m.clone(),
+        None => from.current_monitor().map_err(err)?.unwrap_or(placement::primary(app)?),
+    };
+    let work = placement::area(&monitor);
+    let detail = json!({ "intro": payload == Some("intro"), "suggest": payload == Some("suggest"), "screen": monitor.name() });
+    let view = match app.get_webview_window(ARRANGE_VIEW) {
+        Some(view) => {
+            place(&view, work)?;
+            view.eval(format!("window.dispatchEvent(new CustomEvent('nx-arrange',{{detail:{detail}}}))")).map_err(err)?;
+            view
+        }
+        None => {
+            let view = create(app, ARRANGE_VIEW, "Organizar el escritorio", work).await?;
+            // Read when the page starts; if it already started, the event tells it.
+            view.eval(format!("window.__nxArrange={detail};window.dispatchEvent(new CustomEvent('nx-arrange',{{detail:{detail}}}))")).map_err(err)?;
+            view
+        }
+    };
+    view.set_focus().map_err(err)?;
+    crate::logs::info("host", "arrange.open", "Modo organizar abierto", json!({ "intro": payload == Some("intro"), "screens": monitors.len() }));
+    Ok(())
+}
+
+/// `targets` and `reference` are container ids, except for «fit», whose `reference` is the switch: "on" or "off".
+fn layout_args(op: &str, targets: Option<&[String]>, reference: Option<&str>) -> Result<(), String> {
+    let targets = targets.unwrap_or_default();
+    if targets.len() > 200 {
+        return Err("invalid-id".into());
+    }
+    for id in targets {
+        ident(&json!(id))?;
+    }
+    match (op, reference) {
+        ("fit", Some("on" | "off")) => Ok(()),
+        ("fit", _) => Err("invalid-request".into()),
+        (_, Some(id)) => ident(&json!(id)).map(|_| ()),
+        (_, None) => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -2148,23 +2365,28 @@ async fn layout(
     moves: Option<Vec<Value>>,
 ) -> Result<Value, String> {
     let app = window.app_handle();
-    if let Some(list) = &targets {
-        if list.len() > 200 {
-            return Err("invalid-id".into());
-        }
-        for id in list {
-            ident(&json!(id))?;
-        }
-    }
-    if let Some(id) = &reference {
-        ident(&json!(id))?;
-    }
+    layout_args(&op, targets.as_deref(), reference.as_deref())?;
     let done = |r: Result<usize, String>| r.map(|n| json!({ "resized": n }));
     match (op.as_str(), scope(window.label())) {
         // A container restores its own default size.
         ("reset", Some(("group", _, id))) => done(equalize(app, Some(&[id.to_owned()]), None).await),
         // A container shares its size with every other visible container.
         ("match-this", Some(("group", _, id))) => done(equalize(app, None, Some(id)).await),
+        // ADR-032 · «Tamaño en la cuadrícula»: columns × rows of its monitor's grid (moves carries [{cols, rows}]).
+        ("cells", Some(("group", _, id))) => {
+            let m = moves.as_deref().and_then(|m| m.first()).ok_or("invalid-request")?;
+            let cols = m["cols"].as_u64().filter(|n| (1..=24).contains(n)).ok_or("invalid-request")? as u32;
+            let rows = m["rows"].as_u64().filter(|n| (1..=16).contains(n)).ok_or("invalid-request")? as u32;
+            cells(app, &window, id, cols, rows).await
+        }
+        // ADR-032 · «Ajustar al contenido» of this container (reference: "on" or "off").
+        ("fit", Some(("group", _, id))) => set_fit(app, id, reference.as_deref() == Some("on")).await,
+        // ADR-032 · the organize mode reads where everything is and applies «Listo».
+        _ if window.label() == ARRANGE_VIEW => match op.as_str() {
+            "geometry" => geometry(app).await,
+            "arrange" => arrange(app, moves.as_deref().unwrap_or_default()).await,
+            _ => Err("unsupported-operation".into()),
+        },
         _ if window.label() == "organize" => match op.as_str() {
             "standard" => done(equalize(app, targets.as_deref(), None).await),
             "match" => done(equalize(app, targets.as_deref(), Some(reference.as_deref().ok_or("invalid-id")?)).await),
@@ -2353,11 +2575,18 @@ async fn surface(
             *state.panel_kind.lock().map_err(err)? = Some(kind.to_owned());
             // The page renders the new content (its `__nxPanel` hook) before the window becomes visible.
             panel.eval(format!("window.__nxPanel ? window.__nxPanel({payload}) : (localStorage.setItem('nx-dockpanel', JSON.stringify({payload})), location.reload())")).map_err(err)?;
-            panel.show().map_err(err)?;
+            reveal(&panel)?;
             panel.set_focus().map_err(err)?;
         }
         "dismiss" if window.label() == "dockpanel" => hide_panel(app),
-        "dismiss" if window.label() == "organize" => window.destroy().map_err(err)?,
+        "dismiss" if window.label() == "organize" || window.label() == ARRANGE_VIEW => window.destroy().map_err(err)?,
+        // ADR-032 · el modo organizar (o, con payload «intro», la tarjeta de la primera vez) sobre una pantalla.
+        "arrange" if matches!(window.label(), "dock" | "dockpanel" | "organize" | PLAYER_VIEW | ARRANGE_VIEW)
+            || crate::desk::kind_of(window.label()).is_some()
+            || matches!(scope(window.label()), Some(("group", _, _))) =>
+        {
+            open_arrange(app, &window, payload.as_deref()).await?
+        }
         "focus" if window.label() == "organize" => {
             let label = group_label(
                 profile.as_deref().ok_or("invalid-id")?,
@@ -2369,7 +2598,7 @@ async fn surface(
             }
             let target = app.get_webview_window(&label).ok_or("not-found")?;
             let _ = target.unminimize();
-            target.show().map_err(err)?;
+            reveal(&target)?;
             target.set_focus().map_err(err)?;
         }
         "recover" => {
@@ -2414,7 +2643,7 @@ fn recover(app: &AppHandle, tray_attempt: Option<u64>) {
             }
         }
         let _ = w.unminimize();
-        show_succeeded = w.show().is_ok();
+        show_succeeded = reveal(&w).is_ok();
         let _ = w.set_focus();
     }
     if let Some(attempt) = tray_attempt {
@@ -2488,12 +2717,13 @@ async fn watch_displays(app: AppHandle) {
 }
 
 pub fn run() {
+    crate::autostart::settle();
     let builder = tauri::Builder::default();
     // The updater exists only in the installable beta (its configuration lives in tauri.beta.conf.json).
     let builder = if beta::ENABLED { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
     builder
         .manage(updater::Updates::default())
-        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, menu, layout, material, player_widget, lyrics_folder, taskbar::taskbar, updater::updates, crate::logs::log, crate::logs::logs_read, crate::logs::logs_verbose, crate::logs::logs_folder, crate::report::report_preview, crate::report::report_create, crate::report::report_reveal, crate::logo::logo_take, crate::logo::logo_pick, crate::logo::logo_read, crate::logo::logo_clear, crate::logo::logo_move, crate::wallpaper::wallpaper_sample, crate::wallpaper::wallpaper_pick_image, crate::desk::desk_widget])
+        .invoke_handler(tauri::generate_handler![library, pick, frame, surface, menu, layout, material, player_widget, lyrics_folder, taskbar::taskbar, updater::updates, crate::logs::log, crate::logs::logs_read, crate::logs::logs_verbose, crate::logs::logs_folder, crate::report::report_preview, crate::report::report_create, crate::report::report_reveal, crate::logo::logo_take, crate::logo::logo_pick, crate::logo::logo_read, crate::logo::logo_clear, crate::logo::logo_move, crate::wallpaper::wallpaper_sample, crate::wallpaper::wallpaper_pick_image, crate::desk::desk_widget, crate::organizer::organizer, crate::autostart::autostart])
         .on_window_event(|win, event| {
             if matches!(event, WindowEvent::Destroyed) {
                 if let Ok(mut work) = win.state::<Runtime>().gestures.lock() {
@@ -2643,6 +2873,9 @@ pub fn run() {
             crate::logs::open(&root);
             crate::logo::open(&root);
             crate::desk::open(&root);
+            crate::recent::open(&root);
+            crate::organizer::open(&root);
+            crate::autostart::open(&root);
             crate::desk::restore(app.handle());
             crate::logs::info("host", "host.start", "NexSpace arrancó", json!({
                 "version": app.package_info().version.to_string(),
@@ -2801,6 +3034,7 @@ pub fn run() {
                 }.await;
                 if let Err(error) = started {
                     crate::logs::error("host", "host.startup", &error, Value::Null);
+                    crate::autostart::failed(&error);
                     if let Some(paths) = a.try_state::<BetaPaths>() {
                         let _ = std::fs::write(paths.data.join("logs/startup-error.txt"), error);
                         a.exit(1);
@@ -2857,7 +3091,7 @@ async fn cycles(app: &AppHandle, count: u32) -> Result<(), String> {
         g["placement"]["monitorKey"].as_str().unwrap_or_default(),
     )?;
     let work = placement::area(&monitor);
-    let rect = saved_frame(g, work, monitor.scale_factor(), sizing(&data), None).fit(work);
+    let rect = saved_frame(g, work, monitor.scale_factor(), sizing(&data, g), None).fit(work);
     for i in 1..=count {
         let last = std::fs::read_to_string(&ready).ok();
         let w = create(app, &label, g["name"].as_str().unwrap_or("NexSpace"), rect).await?;

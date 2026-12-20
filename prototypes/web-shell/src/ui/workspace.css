@@ -283,7 +283,185 @@
   font-weight: 640;
 }
 
+/* ── ADR-032 · Mi espacio › Escritorio y Piezas ── */
+.nx-desk-head,
+.nx-pieces .nx-cl-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nx-desk-map {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--nx-ink) 4%, transparent);
+}
+.nx-desk-map .cell {
+  fill: color-mix(in srgb, var(--nx-ink) 7%, transparent);
+}
+.nx-desk-map .cell.free {
+  fill: color-mix(in srgb, #f2c86b 34%, transparent);
+}
+.nx-desk-map .cell.reserved {
+  fill: url(#nx-hatch);
+}
+.nx-desk-map .hatch {
+  stroke: color-mix(in srgb, var(--nx-ink) 32%, transparent);
+  stroke-width: 1.4;
+}
+.nx-desk-map .piece rect {
+  fill: color-mix(in srgb, var(--accent) 26%, var(--nx-float));
+  stroke: color-mix(in srgb, var(--accent) 75%, transparent);
+  stroke-width: 0.8;
+}
+.nx-desk-map .piece.widget rect,
+.nx-desk-map .piece.player rect {
+  fill: color-mix(in srgb, var(--nx-ink) 16%, var(--nx-float));
+  stroke: color-mix(in srgb, var(--nx-ink) 40%, transparent);
+}
+.nx-desk-map .piece.organizer rect {
+  stroke-dasharray: 2 1.4;
+}
+.nx-desk-map text {
+  fill: var(--nx-ink);
+  font-family: var(--nx-font);
+  font-weight: 540;
+}
+.nx-desk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--nx-ink-2);
+}
+.nx-desk-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border-radius: 3px;
+}
+.nx-desk-legend .free::before {
+  background: color-mix(in srgb, #f2c86b 60%, transparent);
+}
+.nx-desk-legend .reserved::before {
+  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--nx-ink) 40%, transparent) 0 1.5px, transparent 1.5px 4px);
+}
+.nx-desk-legend .piece::before {
+  background: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.nx-ws .nx-line.setting.nx-stack {
+  flex-wrap: wrap;
+}
+.nx-ws .nx-line.setting .grow b {
+  display: block;
+  font-weight: 540;
+}
+.nx-ws .nx-immediate .nx-line.setting > .grow {
+  min-width: 0;
+  white-space: normal;
+}
+.nx-ws .nx-line.setting.nx-stack > .grow {
+  flex-basis: 100%;
+}
+.nx-ws .nx-line.setting .grow small {
+  display: block;
+  margin-top: 2px;
+  white-space: normal;
+  overflow: visible;
+}
+.nx-free-cols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--nx-ink-2);
+}
+.nx-free-cols select {
+  margin-left: 6px;
+}
+.nx-piece-row {
+  gap: 12px;
+}
+.nx-piece-row .nx-ws-ico {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  padding: 7px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--nx-ink) 7%, transparent);
+  color: var(--nx-ink-2);
+}
+.nx-piece-row .nx-ws-ico svg {
+  width: 16px;
+  height: 16px;
+}
+.nx-piece-row .nx-ws-tx {
+  flex: 1;
+  min-width: 0;
+}
+.nx-piece-row .nx-ws-tx b {
+  display: block;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 540;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.nx-piece-row .nx-ws-tx small {
+  display: block;
+  font-size: 12px;
+  color: var(--nx-ink-3);
+}
+.nx-create {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 14px;
+  border-radius: var(--nx-r-md);
+  background: color-mix(in srgb, var(--nx-ink) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--nx-edge);
+}
+.nx-create h3 {
+  margin: 0;
+}
+.nx-create-name {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--nx-ink-2);
+}
+.nx-create .nx-desk-map {
+  max-height: 160px;
+}
+
 @media (forced-colors: active) {
+  .nx-desk-map .cell.free,
+  .nx-desk-legend .free::before {
+    fill: Highlight;
+    background: Highlight;
+  }
+  .nx-desk-map .piece rect {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+  .nx-desk-map text {
+    fill: CanvasText;
+  }
+  .nx-create {
+    border: 1px solid CanvasText;
+  }
   .nx-app .nx-ws[data-layout="sections"] .nx-tab[aria-selected="true"]::after {
     background: Highlight;
   }

@@ -338,6 +338,17 @@ export async function taskbar(t) {
   const w1 = await wave();
   check("T11 olas: con niveles el borde superior se mueve sobre la barra; el lienzo no recibe el ratón y se piden niveles", w1 && w1.on > 50 && w1.events === "none" && (await calls()).includes("taskbar:levels"), JSON.stringify(w1));
   await shot("tb-olas", "photo");
+  // ADR-035: las olas van a su ritmo, no al de la pantalla, y en silencio no se pide ni un fotograma.
+  const frames = (ms, during = "") => read(`new Promise((ok) => { const own = window.requestAnimationFrame; let n = 0; window.requestAnimationFrame = (f) => (n++, own.call(window, f)); ${during} setTimeout(() => { window.requestAnimationFrame = own; clearInterval(window.__son); ok(n); }, ${ms}); })`);
+  const son = `let k = 0; window.__son = setInterval(() => dispatchEvent(new CustomEvent("nx-taskbar", { detail: { t: "levels", peak: [0.2, 0.7, 0.5, 0.3][k++ % 4] } })), 33);`;
+  await wave(); await wave(); // pasado el oleaje de «canción nueva» (la portada recién cargada), que va a 60 durante 1,5 s
+  const fs = await frames(2000, son);
+  check("T11 ADR-035 · con música, unos 30 fotogramas por segundo y no los de la pantalla", fs >= 44 && fs <= 70, `${fs} en 2 s`);
+  await delay(2500);
+  const f0 = await frames(1500);
+  check("T11 ADR-035 · la canción sigue sin sonar nada: ni un fotograma, y el lienzo queda limpio", f0 === 0 && (await read(`(() => { const c = document.querySelector(".nx-tb-waves"); return !c.getContext("2d").getImageData(0, 0, c.width, c.height).data.some((v) => v > 8); })()`)), `${f0}`);
+  await wave();
+  check("T11 ADR-035 · al volver el sonido, vuelven las olas", (await wave()).on > 50);
   // (Diamante, el vidrio por defecto, dibuja además la reacción líquida al ratón: aquí se elige la luz para ver solo las olas.)
   await bar("cover=1", { mediaArt: "cover", waves: "off", pointer: "light" });
   check("T11 olas desactivadas: sin lienzo ni lecturas", (await count(".nx-tb-waves")) === 0 && !(await calls()).includes("taskbar:levels"), `${await count(".nx-tb-waves")} · ${await read(`JSON.stringify({ ...document.documentElement.dataset })`)} · ${JSON.stringify(await calls())}`);
@@ -455,7 +466,7 @@ export async function taskbar(t) {
   // reproductor-v4 · NexDock elige la forma siguiente y conserva el centro del widget.
   await send({ t: "player-kind" }); await delay(400);
   const nk = await tbNow();
-  check("T13 NexDock pasa a la forma siguiente (Píldora, la inicial → Tarjeta) y conserva el centro del widget", nk.widgetKind === "card" && nk.playerWidget.x === 500 + (352 - 308) / 2 && nk.playerWidget.y === 300 + (80 - 392) / 2, JSON.stringify([nk.widgetKind, nk.playerWidget]));
+  check("T13 NexDock pasa a la forma siguiente (Píldora, la inicial → Tarjeta) y conserva el centro del widget", nk.widgetKind === "card" && nk.playerWidget.x === 500 + (316 - 212) / 2 && nk.playerWidget.y === 300 + (80 - 316) / 2, JSON.stringify([nk.widgetKind, nk.playerWidget]));
   await send({ t: "player-dock" }); await delay(400);
   check("T12 «Devolver a la barra» (o cerrar el widget) lo devuelve", (await tbNow()).playerPlace === "bar");
   await roomy({ playerPull: false });
@@ -505,6 +516,9 @@ export async function taskbar(t) {
   await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: gc.x, y: gc.y, pointerType: "mouse" }); await delay(250);
   const tile = await read(`+(document.querySelector(".nx-grid > *").style.scale || 1)`);
   check("T12 contenedor en Diamante: el canto se hunde hacia el puntero al pulsar y el icono bajo el ratón crece", rim > 30 && tile > 1.01, JSON.stringify({ rim, tile }));
+  await delay(1800);
+  const still = await read(`new Promise((ok) => { const own = window.requestAnimationFrame; let n = 0; window.requestAnimationFrame = (f) => (n++, own.call(window, f)); setTimeout(() => { window.requestAnimationFrame = own; ok(n); }, 1000); })`);
+  check("T12 ADR-035 · con el puntero quieto sobre un contenedor el vidrio se asienta y no pide fotogramas", still === 0 && (await read(`+(document.querySelector(".nx-grid > *").style.scale || 1)`)) > 1.01, `${still}`);
   await shot("contenedor-vidrio-liquido", "photo");
 
   // El widget: mismo reproductor en su vidrio, con olas arriba y abajo, arrastrable y (widgets-v2) con «Devolver a la

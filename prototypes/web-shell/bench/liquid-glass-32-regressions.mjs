@@ -75,33 +75,13 @@ export async function glass32(t) {
   await open(`floating=${G(1)}&n=12&${ui({}, { preset: "solid" })}`, 400, 288);
   check("M4 Solid no lleva profundidad ni canto", (await read(`getComputedStyle(document.documentElement).getPropertyValue("--nx-depth").trim()`)) === "none");
 
-  // ───────── M5 · Organizar › Contenedores: modo de tamaño y distribución ─────────
+  // ───────── M5 · ADR-032: los modos de tamaño y la distribución en columnas pasan a Mi espacio › Escritorio ─────────
+  // (la cuadrícula, «Organizar el escritorio» y «Deshacer» los prueba bench/cuadricula-regressions.mjs).
   await open("floating=organize", 520, 640, ".nx-organizer");
-  await click("#tab-space"); await click("#tab-containers");
-  await delay(350);
-  check("M5 sin solape con NexDock no hay aviso", (await count(".nx-warn")) === 0);
-  check("M5 el modo de tamaño se elige en Contenedores y se marca como inmediato", (await count('[aria-labelledby="nx-h-sizing"] [role="radio"]')) === 3 && (await count(".nx-immediate .nx-now")) >= 1);
-  await read(`[...document.querySelectorAll('[aria-labelledby="nx-h-sizing"] [role="radio"]')].find(b => b.textContent.includes("Adaptativo")).click()`);
-  await until(async () => (await calls()).includes("setUi"), "no se guardó el modo", 3000);
-  const savedLook = JSON.parse(await read(`window.__lg.ui().look || "{}"`));
-  check("M5 el modo se guarda en el documento de apariencia (sizing)", savedLook.sizing === "adaptive", JSON.stringify(savedLook.sizing));
-  await read(`[...document.querySelectorAll("button")].find(b => b.textContent.startsWith("Vista previa de la distribución")).click()`);
-  await until(async () => (await count(".nx-arrange-map")) === 1, "sin vista previa", 3000);
-  const map = await read(`({ after: document.querySelectorAll(".nx-arrange-map .after").length, locked: document.querySelectorAll(".nx-arrange-map .locked").length, before: document.querySelectorAll(".nx-arrange-map .before").length })`);
-  check("M5 la vista previa muestra antes, después y el contenedor bloqueado", map.after === 2 && map.locked === 1 && map.before === 3, JSON.stringify(map));
-  check("M5 la vista previa no mueve nada hasta aplicar", !(await calls()).includes("layout:arrange"));
+  await click("#tab-space"); await click("#tab-desk");
+  await until(async () => (await count(".nx-desk-map")) === 1, "sin mapa del escritorio", 3000);
+  check("M5 ya no hay modos Uniforme/Adaptativo/Personalizado ni «Igualar tamaños»", (await count('[aria-labelledby="nx-h-sizing"]')) === 0 && (await count('button[data-action="equalize"]')) === 0);
+  check("M5 el escritorio muestra los tres contenedores en su sitio", (await count(".nx-desk-map .piece")) === 3, String(await count(".nx-desk-map .piece")));
+  check("M5 abrir la pestaña no mueve nada", !(await calls()).includes("layout:arrange"));
   await shot("lg32-organizar-escritorio", "dark");
-  await read(`[...document.querySelectorAll("button")].find(b => b.textContent === "Aplicar distribución").click()`);
-  await until(async () => (await calls()).includes("layout:arrange"), "no se aplicó", 3000);
-  const moves = await read(`window.__lg.last.moves`);
-  check("M5 aplicar mueve solo los no bloqueados", moves.length === 2 && !moves.some((m) => m.id.endsWith("3")), JSON.stringify(moves));
-  // El deshacer sobrevive a cerrar el organizador (defecto encontrado en el piloto: sessionStorage es por ventana).
-  await open("floating=organize", 520, 640, ".nx-organizer");
-  await click("#tab-space"); await click("#tab-containers");
-  await delay(150);
-  check("M5 «Deshacer última distribución» sigue disponible al reabrir el organizador", await read(`!([...document.querySelectorAll("button")].find(b => b.textContent === "Deshacer última distribución")?.disabled ?? true)`));
-  await read(`[...document.querySelectorAll("button")].find(b => b.textContent === "Deshacer última distribución").click()`);
-  await delay(250);
-  const undo = await read(`window.__lg.last?.moves ?? []`);
-  check("M5 deshacer devuelve cada contenedor a su posición anterior", undo.length === 2 && undo.some((m) => m.x === 700 && m.y === 300) && undo.some((m) => m.x === 40 && m.y === 500), JSON.stringify(undo));
 }

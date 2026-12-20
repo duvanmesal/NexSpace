@@ -317,3 +317,17 @@ test("reproductor-v3: only Ónix and Diamante (liquid preset) get the liquid mou
   const n = lookTokens(effectiveLook({ ...DEFAULT_LOOK, preset: "liquid", glass: "aurora" }), { dark: true, material: "glass" }, "#7fd1c2");
   assert.equal(n.data.pointer, undefined);
 });
+
+test("ADR-032 · a document without a grid keeps its old sizing; a grid is normalised and survives a round trip", () => {
+  const old = normalizeLook(JSON.stringify({ v: 1, sizing: "adaptive" }));
+  assert.equal(old.grid, undefined, "no grid until the user (or the first-run card) saves one");
+  assert.equal(old.sizing, "adaptive");
+  const raw = { v: 1, sizing: "custom", grid: { snap: false, cell: "huge", free: "manual", freeCols: { M1: [9, 5] }, fit: ["a", 3, "b"], intro: "done", guide: true } };
+  const look = normalizeLook(JSON.stringify(raw));
+  assert.ok(look.grid);
+  assert.equal(look.grid.snap, false);
+  assert.equal(look.grid.cell, "normal", "unknown cell sizes fall back to Normales");
+  assert.deepEqual(look.grid.fit, ["a", "b"]);
+  assert.equal(normalizeLook(serializeLook(look)).grid?.cell, "normal");
+  assert.equal(normalizeLook(JSON.stringify({ v: 1, grid: "x" })).grid, undefined);
+});

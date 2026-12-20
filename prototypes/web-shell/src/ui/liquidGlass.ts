@@ -8,8 +8,10 @@
  * a press and trembles when it is released; the band it leaves behind is drawn as thicker glass (a meniscus). The
  * tiles near the pointer grow a little, as if seen through a drop (only `scale`, nothing moves in the layout).
  *
- * Only while the pointer is over the window or the water still moves; with reduced motion or high contrast, nothing.
+ * Only while the pointer moves over the window or the water still does, at 60 frames a second at most (ADR-035); with reduced motion or high contrast, nothing.
  */
+
+import { pacer } from "../engine/frames";
 
 const DX = 3;
 const DEEP = 9;
@@ -41,8 +43,9 @@ export function startLiquidGlass(): () => void {
   let ptr: { x: number; y: number } | null = null;
   let press = false;
   let release: { x: number; y: number } | null = null;
-  let raf = 0;
+  const pace = pacer();
   let last = performance.now();
+  let moved = 0;
   let lensed: HTMLElement[] = [];
 
   const unlens = () => {
@@ -56,13 +59,11 @@ export function startLiquidGlass(): () => void {
     unlens();
   };
   const wake = () => {
-    if (!raf) {
-      last = performance.now();
-      raf = requestAnimationFrame(frame);
-    }
+    if (pace.waiting) return;
+    last = performance.now();
+    pace.next(frame, 60);
   };
   const frame = (ms: number) => {
-    raf = 0;
     if (!on() || still()) return detach();
     const c = card();
     if (!c) return detach();
@@ -103,7 +104,9 @@ export function startLiquidGlass(): () => void {
       }
     }
     release = null;
-    let energy = 0;
+    let energy = 0, speed = 0;
+    // A hand at rest: the water calms down in about a second instead of seven, and then nothing needs drawing.
+    const calm = ptr && !press && ms - moved > 400 ? 6 : 1.6;
     const c2 = (210 * 210) / (DX * DX), sub = 4, h2 = dt / sub;
     for (const s of sides) {
       const H = s.h, V = s.v, n = H.length;
@@ -111,7 +114,7 @@ export function startLiquidGlass(): () => void {
         for (let i = 0; i < n; i++) {
           const l = H[i > 0 ? i - 1 : 0], rr = H[i < n - 1 ? i + 1 : n - 1];
           const ends = 10 * (1 - Math.min(1, Math.min(i, n - 1 - i) / 6));
-          let f = c2 * (l + rr - 2 * H[i]) - 9 * H[i] - (1.6 + ends) * V[i];
+          let f = c2 * (l + rr - 2 * H[i]) - 9 * H[i] - (calm + ends) * V[i];
           for (const p of s.f) {
             const g = Math.exp(-(((i * DX - p.u) / p.wd) ** 2));
             if (g > 0.01) f += 260 * g * (p.A - H[i]) - 18 * g * V[i];
@@ -120,7 +123,10 @@ export function startLiquidGlass(): () => void {
         }
         for (let i = 0; i < n; i++) H[i] = Math.min(DEEP, Math.max(-1, H[i] + V[i] * h2));
       }
-      for (let i = 0; i < n; i++) energy = Math.max(energy, Math.abs(H[i]), Math.abs(V[i]) / 40);
+      for (let i = 0; i < n; i++) {
+        energy = Math.max(energy, Math.abs(H[i]), Math.abs(V[i]) / 40);
+        speed = Math.max(speed, Math.abs(V[i]));
+      }
     }
 
     // ── Draw: the bent rim and the thicker glass it leaves at the edge.
@@ -179,12 +185,14 @@ export function startLiquidGlass(): () => void {
         el.style.scale = sc > 1.003 ? sc.toFixed(3) : "";
       }
     } else unlens();
-    if (energy > 0.05 || ptr) raf = requestAnimationFrame(frame);
+    // With the pointer at rest the glass settles in a shape: it stays drawn and the loop stops until the next move.
+    if (ptr ? speed > 1.2 || press || ms - moved < 400 : energy > 0.05) pace.next(frame, 60);
   };
 
   const move = (e: PointerEvent) => {
     if (!on()) return;
     ptr = { x: e.clientX, y: e.clientY };
+    moved = performance.now();
     wake();
   };
   const down = (e: PointerEvent) => {
@@ -210,7 +218,7 @@ export function startLiquidGlass(): () => void {
   document.documentElement.addEventListener("pointerleave", leave);
   addEventListener("blur", leave);
   return () => {
-    cancelAnimationFrame(raf);
+    pace.cancel();
     removeEventListener("pointermove", move);
     removeEventListener("pointerdown", down);
     removeEventListener("pointerup", up);

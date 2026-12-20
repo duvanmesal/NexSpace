@@ -261,6 +261,12 @@ function BarMenu({ run }: { run: (fn: () => Promise<unknown>, then?: boolean) =>
           </button>
         </li>
         <li role="none">
+          {/* ADR-032 · el modo organizar se abre también desde el clic derecho en NexDock. */}
+          <button type="button" role="menuitem" className="nx-dp-item" onClick={() => run(() => native("arrange"))}>
+            <LayoutGrid aria-hidden="true" /><span className="nx-dp-text">Organizar el escritorio…</span>
+          </button>
+        </li>
+        <li role="none">
           <button type="button" role="menuitem" className="nx-dp-item" onClick={() => open("look:simple")}>
             <Palette aria-hidden="true" /><span className="nx-dp-text">Apariencia…</span>
           </button>

@@ -16,6 +16,7 @@ public class ContainerGeometryTests
     public void ExpandedResizePersistsNewHeight()
     {
         Assert.Equal(420, ContainerGeometry.PersistedHeight(false, 420, 340));
-        Assert.Equal(220, ContainerGeometry.VisibleHeight(false, 80));
+        Assert.Equal(ContainerGeometry.MinimumExpandedHeight, ContainerGeometry.VisibleHeight(false, 80));
+        Assert.Equal(150, ContainerGeometry.MinimumExpandedHeight); // ADR-032 · 3 × 2 celdas compactas
     }
 }

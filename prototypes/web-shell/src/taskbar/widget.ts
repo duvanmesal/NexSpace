@@ -16,12 +16,14 @@ export const ROOM = 10;
 /** reproductor-v4 · glass of each form of the widget (logical px); its window adds ROOM on every side. */
 export const WIDGET_GLASS: Record<WidgetKind, { w: number; h: number; r: number }> = {
   // widgets-v2 · calmer corners (and «Portada», ex «Disco», is square now).
-  actual: { w: 372, h: 148, r: 18 },
-  pill: { w: 332, h: 60, r: 30 },
-  card: { w: 288, h: 372, r: 22 },
-  lyrics: { w: 448, h: 272, r: 22 },
-  disc: { w: 240, h: 240, r: 26 },
-  column: { w: 164, h: 440, r: 22 },
+  // ADR-032 · each form is a span of grid cells (zona 7 del mock aprobado): Actual 4 × 2, Píldora 3 × 1,
+  // Tarjeta 2 × 3, Letra 4 × 3, Portada 2 × 2, Columna 1 × 4. Píldora and Actual stay shorter than their span.
+  actual: { w: 400, h: 148, r: 18 },
+  pill: { w: 296, h: 60, r: 30 },
+  card: { w: 192, h: 296, r: 22 },
+  lyrics: { w: 400, h: 296, r: 22 },
+  disc: { w: 192, h: 192, r: 26 },
+  column: { w: 88, h: 400, r: 22 },
 };
 export const widgetSize = (kind: WidgetKind, lyrics = true) => {
   const g = WIDGET_GLASS[kind];

@@ -10,6 +10,7 @@ import { startLiquid } from "./ui/liquid";
 import { startLiquidGlass } from "./ui/liquidGlass";
 import { PlayerWidget } from "./taskbar/PlayerWidget";
 import { DeskWidget } from "./widgets/DeskWidget";
+import { ArrangeMode } from "./ArrangeMode";
 import { deskKindOf } from "./widgets/model";
 
 /**
@@ -23,7 +24,7 @@ export function Floating() {
     const releaseDrag = blockNativeDrag();
     const stopLiquid = startLiquid();
     // Ónix and Diamante: the containers' glass reacts to the mouse like a liquid (the bar and the widget do it themselves).
-    const stopGlass = role === "dock" || label === "player" || deskKindOf(label) ? () => {} : startLiquidGlass();
+    const stopGlass = role === "dock" || label === "player" || label === "arrange" || deskKindOf(label) ? () => {} : startLiquidGlass();
     return () => {
       releaseDrag();
       stopLiquid();
@@ -34,6 +35,8 @@ export function Floating() {
   if (label === "dockpanel") return <DockSurface />;
   if (label === "menu") return <MenuWindow />;
   if (label === "player") return <PlayerWidget />;
+  // ADR-032 · the organize mode over one monitor.
+  if (label === "arrange") return <ArrangeMode />;
   // widgets-v2 · the desktop widgets (Reloj, Temporizador, Equipo, Accesos, Nota).
   const desk = deskKindOf(label);
   if (desk) return <DeskWidget kind={desk} />;

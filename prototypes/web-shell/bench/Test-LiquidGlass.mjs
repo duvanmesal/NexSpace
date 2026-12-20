@@ -24,6 +24,7 @@ import { registros } from "./registros-regressions.mjs";
 import { estilosLogo } from "./estilos-logo-regressions.mjs";
 import { gifAdaptativo } from "./gif-adaptativo-regressions.mjs";
 import { widgetsV2 } from "./widgets-v2-regressions.mjs";
+import { cuadricula } from "./cuadricula-regressions.mjs";
 import { neon } from "./neon-regressions.mjs";
 import { liquido } from "./liquido-regressions.mjs";
 import { apariencia } from "./apariencia-regressions.mjs";
@@ -70,7 +71,7 @@ async function run(edge) {
     async function open(query, width = 386, height = 272, wait = "[data-tile], .nx-empty") {
       await viewport(width, height);
       await page.send("Page.navigate", { url: `http://127.0.0.1:${port}/bench/liquid-glass.html?${query}` });
-      await until(async () => (await read(`document.readyState`).catch(() => "")) === "complete", "No cargó la página.");
+      await until(async () => (await read(`document.readyState`).catch(() => "")) === "complete", "No cargó la página.", 90000); // la primera carga compila todo
       await until(() => read(`!!document.querySelector(${JSON.stringify(wait)})`).catch(() => false), `Sin ${wait} en ?${query}`);
       await delay(260);
     }
@@ -194,8 +195,8 @@ async function run(edge) {
     await click('button[aria-label="Opciones"]');
     await click('aside.choices [role="menuitem"]:nth-of-type(3)');
     const subMenu = await read(`document.querySelector("aside.choices")?.getAttribute("aria-label")`);
-    check("el menú ofrece Organizar y ordenar", subMenu === "Opciones del panel" || subMenu === "Organizar elementos", String(subMenu));
-    await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Organizar y ordenar"))?.click()`);
+    check("el menú ofrece Ordenar elementos", subMenu === "Opciones del panel" || subMenu === "Ordenar elementos", String(subMenu));
+    await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Ordenar elementos"))?.click()`);
     await delay(150);
     await shot("08-menu-organizar", "dark");
     await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Nombre (A–Z)"))?.click()`);
@@ -206,7 +207,7 @@ async function run(edge) {
     await click('.nx-sheet .nx-btn:not(.primary)');
     check("cancelar deja el orden intacto", (await names()).join() === before.join() && (await count(".nx-sheet")) === 0);
     await click('button[aria-label="Opciones"]');
-    await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Organizar y ordenar"))?.click()`);
+    await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Ordenar elementos"))?.click()`);
     await delay(100);
     await read(`[...document.querySelectorAll("aside.choices button")].find(b => b.textContent.includes("Nombre (A–Z)"))?.click()`);
     await until(() => read(`!!document.querySelector(".nx-sheet")`), "No apareció la vista previa.");
@@ -334,12 +335,9 @@ async function run(edge) {
     await delay(300);
     check("incluir ocultos añade sus referencias", (await read(`[...document.querySelectorAll(".nx-hit .nx-result-owner")].some(e => e.textContent.includes("Aplicaciones"))`)));
     await click("#tab-space"); await click("#tab-containers");
-    await shot("18-contenedores-tamanos", "dark");
-    await read(`document.querySelector('button[data-action="equalize"]').scrollIntoView({ block: "center" })`);
-    await delay(100);
-    await click('button[data-action="equalize"]');
     await delay(200);
-    check("«Igualar tamaños» invoca la distribución común", (await calls()).some((c) => c === "layout:standard"));
+    await shot("18-piezas", "dark");
+    check("Mi espacio › Piezas lista contenedores y widgets con su tamaño", (await read(`document.querySelectorAll(".nx-piece-row").length`)) >= 8);
     await click('[role="tab"][id="tab-look"]'); await delay(120); await click("#look-view-advanced");
     await shot("19-apariencia", "dark");
     // Apariencia 3.1: los cambios van a un borrador y se guardan con «Aplicar».
@@ -378,6 +376,7 @@ async function run(edge) {
     if (want("estilosLogo")) await estilosLogo({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G });
     if (want("gifAdaptativo")) await gifAdaptativo({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G });
     if (want("widgetsV2")) await widgetsV2({ page, read, rect, click, count, open, check, delay, until, calls, key, type, shot, G });
+    if (want("cuadricula")) await cuadricula({ page, read, rect, click, count, open, check, delay, until, calls, key, type, shot, G });
     if (want("bienvenida")) await bienvenida({ page, read, rect, click, count, open, check, delay, until, calls, key, shot, G });
     if (want("neon")) await neon({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });
     if (want("liquido")) await liquido({ page, read, rect, click, count, open, check, delay, until, calls, shot, G, text });

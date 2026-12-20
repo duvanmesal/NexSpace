@@ -358,7 +358,7 @@ html[data-min][data-material="native"] .nx-calm.nx-card.glass:not(.nx-taskbar) {
 .nx-pw-art {
   position: relative;
   flex: none;
-  height: 236px;
+  height: 168px; /* ADR-032 · Tarjeta 2 × 3 (192 × 296): la portada cuadrada arriba */
   overflow: hidden;
   border-radius: 14px;
 }
@@ -380,17 +380,25 @@ html[data-min][data-material="native"] .nx-calm.nx-card.glass:not(.nx-taskbar) {
   color: #fff;
 }
 .nx-pw[data-kind="card"] .nx-cw-t {
-  padding: 14px 6px 0;
+  padding: 11px 4px 0;
 }
 .nx-pw[data-kind="card"] .nx-cw-t b {
-  font-size: 15px;
+  font-size: 13.5px;
 }
 .nx-pw[data-kind="card"] .nx-cw-t span {
   margin-top: 1px;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 .nx-pw[data-kind="card"] .nx-ly {
-  padding: 12px 6px 0;
+  padding: 8px 4px 0;
+  min-height: 0;
+  flex: 1;
+}
+.nx-pw[data-kind="card"] .nx-ly-ln {
+  font-size: 12px;
+}
+.nx-pw[data-kind="card"] .nx-pw-art .nx-cw-ctl {
+  gap: 4px;
 }
 
 /* Letra 448 × 272 */
@@ -481,48 +489,58 @@ html[data-min][data-material="native"] .nx-calm.nx-card.glass:not(.nx-taskbar) {
   height: 26px;
 }
 
-/* Columna 164 × 440 */
+/* Columna 1 × 4 (88 × 400): estrecha y alta. Portada, título en tres líneas, controles uno bajo otro y la letra. */
 .nx-pw[data-kind="column"] {
   --cw-r: 22px;
   display: flex;
   flex-direction: column;
-  padding: 12px 12px 0;
+  align-items: center;
+  padding: 12px 10px 0;
 }
 .nx-pw[data-kind="column"] .nx-cw-cov {
-  width: 140px;
-  height: 140px;
+  width: 64px;
+  height: 64px;
   border-radius: 12px;
 }
 .nx-pw[data-kind="column"] .nx-cw-t {
-  padding: 12px 2px 0;
+  align-self: stretch;
+  padding: 10px 0 0;
+  text-align: center;
 }
 .nx-pw[data-kind="column"] .nx-cw-t b {
-  font-size: 13.5px;
+  font-size: 12px;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 .nx-pw[data-kind="column"] .nx-cw-t span {
-  font-size: 12px;
+  font-size: 11px;
 }
 .nx-pw[data-kind="column"] .nx-cw-ctl {
+  flex-direction: column;
   justify-content: center;
   height: 0;
   margin: 6px 0 -6px;
   overflow: visible;
 }
 .nx-pw[data-kind="column"]:is(:hover, :focus-within) .nx-cw-ctl {
-  height: 30px;
+  height: 96px;
   margin: 8px 0 0;
 }
 .nx-pw[data-kind="column"] .nx-ly {
   flex: 1;
-  margin: 14px 0 12px;
-  padding: 0 2px;
+  align-self: stretch;
+  margin: 12px 0 12px;
+  padding: 0;
+  text-align: center;
 }
 .nx-pw[data-kind="column"] .nx-ly-ln {
-  font-size: 12.5px;
-  padding: 4px 0;
+  font-size: 11px;
+  padding: 3px 0;
 }
 .nx-pw[data-kind="column"] .nx-ly-ln[data-at="now"] {
-  font-size: 13.5px;
+  font-size: 12px;
 }
 
 /* «Mover con el teclado»: una pista breve sobre el widget. */
@@ -540,175 +558,585 @@ html[data-min][data-material="native"] .nx-calm.nx-card.glass:not(.nx-taskbar) {
   pointer-events: none;
 }
 
-/* ══ Widgets del escritorio ══ */
+/* ══ Widgets del escritorio · ADR-034 «la luz es el dato» (aprobado 2026-12-18) ══
+ * Lo único que brilla es el dato de cada widget: `--luz` es el acento del estilo y `--luz2` su segundo color. El
+ * vidrio, el filo y la tinta siguen siendo los del estilo; su ola decorativa deja el sitio a la que informa.
+ * Las medidas salen del contenedor (`cqw`/`cqh`): celdas compactas o amplias, y dentro de un organizador. */
+.nx-app[class*="role-widget-"] #root {
+  container-type: size;
+}
 .nx-dw {
+  --luz: var(--cw-ac);
+  --luz2: var(--cw-ac);
+  --aviso: #ffb454;
   cursor: grab;
   touch-action: none;
 }
 .nx-dw:active {
   cursor: grabbing;
 }
-
-/* Reloj */
-.nx-dw[data-kind="clock"] {
-  flex-direction: column;
-  justify-content: center;
-  padding: 18px 22px;
+html[data-neon] .nx-dw {
+  --luz2: #a77bff;
+  --ng-pliegue: linear-gradient(transparent, transparent);
+  --ng-aurora: linear-gradient(transparent, transparent);
 }
-.nx-dw-time {
-  font-size: 46px;
+html[data-neon="aurora"] .nx-dw {
+  --luz2: #ff7fd8;
+}
+html[data-wall="on"] .nx-dw {
+  --luz2: var(--ad-accent2, var(--cw-ac));
+}
+html[data-theme="light"] .nx-dw {
+  --aviso: #9a5200;
+}
+.nx-dw > :not(.nx-dw-fx, .nx-dw-tide, .nx-cw-tip, .nx-dw-grip, .nx-sr, aside) {
+  position: relative;
+  z-index: 1;
+}
+.nx-dw .nx-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.nx-dw-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.nx-dw-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.nx-dw-trail {
+  fill: none;
+  stroke: var(--cw-ink);
+  stroke-opacity: 0.2;
+  stroke-width: 1.5;
+}
+.nx-dw-dot {
+  fill: var(--luz);
+}
+.nx-dw-halo {
+  fill: var(--luz);
+  fill-opacity: 0.25;
+}
+.nx-dw-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+/* Los números grandes y su unidad, en segundo plano */
+.nx-dw :is(.nx-dw-time, .nx-dw-count, .nx-dw-num) {
   font-weight: 300;
   line-height: 1;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.nx-dw-date {
-  margin-top: 10px;
-  font-size: 13px;
+.nx-dw :is(.nx-dw-time, .nx-dw-num) small {
+  margin-left: 0.22em;
+  font-size: max(0.34em, 11px);
+  font-weight: 400;
+  letter-spacing: 0;
   color: var(--cw-ink2);
 }
-
-/* Temporizador de enfoque */
-.nx-dw[data-kind="timer"] {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 15px 18px; /* el filo de 1 px del vidrio del estilo cuenta dentro */
+.nx-dw-date {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--cw-ink2);
 }
-.nx-dw-ring {
-  position: relative;
+.nx-dw-btn {
+  display: grid;
   flex: none;
-  width: 74px;
-  height: 74px;
+  place-items: center;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 10px;
   background: none;
   color: var(--cw-ink);
   cursor: pointer;
 }
-.nx-dw-ring svg {
-  width: 74px;
-  height: 74px;
-  transform: rotate(-90deg);
+.nx-dw-btn svg {
+  width: 16px;
+  height: 16px;
 }
-.nx-dw-ring circle {
-  fill: none;
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-.nx-dw-ring circle:first-child {
-  stroke: color-mix(in srgb, var(--cw-ink) 10%, transparent);
-}
-.nx-dw-ring circle + circle {
-  stroke: var(--cw-ac);
-  transition: stroke-dashoffset 900ms linear;
-}
-.nx-dw-ring > span {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  opacity: 0;
-  transition: opacity var(--nx-dur, 180ms) ease;
-}
-.nx-dw-ring > span svg {
-  width: 20px;
-  height: 20px;
-  transform: none;
+.nx-dw-go svg {
   fill: currentColor;
   stroke-width: 0;
 }
-.nx-calm:is(:hover, :focus-within) .nx-dw-ring > span,
-.nx-dw-ring:focus-visible > span {
+.nx-app .nx-dw.nx-dw .nx-dw-btn:hover {
+  background: var(--cw-hot);
+}
+.nx-dw :is(button, input):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--cw-ac) 90%, transparent);
+  outline-offset: -2px;
+}
+
+/* ── Reloj ── */
+.nx-dw[data-kind="clock"] {
+  align-items: center;
+  padding: 0 22px;
+}
+.nx-dw-time {
+  font-size: clamp(20px, min(9cqw, 41cqh), 40px);
+}
+.nx-dw[data-kind="clock"] .nx-dw-stack {
+  gap: 5px;
+}
+.nx-dw[data-kind="clock"][data-size="2x1"] {
+  padding: 0 17px;
+}
+.nx-dw[data-size="2x1"] .nx-dw-time {
+  font-size: clamp(20px, min(18cqw, 39cqh), 38px);
+}
+.nx-dw[data-kind="clock"]:is([data-size="4x2"], [data-size="4x3"]) {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 23px 23px 14px;
+}
+.nx-dw-chead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nx-dw-chead .nx-dw-date {
+  padding-top: 6px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: end;
+}
+.nx-dw[data-size="4x2"] .nx-dw-time {
+  font-size: clamp(30px, min(16cqw, 34cqh), 72px);
+}
+.nx-dw[data-size="4x3"] .nx-dw-time {
+  font-size: clamp(28px, 10.5cqw, 46px);
+}
+.nx-dw-dial {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.nx-dw[data-kind="clock"][data-size="2x2"] {
+  padding: 0;
+}
+.nx-dw-dial line {
+  stroke: var(--cw-ink);
+  stroke-linecap: round;
+}
+.nx-dw-dial .nx-dw-mark {
+  stroke-width: 1.5;
+  stroke-opacity: 0.34;
+}
+.nx-dw-dial .nx-dw-mark[data-main] {
+  stroke-width: 2;
+  stroke-opacity: 0.9;
+}
+.nx-dw-dial .nx-dw-hour {
+  stroke-width: 5;
+}
+.nx-dw-dial .nx-dw-minute {
+  stroke: var(--luz);
+  stroke-width: 3;
+}
+.nx-dw-dial .nx-dw-pin,
+.nx-dw-dial text {
+  fill: var(--cw-ink);
+}
+.nx-dw-dial text {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nx-dw-month {
+  flex: 1;
+  width: calc(100% + 12px);
+  min-height: 0;
+  margin: 12px -6px 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.nx-dw-month :is(th, td) {
+  padding: 0;
+  vertical-align: middle;
+}
+.nx-dw-month th {
+  height: 18px;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--cw-ink2);
+}
+.nx-dw-month td[data-weekend] {
+  color: var(--cw-ink2);
+}
+.nx-dw-month [aria-current] span {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--luz);
+  font-weight: 640;
+  color: #07131c;
+}
+html[data-theme="light"] .nx-dw-month [aria-current] span {
+  color: #fff;
+}
+
+/* ── Temporizador ── */
+.nx-dw[data-kind="timer"] {
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px 0 20px;
+}
+.nx-dw-count {
+  font-size: clamp(22px, min(9cqw, 41cqh), 42px);
+  transition: opacity var(--nx-dur, 180ms) ease;
+}
+.nx-calm .nx-dw-count {
+  font-weight: 350;
+}
+.nx-dw-count[data-paused] {
+  opacity: 0.72;
+}
+.nx-dw[data-kind="timer"] .nx-dw-stack {
+  gap: 4px;
+}
+.nx-dw .nx-dw-task {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 1px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--cw-ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  user-select: text;
+}
+.nx-dw[data-kind="timer"] .nx-dw-task {
+  margin: 0 -4px;
+}
+.nx-dw input.nx-dw-task {
+  cursor: text;
+  caret-color: var(--luz);
+}
+.nx-dw input.nx-dw-task:hover {
+  background: var(--cw-hot);
+}
+.nx-dw-task::placeholder {
+  color: var(--cw-ink);
+  opacity: 0.8;
+}
+.nx-dw-rounds {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+}
+.nx-dw-rounds i {
+  width: 12px;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--cw-ink) 22%, transparent);
+}
+.nx-dw-rounds i[data-at="done"] {
+  background: var(--cw-ink);
+}
+.nx-dw-rounds i[data-at="now"] {
+  width: 22px;
+  background: color-mix(in srgb, var(--cw-ink) 62%, transparent);
+}
+.nx-dw-choose {
+  display: flex;
+  flex: none;
+  gap: 3px;
+}
+.nx-dw-choose button {
+  min-width: 34px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--cw-ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.nx-app .nx-dw.nx-dw .nx-dw-choose button:hover {
+  background: var(--cw-hot);
+}
+.nx-app .nx-dw.nx-dw .nx-dw-choose button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--cw-ink) 16%, transparent);
+  font-weight: 640;
+}
+.nx-dw[data-kind="timer"][data-size="2x1"] {
+  gap: 6px;
+  padding: 0 10px 0 17px;
+}
+.nx-dw[data-kind="timer"][data-size="2x1"] .nx-dw-count {
+  font-size: clamp(20px, min(17cqw, 37cqh), 36px);
+}
+.nx-dw[data-kind="timer"][data-size="2x1"] .nx-dw-stack {
+  gap: 9px;
+}
+.nx-dw[data-kind="timer"][data-size="2x2"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 16px 17px 12px;
+}
+.nx-dw[data-size="2x2"] .nx-dw-task {
+  width: calc(100% + 8px);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.nx-dw[data-kind="timer"][data-size="2x2"] .nx-dw-count {
+  margin: auto 0;
+  font-size: clamp(34px, min(25cqw, 27cqh), 60px);
+}
+.nx-dw-low {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  margin: 0 -7px;
+}
+.nx-dw-low .nx-dw-rounds {
+  margin-left: 7px;
+}
+.nx-dw-low .nx-dw-ctl {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
+  opacity: 0;
+}
+.nx-dw-low :is(.nx-dw-rounds, .nx-dw-ctl) {
+  transition: opacity var(--nx-dur, 180ms) ease;
+}
+.nx-dw:is(:hover, :focus-within) .nx-dw-low .nx-dw-rounds {
+  opacity: 0;
+}
+.nx-dw:is(:hover, :focus-within) .nx-dw-low .nx-dw-ctl {
   opacity: 1;
 }
-.nx-dw-ring:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--cw-ac) 90%, transparent);
-  outline-offset: 2px;
+/* El agua: el nivel mueve `.nx-dw-tide` y la ola, cada capa (Tide, en faces.tsx, a 8 pasos por segundo). */
+.nx-dw-tide {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: transform var(--nx-dur-slow, 300ms) ease-out;
 }
-.nx-dw-left b {
-  display: block;
-  font-size: 26px;
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
+.nx-dw-wave {
+  position: absolute;
+  top: 0;
+  left: 0;
 }
-.nx-dw-left span {
-  font-size: 12.5px;
-  color: var(--cw-ink2);
+.nx-dw-wave[data-back] {
+  top: 0;
+  left: 7px;
+  opacity: 0.45;
+}
+.nx-dw-tide[data-tall] .nx-dw-wave[data-back] {
+  top: -7px;
+  left: 0;
+}
+.nx-dw-crest {
+  fill: none;
+  stroke: var(--luz);
+  stroke-width: 1.5;
+  stroke-opacity: 0.9;
+}
+/* En marcha el nivel cambia cada segundo menos de 1 px: una transición solo tendría la pantalla despierta. */
+.nx-dw-tide[data-flowing] {
+  transition: none;
 }
 
-/* Equipo */
+/* ── Equipo ── */
 .nx-dw[data-kind="stats"] {
-  display: flex;
   flex-direction: column;
-  gap: 13px;
-  padding: 16px 18px;
+  padding: 16px 20px;
 }
-.nx-dw-row {
-  display: grid;
-  grid-template-columns: 18px 1fr auto;
-  align-items: center;
-  column-gap: 10px;
-  row-gap: 6px;
+.nx-dw dl,
+.nx-dw dd {
+  margin: 0;
 }
-.nx-dw-row > svg {
-  width: 15px;
-  height: 15px;
+.nx-dw-state {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+.nx-dw-state b {
+  flex: none;
+}
+.nx-dw-state span {
+  font-size: 12px;
   color: var(--cw-ink2);
 }
-.nx-dw-row .nx-dw-v {
+.nx-dw-trio {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 1.3fr;
+  column-gap: 12px;
+}
+.nx-dw-state + .nx-dw-trio {
+  margin-top: 15px;
+}
+.nx-dw-trio > div {
+  min-width: 0;
+}
+.nx-dw[data-kind="stats"] dt {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--cw-ink2);
+}
+.nx-dw-trio dd:not(.nx-dw-bar) {
+  margin-top: 2px;
+  font-size: clamp(15px, 4.8cqw, 19px);
+  line-height: 24px;
+  letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nx-dw-trio small {
+  font-size: clamp(10.5px, 3cqw, 12px);
+  letter-spacing: 0;
+  color: var(--cw-ink2);
+}
+.nx-dw[data-kind="stats"][data-size="4x1"] {
+  justify-content: center;
+  padding: 0 20px;
+}
+.nx-dw[data-size="4x1"] .nx-dw-trio {
+  grid-template-columns: repeat(3, 1fr);
+  column-gap: 24px;
+}
+.nx-dw[data-size="4x1"] .nx-dw-trio dd:not(.nx-dw-bar) {
+  margin-top: 0;
+  line-height: 23px;
 }
 .nx-dw-bar {
-  position: relative;
-  grid-column: 2 / 4;
   height: 3px;
+  margin-top: 5px;
   overflow: hidden;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--cw-ink) 10%, transparent);
+  background: color-mix(in srgb, var(--cw-ink) 16%, transparent);
 }
 .nx-dw-bar i {
-  position: absolute;
-  inset: 0 auto 0 0;
+  display: block;
+  height: 100%;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--cw-ac) 90%, transparent);
-  transition: width 600ms ease;
+  background: var(--luz);
+  transform-origin: left;
+  transition: transform var(--nx-dur-slow, 300ms) ease;
+}
+.nx-dw-cpu {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nx-dw[data-kind="stats"][data-size="2x2"] {
+  padding: 18px 17px;
+}
+.nx-dw-cpu .nx-dw-stack {
+  gap: 5px;
+}
+.nx-dw-num {
+  font-size: clamp(28px, 20cqw, 46px);
+}
+.nx-dw-cpu dl {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  text-align: end;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.nx-dw b[data-warn],
+.nx-dw [data-warn] :is(dd, .nx-dw-num) {
+  color: var(--aviso);
+}
+.nx-dw [data-warn] .nx-dw-bar i {
+  background: var(--aviso);
 }
 
-/* Accesos */
+/* ── Accesos ── */
 .nx-dw[data-kind="links"] {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  grid-auto-rows: 74px;
-  align-content: start;
-  gap: 4px;
-  padding: 14px;
+  gap: 6px;
+  padding: 11px;
 }
-.nx-dw-link {
+.nx-dw[data-kind="links"][data-size="4x3"] {
+  flex-direction: column;
+}
+.nx-dw-links {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+}
+.nx-dw[data-size="4x2"] .nx-dw-links[data-hero] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.nx-dw[data-size="4x2"] .nx-dw-links {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.nx-dw[data-size="4x3"] .nx-dw-links {
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+}
+.nx-dw[data-size="4x3"] .nx-dw-links[data-hero] {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+.nx-dw .nx-dw-link {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-width: 0;
-  padding: 8px 2px 6px;
+  padding: 4px 2px;
   border: 0;
   border-radius: 12px;
   background: none;
   color: inherit;
   font: inherit;
   font-size: 11.5px;
+  line-height: 14px;
   cursor: pointer;
 }
-.nx-dw-link:is(:hover, :focus-visible) {
+.nx-app .nx-dw.nx-dw .nx-dw-link:is(:hover, :focus-visible) {
   background: var(--cw-hot);
 }
-.nx-dw-link:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--cw-ac) 90%, transparent);
-  outline-offset: -2px;
-}
-.nx-dw-link > span:last-child {
+.nx-dw-label {
   max-width: 100%;
 }
 .nx-dw-ico {
@@ -716,85 +1144,324 @@ html[data-min][data-material="native"] .nx-calm.nx-card.glass:not(.nx-taskbar) {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--cw-ink) 7%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cw-ink) 6%, transparent);
   color: var(--cw-ink2);
 }
-.nx-dw-ico img {
-  width: 26px;
-  height: 26px;
+.nx-dw-ico :is(img, svg) {
+  width: 100%;
+  height: 100%;
   object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.28));
 }
 .nx-dw-ico svg {
-  width: 19px;
-  height: 19px;
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.5;
 }
 .nx-dw-link[data-missing] .nx-dw-ico {
   opacity: 0.45;
 }
+/* «Seguir donde estabas» */
+.nx-app .nx-dw .nx-dw-hero {
+  flex: 0 0 33cqw;
+  align-items: flex-start;
+  justify-content: space-between;
+  max-width: 140px;
+  padding: 12px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--luz) 26%, transparent), color-mix(in srgb, var(--luz2) 14%, transparent));
+  text-align: start;
+}
+.nx-app .nx-dw.nx-dw .nx-dw-hero:is(:hover, :focus-visible) {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--luz) 36%, transparent), color-mix(in srgb, var(--luz2) 22%, transparent));
+}
+.nx-dw-hero .nx-dw-ico {
+  width: 48px;
+  height: 48px;
+}
+.nx-dw-last {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  line-height: 17px;
+  color: var(--cw-ink2);
+}
+.nx-dw-last b {
+  font-size: 13px;
+  color: var(--cw-ink);
+}
+.nx-dw[data-size="4x3"] .nx-dw-hero {
+  flex: 0 0 74px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 14px;
+  max-width: none;
+  padding: 0 14px;
+}
+/* Tira y columna: solo iconos; el nombre aparece al acercarse */
+.nx-dw[data-kind="links"]:is([data-size="4x1"], [data-size="1x4"]) {
+  padding: 7px 11px;
+}
+.nx-dw[data-size="4x1"] .nx-dw-links {
+  grid-template: minmax(0, 1fr) / repeat(6, minmax(0, 1fr));
+}
+.nx-dw[data-kind="links"][data-size="1x4"] {
+  padding: 10px 7px;
+}
+.nx-dw[data-size="1x4"] .nx-dw-links {
+  grid-template: repeat(5, minmax(0, 1fr)) / minmax(0, 1fr);
+}
+.nx-dw:is([data-size="4x1"], [data-size="1x4"]) .nx-dw-ico {
+  width: 42px;
+  height: 42px;
+  transition: transform var(--nx-dur-fast, 110ms) ease;
+}
+.nx-dw:is([data-size="4x1"], [data-size="1x4"]) .nx-dw-label {
+  position: absolute;
+  inset: auto 3px 4px;
+  opacity: 0;
+  text-align: center;
+  transition: opacity var(--nx-dur-fast, 110ms) ease;
+}
+.nx-dw:is([data-size="4x1"], [data-size="1x4"]) .nx-dw-link:is(:hover, :focus-visible) .nx-dw-ico {
+  transform: translateY(-8px) scale(0.8);
+}
+.nx-dw:is([data-size="4x1"], [data-size="1x4"]) .nx-dw-link:is(:hover, :focus-visible) .nx-dw-label {
+  opacity: 1;
+}
+.nx-dw-link[data-last]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--luz);
+}
+.nx-dw-link[data-last]:is(:hover, :focus-visible)::after {
+  opacity: 0;
+}
 .nx-dw-empty {
-  grid-column: 1 / -1;
   align-self: center;
-  margin: 0;
-  padding: 18px 8px;
+  margin: 0 auto;
+  padding: 8px;
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--cw-ink2);
   text-align: center;
 }
 
-/* Nota rápida */
+/* ── Nota rápida ── */
 .nx-dw[data-kind="note"] {
-  display: flex;
   flex-direction: column;
-  padding: 14px 18px 12px;
+  padding: 16px 10px 6px 19px;
   cursor: default;
+}
+.nx-dw[data-kind="note"][data-size="2x2"] {
+  padding: 15px 8px 6px 17px;
 }
 .nx-dw-grip {
   position: absolute;
   inset: 0 0 auto 0;
+  z-index: 2;
   height: 14px;
   cursor: grab;
 }
-.nx-dw-text {
+.nx-dw :is(.nx-dw-text, .nx-dw-read) {
   flex: 1;
+  box-sizing: border-box;
   width: 100%;
+  min-height: 0;
   margin: 0;
-  padding: 2px 0;
+  padding: 0 8px 0 0;
+  overflow: hidden auto;
   border: 0;
   outline: none;
-  resize: none;
   background: none;
   color: var(--cw-ink);
   font: inherit;
   font-size: 13.5px;
-  line-height: 1.6;
-  caret-color: var(--cw-ac);
+  line-height: 21px;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--cw-ink) 26%, transparent) transparent;
+}
+.nx-dw-text {
+  resize: none;
+  caret-color: var(--luz);
   user-select: text;
 }
 .nx-dw-text::placeholder {
-  color: var(--cw-ink3);
+  color: var(--cw-ink2);
+}
+.nx-dw :is(.nx-dw-text, .nx-dw-read)[data-large] {
+  font-size: 21px;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+}
+.nx-dw-read {
+  cursor: text;
+}
+.nx-dw-read[data-large] {
+  text-wrap: balance;
+}
+.nx-dw-read > b {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 16px;
+  line-height: 22px;
+}
+.nx-dw-read > p {
+  margin: 0;
+}
+.nx-dw-gap {
+  height: 9px;
+}
+.nx-dw-read > b + .nx-dw-gap {
+  display: none;
+}
+.nx-dw-todo {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.nx-dw-todo button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  margin: 0 0 0 -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--cw-ink);
+  cursor: pointer;
+}
+.nx-dw-todo i {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--luz);
+  border-radius: 6px;
+}
+.nx-dw-todo button:hover i {
+  background: color-mix(in srgb, var(--luz) 24%, transparent);
+}
+.nx-dw-todo[data-done] {
+  color: var(--cw-ink2);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.nx-dw-todo[data-done] i {
+  border: 0;
+  background: color-mix(in srgb, var(--cw-ink) 18%, transparent);
+}
+.nx-dw-todo i svg {
+  width: 11px;
+  height: 11px;
+  stroke-width: 3;
+}
+/* Para el teclado y los lectores: «Editar la nota» solo se ve con el foco. */
+.nx-dw .nx-dw-edit {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--cw-t1) 94%, transparent);
+  color: var(--cw-ink);
+  font: inherit;
+  font-size: 12px;
+}
+.nx-dw-edit:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
 }
 .nx-dw-foot {
-  font-size: 11.5px;
-  color: var(--cw-ink3);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  font-size: 12px;
+  color: var(--cw-ink2);
+}
+.nx-dw-pages {
+  display: flex;
+  flex: none;
+  margin-left: -5px;
+}
+.nx-dw-pages button {
+  display: grid;
+  place-items: center;
+  min-width: 14px;
+  height: 24px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+}
+.nx-dw-pages i {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--cw-ink) 40%, transparent);
+}
+.nx-dw-pages button:hover i {
+  background: var(--cw-ink);
+}
+.nx-dw-pages [aria-current] i {
+  width: 16px;
+  background: var(--cw-ink);
+}
+.nx-dw-hint {
+  min-width: 0;
+  line-height: 15px;
+}
+.nx-dw :is(.nx-dw-saved, .nx-dw-add) {
+  opacity: 0;
+  transition: opacity var(--nx-dur, 180ms) ease;
+}
+.nx-dw:is(:hover, :focus-within) :is(.nx-dw-saved, .nx-dw-add) {
+  opacity: 1;
+}
+.nx-dw-add {
+  margin-left: auto;
+}
+.nx-dw[data-size="2x2"] .nx-dw-pages ~ .nx-dw-saved {
+  display: none;
+}
+.nx-dw-gone button {
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--cw-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /* ── Accesibilidad ── */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .nx-cw-ctl,
   :root:not([data-motion="full"]) .nx-calm .nx-ly-times,
-  :root:not([data-motion="full"]) .nx-dw-ring circle + circle,
-  :root:not([data-motion="full"]) .nx-dw-bar i,
+  :root:not([data-motion="full"]) .nx-dw :is(.nx-dw-count, .nx-dw-rounds, .nx-dw-ctl, .nx-dw-tide, .nx-dw-bar i, .nx-dw-ico, .nx-dw-label, .nx-dw-saved, .nx-dw-add),
   :root:not([data-motion="full"]) .nx-pw[data-kind="pill"] .nx-cw-t {
     transition: none;
   }
 }
 :root[data-motion="reduced"] .nx-cw-ctl,
 :root[data-motion="reduced"] .nx-calm .nx-ly-times,
-:root[data-motion="reduced"] .nx-dw-ring circle + circle,
-:root[data-motion="reduced"] .nx-dw-bar i,
+:root[data-motion="reduced"] .nx-dw :is(.nx-dw-count, .nx-dw-rounds, .nx-dw-ctl, .nx-dw-tide, .nx-dw-bar i, .nx-dw-ico, .nx-dw-label, .nx-dw-saved, .nx-dw-add),
 :root[data-motion="reduced"] .nx-pw[data-kind="pill"] .nx-cw-t {
   transition: none;
 }
@@ -808,21 +1475,47 @@ html[data-min][data-material="native"] .nx-calm.nx-card.glass:not(.nx-taskbar) {
   .nx-calm:focus-visible {
     outline: 2px solid Highlight;
   }
+  .nx-dw {
+    --luz: Highlight;
+    --luz2: Highlight;
+    --aviso: CanvasText;
+    --cw-ink: CanvasText;
+    --cw-ink2: CanvasText;
+  }
   .nx-cw-ctl {
     opacity: 1;
     transform: none;
   }
   .nx-cw-ctl button,
-  .nx-dw-link,
-  .nx-dw-ring {
+  .nx-dw button {
     color: ButtonText;
   }
   .nx-cw-dim,
-  .nx-cw-faint,
-  .nx-dw-date,
-  .nx-dw-left span,
-  .nx-dw-foot {
+  .nx-cw-faint {
     color: CanvasText;
+  }
+  /* El agua pasa a ser solo su línea: los números se leen sobre el fondo del sistema. */
+  .nx-dw-wave path:not(.nx-dw-crest),
+  .nx-dw-fx path[fill^="url"] {
+    fill: none;
+  }
+  .nx-dw-choose [aria-pressed="true"],
+  .nx-dw-hero {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+  .nx-dw-rounds i,
+  .nx-dw-pages i {
+    border: 1px solid CanvasText;
+  }
+  .nx-dw-rounds i[data-at],
+  .nx-dw-pages [aria-current] i,
+  .nx-dw-month [aria-current] span {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .nx-dw-month [aria-current] span {
+    color: HighlightText;
   }
   .nx-dw-bar,
   .nx-calm .nx-ly-track {
@@ -832,16 +1525,18 @@ html[data-min][data-material="native"] .nx-calm.nx-card.glass:not(.nx-taskbar) {
   .nx-dw-bar i,
   .nx-calm .nx-ly-track i {
     background: Highlight;
+    forced-color-adjust: none;
   }
-  .nx-dw-ring circle + circle {
-    stroke: Highlight;
+  .nx-dw-link[data-last]::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  .nx-dw :is(.nx-dw-saved, .nx-dw-add) {
+    opacity: 1;
   }
   .nx-pw-art .nx-cw-ctl,
   .nx-pw[data-kind="disc"] .nx-cw-ctl,
   .nx-pw-scrim {
     background: Canvas;
-  }
-  .nx-dw-text {
-    color: CanvasText;
   }
 }

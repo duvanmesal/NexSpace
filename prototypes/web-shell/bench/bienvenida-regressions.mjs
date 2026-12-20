@@ -118,7 +118,7 @@ export async function bienvenida(t) {
     if (i === 8) await shot("w4-recorrido-nexdock", "busy");
     if (i < 9) await push("Siguiente");
   }
-  check("W4 recorre los diez pasos", seen.join() === "Contenedores,Añadir archivos y carpetas,Abrir y seleccionar,Tamaño y orden,Categorías,Perfiles,Búsqueda,Apariencia,NexDock clásico,Ajustes", seen.join());
+  check("W4 recorre los diez pasos", seen.join() === "Contenedores,Añadir archivos y carpetas,Abrir y seleccionar,Cuadrícula y tamaño,Categorías,Perfiles,Búsqueda,Apariencia,NexDock clásico,Ajustes", seen.join());
   await push("Anterior");
   check("W4 «Anterior» vuelve", (await title()) === "NexDock clásico");
   await push("Siguiente");

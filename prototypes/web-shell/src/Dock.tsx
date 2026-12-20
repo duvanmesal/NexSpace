@@ -1,6 +1,6 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { Search, Settings2 } from "lucide-react";
-import { DEFAULT_UI, native, request, type Manifest, type Ui } from "./bridge";
+import { DEFAULT_UI, native, quiet, request, type Manifest, type Ui } from "./bridge";
 import { systemDark, useAppearance } from "./ui/appearance";
 import { Button, useShell } from "./ui/primitives";
 import { matchesShortcut } from "./engine/text";
@@ -54,8 +54,22 @@ export function Dock() {
   // First start of a new library: the manager window shows the welcome. NexDock stays usable meanwhile.
   const welcome = !!data && normalizeLook(ui.look, ui).welcome !== undefined;
   useEffect(() => {
-    if (welcome) sh.run(() => native("organize"));
+    if (welcome && !quiet) sh.run(() => native("organize"));
   }, [welcome]);
+  // ADR-032 · after the update that brings the grid, once per start: where each piece would go, and the person
+  // decides («Alinear mis piezas», «Ver otras formas» or «Ahora no»). Never during the welcome; nothing moves by itself.
+  const introAsked = useRef(false);
+  const gridIntro = !quiet && !!data && !welcome && !normalizeLook(ui.look, ui).grid && data.groups.some((g) => g.shown);
+  useEffect(() => {
+    if (!gridIntro || introAsked.current) return;
+    // Marked when it opens: if the condition flickers while waiting (the manifest is read again when the welcome
+    // ends), the timer is cancelled and must be able to start again.
+    const t = setTimeout(() => {
+      introAsked.current = true;
+      void native("arrange", { payload: "intro" }).catch(() => {});
+    }, 2500);
+    return () => clearTimeout(t);
+  }, [gridIntro]);
   const look = useAppearance(data?.ui, { kind: "dock" }, undefined, true);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
