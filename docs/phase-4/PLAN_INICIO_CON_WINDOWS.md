@@ -1,8 +1,7 @@
 # Plan · Abrir NexSpace al iniciar Windows
 
-Estado: **propuesta (2026-12-15)**. Nada de esto está implementado ni activado. AGENTS.md prohíbe habilitar el inicio
-con Windows sin autorización adicional, y `USO_Y_RECUPERACION.md` exige que sea *opt-in* y que no se active durante las
-pruebas. Este plan necesita aprobación expresa antes de escribir código y otra antes de probarlo en el equipo real.
+Estado: **implementado (2026-12-18, ADR-033)** con la opción A, apagado de fábrica. La persona usuaria lo pidió para la
+siguiente versión. Falta la validación con un reinicio real de Windows, que solo se hace con su participación.
 
 ## Qué verá la persona usuaria
 
@@ -73,8 +72,8 @@ pruebas. Este plan necesita aprobación expresa antes de escribir código y otra
 - Datos dañados o una versión de la base de datos que no se entiende: arrancar en modo seguro sin bucles de reintento.
 - La función no debe activarse sola tras una actualización ni al restaurar una copia de seguridad.
 
-## Decisiones pendientes
+## Decisiones tomadas
 
-1. Aprobar la opción A (valor de `HKCU\…\Run`) o elegir otra.
-2. Si NexSpace debe arrancar con los contenedores abiertos o solo con NexDock.
-3. Autorizar la validación en el equipo real (reinicios incluidos) cuando esté implementado.
+1. Opción A: un valor en `HKCU\…\Run`.
+2. Arranca con NexDock y los contenedores que estaban en pantalla.
+3. El reinicio real lo hace la persona usuaria en la prueba del candidato.

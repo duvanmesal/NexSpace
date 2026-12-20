@@ -12,6 +12,6 @@ La biblioteca SQLite v3 guarda proyección activa y snapshots de perfiles. Cambi
 
 Restaurar: cerrar todas las instancias; copiar únicamente el respaldo autorizado a **otro directorio de prueba**, con nombre `nexspace.db`, y ejecutar con `NEXSPACE_DATA_DIR` apuntando a él. Verificar perfiles, referencias y sesión antes de adoptar la copia. No sobrescribir una biblioteca personal ni ejecutar dos escritores sobre la misma ruta. El mutex local rechaza una segunda instancia por directorio.
 
-Inicio con Windows es opt-in, requiere confirmación y no se habilita durante pruebas. Preferencias de restauración de sesión no equivalen a registro de inicio automático.
+Inicio con Windows es opt-in, requiere confirmación y no se habilita durante pruebas. Está en Espacio de trabajo › Ajustes › Inicio con Windows (ADR-033): apagado de fábrica, registra un solo valor (`NexSpace`) en `HKCU\…\Run` de la cuenta, respeta la desactivación hecha desde el Administrador de tareas y lo borra el desinstalador. Para quitarlo a mano: Configuración de Windows › Aplicaciones › Inicio. Preferencias de restauración de sesión no equivalen a registro de inicio automático.
 
 Registros y capturas pueden contener metadatos privados: no compartir la carpeta completa sin revisarla. Los nuevos eventos de diagnóstico de excepciones registran tipo, HRESULT y nombres de métodos, no mensajes, argumentos ni contenido de archivos.
