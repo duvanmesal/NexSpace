@@ -78,7 +78,8 @@ if ($signed) {
     if (!$AssetBaseUrl) { $AssetBaseUrl = "https://github.com/duvanmesal/NexSpace/releases/download/$tag" }
     $assetName = $installer -replace ' ', '.'   # GitHub replaces spaces in asset names with dots.
     $platform = @{ signature = (Get-Content -LiteralPath "$out/$installer.sig" -Raw).Trim(); url = "$($AssetBaseUrl.TrimEnd('/'))/$([Uri]::EscapeDataString($assetName))" }
-    $notesText = (Get-Content -LiteralPath $Notes -Raw).Trim()
+    # Release notes are UTF-8 without BOM; Windows PowerShell 5.1 would otherwise read them as ANSI.
+    $notesText = (Get-Content -LiteralPath $Notes -Raw -Encoding UTF8).Trim()
     Write-PilotJson "$out/latest.json" ([ordered]@{
         version = $version; notes = $notesText; pub_date = ([DateTime]$package.builtUtc).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'")
         platforms = [ordered]@{ 'windows-x86_64-nsis' = $platform; 'windows-x86_64' = $platform }
