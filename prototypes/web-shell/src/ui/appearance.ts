@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { contrast, ensureContrast, parseHex, readableInk, toHex } from "../engine/color";
 import { AUTO_DENSITY, PRESETS, effectiveLook, lookTokens, normalizeLook, platePad, tilePadTop, tileSpec, type Effective, type Look, type TokenResult } from "../engine/look";
 import type { Ui } from "../bridge";
+import { label } from "../bridge";
 import { DEFAULT_UI } from "../bridge";
 
 /** Curated accents. The first is the default ("sea-glass"), deliberately not blue. */
@@ -26,6 +27,12 @@ export function accentColours(accent: string) {
   return { accent: toHex(readable), ink: toHex(readableInk(readable)), ratio: contrast(readable, SURFACE) };
 }
 
+/**
+ * Whether this window may use the native material: only the containers (`group_*`) and the workspace manager, whose
+ * glass fills the window. Mirrors `takes_native` in src-tauri/src/material.rs (the host enforces it too).
+ */
+export const takesNative = (windowLabel: string) => windowLabel.startsWith("group_") || windowLabel === "organize";
+
 /** What the host reported for this window's native material (see src-tauri/src/material.rs). */
 export type NativeReport = {
   active: boolean;
@@ -39,16 +46,18 @@ export type Resolved = { material: "native" | "glass" | "reinforced" | "solid"; 
 /**
  * Pure resolution of the requested material. `native` is used only when the host confirmed it is active;
  * "system" (Automático) prefers native, then glass, and becomes solid when Windows reduces transparency.
- * Category popups never use native: their pointer tail needs transparent pixels outside the card.
+ * Only windows whose glass is the whole window (containers, the manager) use native: DWM paints the acrylic over
+ * the entire window rectangle, so widgets, the player, NexDock and its popups — which keep transparent room around
+ * their shape — would show a grey box outside the glass. They stay on Cristal (`framed`).
  */
-export function resolveMaterial(requested: Ui["material"], env: { reduceTransparency: boolean; forcedColors: boolean; popup: boolean }, report?: NativeReport): Resolved {
+export function resolveMaterial(requested: Ui["material"], env: { reduceTransparency: boolean; forcedColors: boolean; framed: boolean }, report?: NativeReport): Resolved {
   if (env.forcedColors) return { material: "solid", fallback: requested === "solid" ? null : "high-contrast", wantsNative: false };
   const automatic = requested === "system";
-  const wantsNative = (requested === "native" || (automatic && !env.reduceTransparency)) && !env.popup;
+  const wantsNative = (requested === "native" || (automatic && !env.reduceTransparency)) && !env.framed;
   if (wantsNative && report?.active) return { material: "native", fallback: null, wantsNative };
   if (automatic) return { material: env.reduceTransparency ? "solid" : "glass", fallback: null, wantsNative };
   if (requested === "native")
-    return { material: "glass", fallback: env.popup ? "popup" : report?.support?.reason ?? (report ? "unavailable" : "pending"), wantsNative };
+    return { material: "glass", fallback: env.framed ? "framed" : report?.support?.reason ?? (report ? "unavailable" : "pending"), wantsNative };
   return { material: requested, fallback: null, wantsNative: false };
 }
 
@@ -151,7 +160,7 @@ export function applyAppearance(ui: Ui | undefined = DEFAULT_UI, root: HTMLEleme
   const resolved = resolveMaterial(requestedMaterial(value, effective), {
     reduceTransparency: media("(prefers-reduced-transparency: reduce)"),
     forcedColors,
-    popup: root.classList.contains("role-category"),
+    framed: !takesNative(label),
   }, report);
   const previous = root.dataset.material;
   if (previous && previous !== resolved.material) markSwitch(root);
@@ -270,8 +279,8 @@ export function nativeReason(reason: string | null | undefined): string {
       return "No disponible con el contraste alto de Windows.";
     case "composition-off":
       return "No disponible: la composición de escritorio de Windows no está activa. Se usa Cristal.";
-    case "popup":
-      return "Las ventanas emergentes de categoría usan Cristal.";
+    case "framed":
+      return "Los widgets, el reproductor, NexDock y sus ventanas emergentes usan Cristal; el acrílico se aplica solo a los contenedores y al Espacio de trabajo.";
     case "pending":
       return "Comprobando si Windows lo permite…";
     default:

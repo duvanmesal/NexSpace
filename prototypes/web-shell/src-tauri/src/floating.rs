@@ -1497,6 +1497,8 @@ fn authorized(label: &str, owner: Option<(String, String, String)>, r: &Action) 
 fn material(window: WebviewWindow, native: bool) -> Result<Value, String> {
     let hwnd = window.hwnd().map_err(err)?.0 as *mut std::ffi::c_void;
     let force = std::env::var("NEXSPACE_FORCE_NATIVE_MATERIAL").as_deref() == Ok("1");
+    // Windows with transparent room around their shape never get DWM acrylic, whatever the page asks.
+    let native = native && crate::material::takes_native(window.label());
     Ok(crate::material::apply(hwnd, native, crate::material::support(), force))
 }
 

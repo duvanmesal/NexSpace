@@ -87,7 +87,7 @@ function changeCount(saved: Ui, draft: Ui): number {
 }
 
 const MATERIALS: Array<{ id: Ui["material"]; name: string; text: string }> = [
-  { id: "native", name: "Acrílico de Windows", text: "Desenfoque real del escritorio, si Windows lo permite" },
+  { id: "native", name: "Acrílico de Windows", text: "Desenfoque real del escritorio en contenedores, si Windows lo permite; widgets y NexDock usan Cristal" },
   { id: "glass", name: "Cristal", text: "Translúcido, el predeterminado" },
   { id: "reinforced", name: "Reforzado", text: "Más opaco, para fotos con detalle" },
   { id: "solid", name: "Sólido", text: "Sin transparencia, el más ligero" },

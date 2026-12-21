@@ -56,6 +56,16 @@ impl Support {
     }
 }
 
+/// Whether a window may take the native material at all, by its label. DWM paints the acrylic over the whole
+/// window rectangle, so it only suits windows whose glass IS the window: the containers (`group_*`) and the
+/// workspace manager (`organize`). Every other surface keeps transparent room around its shape (the desktop
+/// widgets and the player, 10 px for the shadow; NexDock and its waves; the dock and category popups; the
+/// context menu; the arrange overlay), and acrylic there shows a grey box outside the rounded glass. Those keep
+/// the CSS glass (Cristal) even if the page asks for native. Mirrors `takesNative` in ui/appearance.ts.
+pub fn takes_native(label: &str) -> bool {
+    label.starts_with("group_") || label == "organize"
+}
+
 /// DWM stores the accent as 0xAABBGGRR; CSS wants #rrggbb.
 pub fn accent_hex(abgr: u32) -> String {
     format!("#{:02x}{:02x}{:02x}", abgr & 0xff, (abgr >> 8) & 0xff, (abgr >> 16) & 0xff)
@@ -236,6 +246,15 @@ mod tests {
         let v = s(26100, Some(false), false).to_json();
         assert_eq!(v["native"], false);
         assert_eq!(v["reason"], "transparency-off");
+    }
+
+    #[test]
+    fn only_windows_without_room_around_the_glass_take_native() {
+        assert!(takes_native("group_default_abc"));
+        assert!(takes_native("organize"));
+        for label in ["dock", "dockpanel", "player", "menu", "arrange", "widget-clock", "widget-note"] {
+            assert!(!takes_native(label), "{label} keeps Cristal");
+        }
     }
 
     #[test]
