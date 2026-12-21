@@ -16,9 +16,13 @@ function New-WindowsBetaPackage($npm, $dotnet, $target, $release, $out, $metadat
     $payload = Join-Path $out 'payload'
     $core = Join-Path $payload 'core'
     Invoke-PilotTool $dotnet @('publish','core/NexSpace.CorePilot.csproj','-c','Release','-r','win-x64','--self-contained','true','-o',$core)
-    Copy-Item -LiteralPath "$release/$($application.mainBinaryName).exe","$release/WebView2Loader.dll" -Destination $payload
+    # GNU builds load WebView2 through WebView2Loader.dll beside the executable; MSVC builds link the loader
+    # statically (webview2-com-sys), so they neither produce nor ship the DLL.
+    $binaries = @("$release/$($application.mainBinaryName).exe")
+    if ($target.EndsWith('-gnu')) { $binaries += "$release/WebView2Loader.dll" }
+    Copy-Item -LiteralPath $binaries -Destination $payload
 
-    # Tauri's Windows bundler includes WebView2Loader.dll independently.
+    # Tauri's Windows bundler includes WebView2Loader.dll independently (GNU targets only).
     $resources = @{}
     foreach ($file in Get-ChildItem -LiteralPath $core -Recurse -File) {
         $relative = $file.FullName.Substring($payload.Length + 1).Replace('\','/')

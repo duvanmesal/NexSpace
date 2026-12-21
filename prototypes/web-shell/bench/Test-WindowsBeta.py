@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,32 @@ def latest():
     return folder
 
 
+def pe_imports(path):
+    """Lower-case names of the DLLs a PE32+ file imports, delay-loaded ones included."""
+    data = path.read_bytes()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    sections, optional_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    optional = pe + 24
+    pilot.require(struct.unpack_from("<H", data, optional)[0] == 0x20B, f"Se requiere PE32+: {path.name}")
+    table = [struct.unpack_from("<4I", data, optional + optional_size + 40 * index + 8) for index in range(sections)]
+
+    def offset(rva):
+        for virtual_size, address, raw_size, raw in table:
+            if address <= rva < address + max(virtual_size, raw_size):
+                return raw + rva - address
+        raise ValueError(f"RVA fuera de las secciones de {path.name}: {rva:#x}")
+
+    names = set()
+    for directory, size, name_field in ((1, 20, 12), (13, 32, 4)):  # import table, delay-load import table
+        rva = struct.unpack_from("<I", data, optional + 112 + 8 * directory)[0]
+        entry = offset(rva) if rva else None
+        while entry is not None and any(data[entry:entry + size]):
+            start = offset(struct.unpack_from("<I", data, entry + name_field)[0])
+            names.add(data[start:data.index(b"\0", start)].decode("ascii").lower())
+            entry += size
+    return names
+
+
 def verify_package(folder, metadata):
     installer = metadata["installer"]
     package = folder / installer["file"]
@@ -37,10 +64,18 @@ def verify_package(folder, metadata):
     payload = folder / "payload"
     files = {path.relative_to(folder).as_posix(): pilot.digest(path) for path in payload.rglob("*") if path.is_file()}
     pilot.require(files == {key: value.lower() for key, value in metadata["files"].items()}, "El inventario del payload no coincide.")
-    required = ("NexSpace.exe", "WebView2Loader.dll", "core/NexSpace.CorePilot.exe", "core/coreclr.dll",
+    target = metadata["target"]
+    pilot.require(target in ("x86_64-pc-windows-gnu", "x86_64-pc-windows-msvc"), f"Destino de Rust inesperado: {target}.")
+    # GNU builds ship WebView2Loader.dll beside the executable; MSVC builds link it statically and must not import it.
+    gnu = target.endswith("-gnu")
+    loader = {"WebView2Loader.dll"} if gnu else set()
+    required = ("NexSpace.exe", *loader, "core/NexSpace.CorePilot.exe", "core/coreclr.dll",
                 "core/e_sqlite3.dll", "core/hostfxr.dll")
     for name in required:
         pilot.x64(payload / name)
+    pilot.require(("webview2loader.dll" in pe_imports(payload / "NexSpace.exe")) == gnu,
+                  "El enlace de WebView2Loader no corresponde al destino de Rust.")
+    pilot.require(gnu or not (payload / "WebView2Loader.dll").exists(), "Un build MSVC no debe llevar WebView2Loader.dll.")
     runtime = pilot.read_json(payload / "core/NexSpace.CorePilot.runtimeconfig.json")["runtimeOptions"]
     pilot.require("includedFrameworks" in runtime and "framework" not in runtime and "frameworks" not in runtime,
                   "El sidecar depende de un runtime .NET instalado.")
@@ -48,8 +83,8 @@ def verify_package(folder, metadata):
                   "La distribución contiene una base ajena.")
     resources = pilot.read_json(folder / "bundle-resources.json")["bundle"]["resources"]
     script = (folder / "installer.nsi").read_text(encoding="utf-8-sig")
-    bundled = {name.removeprefix("payload/") for name in files} - {"NexSpace.exe", "WebView2Loader.dll"}
-    pilot.require(set(resources.values()) - {"WebView2Loader.dll"} == bundled,
+    bundled = {name.removeprefix("payload/") for name in files} - {"NexSpace.exe"} - loader
+    pilot.require(set(resources.values()) - loader == bundled,
                   "El instalador omite recursos del payload.")
     source_paths = script.replace("\\", "/").lower()
     for source in resources:
@@ -58,10 +93,12 @@ def verify_package(folder, metadata):
                        "BUNDLEID": metadata["identifier"], "VERSION": metadata["version"],
                        "ARCH": "x64", "ALLOWDOWNGRADES": "false"}.items():
         pilot.require(f'!define {key} "{value}"' in script, f"Metadato de NSIS incorrecto: {key}.")
-    for snippet in ('RequestExecutionLevel user', '/oname=WebView2Loader.dll', 'WriteUninstaller',
+    for snippet in ('RequestExecutionLevel user', 'WriteUninstaller',
                     'WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon"', 'CreateShortcut',
                     '${If} $DeleteAppDataCheckboxState = 1'):
         pilot.require(snippet in script, f"Falta una directiva de NSIS: {snippet}.")
+    pilot.require(('/oname=WebView2Loader.dll' in script) == gnu,
+                  "La directiva NSIS de WebView2Loader.dll no corresponde al destino de Rust.")
     pilot.require(not re.search(r'BM_SETCHECK.*DeleteAppDataCheckbox|DeleteAppDataCheckbox.*BM_SETCHECK', script),
                   "NSIS establece una selección automática para borrar datos.")
     subprocess.run([sys.executable, str(Path(__file__).with_name("Validate-AppIcon.py")), "--exe", str(payload / "NexSpace.exe")], check=True)
