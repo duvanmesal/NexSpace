@@ -4,7 +4,7 @@
 
 La revisión del 25 de noviembre de 2026 incorpora la aceptación de un gesto físico revalidado. El detalle de los lotes OLE y el procedimiento con una carpeta de origen por sesión están en [Entorno Tauri](ENTORNO_TAURI.md).
 
-**Dictamen.** El piloto sirve para una evaluación interna supervisada con una biblioteca aislada. La aceptación de una beta privada de uso diario queda pendiente de la validación física del cierre de menús entre ventanas. Para incluir equipos con escalas distintas o monitores que se desconectan durante el uso, también debe completarse el recorrido de pantallas.
+**Dictamen.** El piloto sirve para una evaluación interna supervisada con una biblioteca aislada. Los menús de las islas y sus acciones están aceptados en el build asociado al commit `78768c7`. Quedan por comprobar el DPI mixto y la desconexión y reconexión en caliente.
 
 ## Matriz de aceptación
 
@@ -17,7 +17,9 @@ La revisión del 25 de noviembre de 2026 incorpora la aceptación de un gesto f�
 | Registro del icono en la bandeja | PASS | `Shell_NotifyIconGetRect` devolvió `S_OK` para el icono del PID de ensayo. El rectángulo devuelto fue (1666, 1032)–(1698, 1080). [API de Windows](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shell_notifyicongetrect) |
 | Menú de la bandeja y recuperación por clic | PASS | La sesión `9af64c4660b041afb197de508c855aa7`, PID `1912`, confirmó que NexDock se ocultó, el operador eligió la recuperación desde el menú nativo y la misma solicitud dejó visible el dock. [Verificación guiada](../../tools/test-center/README.md#recuperación-desde-la-bandeja) |
 | Convivencia FLOATING con Explorer | PASS | La sesión `931e1f1f80324b9b9ee027359c8ddc50` del build `e76b8ebb-75ea8199bf48480692b8970d0acaa931` confirmó observaciones durante y después, continuidad de Explorer, cierre nativo y hashes intactos. [Recorrido de Explorer](../../tools/test-center/README.md#convivencia-con-explorer) |
-| Cierre de menús de isla al cambiar de ventana | BLOCKED | La regresión `panel-menus` cubre los menús React y los avisos de foco recibidos por el frontend. Queda pendiente la comprobación física de clic exterior, Escape y selección tanto en Opciones como en el menú de archivos del build corregido. [Recorrido de menús](ENTORNO_TAURI.md#cierre-de-los-menús-de-las-islas) |
+| Cierre del menú de tres puntos | PASS | Cerrado para el build de `78768c7` con la aceptación física del operador. [Sesión de menús](#menús-y-popovers-aceptados) |
+| Cierre del menú contextual de archivos | PASS | Cerrado para el mismo build. El operador confirmó Escape, clic exterior entregado al destino y cambio a Explorer sin bloquear la ventana. [Sesión de menús](#menús-y-popovers-aceptados) |
+| Regresión de acciones de menús y popovers | PASS | Cerrada para el mismo build. El operador confirmó los cambios de vista, el editor y su cancelación, el orden, el popover y la apertura del selector nativo. [Sesión de menús](#menús-y-popovers-aceptados) |
 | Colocación y traslado a monitor secundario real | PASS | Archivos inició en (−1870, 50)–(−1484, 322). En la interfaz, «Mover a otra pantalla» trasladó Aplicaciones a (−1153, 380)–(−767, 652). SQLite guardó el dispositivo secundario y las mismas coordenadas. Windows informó conciencia DPI por monitor y 96 DPI en la sesión. [API de Windows](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-getdpiforwindow) |
 | Arranque con un dispositivo guardado ausente | PASS | La prueba asignó un identificador de monitor ausente en SQLite de ensayo. Archivos inició visible en el primario en (0, 0)–(386, 272). La ubicación histórica se conservó en la copia. |
 | Monitores al 100 % y reconexión | PASS | Sesión `5f4f1ddb4eb64d93b22f09cfde5c4e36`, build `77fb99f0-458bb07401724084a1de8b356e5e2bae`. Traslado, retorno, integridad y cierre acreditados. [Evidencia y cronología](#monitores-al-100--aceptados) |
@@ -42,6 +44,12 @@ El operador arrastró **Proyecto**, **Acceso.lnk**, **Muestra.pdf** y **Notas de
 - Cuatro rutas correctas con su clase persistida, cuatro altas de NexCore con origen OLE, cero rutas ajenas en Archivos y hashes de origen intactos.
 
 El PASS cubre este escenario con biblioteca aislada en Windows 11. Los resultados para otros DPI, topologías o builds requieren su propia evidencia. El [resumen sanitizado](../../tools/test-center/accepted-scenarios.json) queda disponible desde Test Center. Las trazas y rutas completas permanecen en evidencias locales.
+
+## Menús y popovers aceptados
+
+El operador confirmó 11 comprobaciones físicas de la sesión `ddb52d8f93bc4f18a764c0a507a08300`, build `78768c7e-c682ca7e28864c03b0dd8204b7f38235`, commit `78768c7ee5f66307c9acdf0df022006a2b027e45`. Observó cambios a lista y cuadrícula, el editor de `Controles.txt`, la conservación del nombre al cancelar, el cambio de orden con **Mover antes**, la apertura del popover **Juegos**, el renombrado desde el popover, el selector nativo de archivos, Escape, el clic exterior entregado a su destino y el cambio a Explorer sin bloqueo.
+
+Test Center guardó la confirmación manual como un registro de `panel-menus`. El cierre ordinario del piloto dejó cero procesos residuales entre los 12 observados. El ensayo automático y el reporte de la regresión anterior conservan sus propios registros. [Resumen de aceptación](../../tools/test-center/accepted-scenarios.json)
 
 Se midió el ejecutable `c594359` con tres contenedores y NexDock, el flujo ordinario de arranque y sin registrar entradas en la sesión medida. El ejecutable de aceptación añade trazas solo con la variable de diagnóstico. El primer intento del ensayo incluyó una ventana auxiliar sin título y rechazó la topología. La repetición contó solo ventanas con título del PID y exigió que se conservaran los mismos HWND y PID en cada muestra. Los 12 procesos incluyen el host, NexCore, WebView2 y un proceso de consola. La memoria privada osciló entre 272,68 y 307,51 MiB. El working set sumado incluye páginas compartidas. Los 60 handles adicionales de tipo Event se incluyen en el aumento total de 176 handles. El comportamiento observado aún no determina si existe una fuga.
 

@@ -36,6 +36,55 @@
     }
   },
   {
+    "id": "ddb52d8f93bc4f18a764c0a507a08300",
+    "testId": "panel-menus",
+    "suiteId": null,
+    "status": "PASS",
+    "reason": "El operador confirmó las 11 comprobaciones físicas de menús y popovers.",
+    "verificationMethod": "manual",
+    "buildId": "78768c7e-c682ca7e28864c03b0dd8204b7f38235",
+    "gitSha": "78768c7ee5f66307c9acdf0df022006a2b027e45",
+    "dirty": false,
+    "startedUtc": "2026-11-25T23:06:15.083632+00:00",
+    "finishedUtc": "2026-11-25T23:16:34.514+00:00",
+    "durationSeconds": null,
+    "hostPid": 14756,
+    "sidecarPid": 23960,
+    "approvedCriteria": [
+      "Mostrar lista",
+      "Mostrar cuadrícula",
+      "Editor visible al renombrar Controles.txt",
+      "Nombre original conservado al cancelar",
+      "Mover antes",
+      "Abrir el popover Juegos desde NexDock",
+      "Renombrar desde el popover",
+      "Selector nativo visible al añadir archivos o accesos",
+      "Cierre con Escape",
+      "Clic exterior recibido por su destino",
+      "Cambio a Explorer con la ventana de destino operativa"
+    ],
+    "failedCriteria": [],
+    "blockers": [],
+    "publicSummary": "prototypes/web-shell/ACEPTACION_BETA.md#menús-y-popovers-aceptados",
+    "nextAction": null,
+    "details": {
+      "evidenceKind": "operator-attested",
+      "passed": 11,
+      "resolvedIssues": [
+        "Cierre del menú de tres puntos",
+        "Cierre del menú contextual de archivos",
+        "Regresión de las acciones de menús y popovers"
+      ],
+      "finishMeaning": "Hora de registro de la aceptación",
+      "scope": "Comprobaciones físicas reportadas para el build y sesión indicados."
+    },
+    "closure": {
+      "status": "closed",
+      "observedProcesses": 12,
+      "remaining": []
+    }
+  },
+  {
     "id": "5f4f1ddb4eb64d93b22f09cfde5c4e36",
     "testId": "windows-monitors-100",
     "suiteId": null,
