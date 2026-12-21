@@ -282,6 +282,29 @@ pub fn disable(app: &AppHandle, kind: &str) -> Result<(), String> {
     tell_organizer(app);
     Ok(())
 }
+/// ADR-036 · antes de reiniciar por la caída de WebView2: guarda dónde está cada widget visible, por si se movió sin
+/// soltarlo (al soltar ya se guarda). Los que no tienen ventana o están ocultos conservan su sitio guardado.
+pub fn remember_positions(app: &AppHandle) {
+    let mut seen = vec![];
+    for kind in enabled() {
+        let Some(view) = app.get_webview_window(&label_of(kind)) else { continue };
+        if !view.is_visible().unwrap_or(false) {
+            continue;
+        }
+        let (Ok(p), Ok(s)) = (view.outer_position(), view.scale_factor()) else { continue };
+        seen.push((kind, (p.x as f64 / s).round(), (p.y as f64 / s).round()));
+    }
+    if seen.is_empty() {
+        return;
+    }
+    let _ = change(|v| {
+        for (kind, x, y) in &seen {
+            if v["on"].get(*kind).is_some() {
+                v["on"][*kind] = json!({ "x": x, "y": y });
+            }
+        }
+    });
+}
 async fn enable(app: &AppHandle, kind: &str) -> Result<(), String> {
     // ADR-032 · un widget está en un solo sitio: si estaba en un organizador, sale de él.
     crate::organizer::forget_widget(kind)?;

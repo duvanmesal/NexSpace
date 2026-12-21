@@ -40,6 +40,21 @@ pub enum Request {
         collapsed: bool,
     },
 }
+/// Time limit of every request to the core.
+pub const REQUEST_LIMIT: Duration = Duration::from_secs(5);
+/// ADR-036 · Time limit of the first request of a run (`startup`), which includes starting the core.
+pub const STARTUP_LIMIT: Duration = Duration::from_secs(30);
+
+/// ADR-036 · Failures of the channel itself (the core did not start, did not answer or answered nonsense). A second
+/// attempt starts a fresh core, so it may succeed. An error the core reports about its data would only repeat.
+pub fn retryable(code: &str) -> bool {
+    matches!(
+        code,
+        "timeout" | "disconnected" | "core-start" | "core-busy" | "invalid-response" | "correlation-failed"
+            | "core-unprepared"
+    )
+}
+
 struct Pipe {
     child: Child,
     input: ChildStdin,
@@ -146,6 +161,12 @@ impl Core {
         }
     }
     pub async fn exchange(&self, req: Value) -> Result<Value, String> {
+        self.exchange_within(req, REQUEST_LIMIT).await
+    }
+    /// ADR-036 · Like `exchange`, with its own time limit. Only the first request of a run uses a longer one
+    /// (`STARTUP_LIMIT`): it waits for the .NET core to start, which after an update or at sign-in may take far
+    /// longer than 5 s while Defender scans it.
+    pub async fn exchange_within(&self, req: Value, limit: Duration) -> Result<Value, String> {
         let mut stop = self.cancel.subscribe();
         let mut pipe = timeout(Duration::from_secs(2), self.pipe.lock())
             .await
@@ -163,7 +184,7 @@ impl Core {
             .exchange(id, req, if self.floating { 2 } else { 1 });
         let result = tokio::select! {
             _=stop.changed()=> Err("cancelled".to_string()),
-            r=timeout(Duration::from_secs(5),exchange)=>r.unwrap_or_else(|_|Err("timeout".into()))
+            r=timeout(limit,exchange)=>r.unwrap_or_else(|_|Err("timeout".into()))
         };
         match result {
             Ok(reply) => match reply["error"].as_str() {
@@ -253,4 +274,25 @@ pub fn cancel_core(window: WebviewWindow, core: tauri::State<'_, Core>) -> Resul
     }
     core.cancel();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_first_request_gets_the_long_limit() {
+        assert_eq!(REQUEST_LIMIT, Duration::from_secs(5));
+        assert_eq!(STARTUP_LIMIT, Duration::from_secs(30));
+    }
+
+    #[test]
+    fn channel_failures_are_retried_and_core_errors_are_not() {
+        for code in ["timeout", "disconnected", "core-start", "core-busy", "invalid-response", "correlation-failed", "core-unprepared"] {
+            assert!(retryable(code), "{code}");
+        }
+        for code in ["cancelled", "message-too-large", "invalid-request", "database-locked", "invalid-profile"] {
+            assert!(!retryable(code), "{code}");
+        }
+    }
 }

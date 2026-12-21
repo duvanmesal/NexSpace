@@ -3,6 +3,16 @@ use tauri::{AppHandle, Manager};
 
 pub const ENABLED: bool = cfg!(feature = "windows-beta");
 
+/// The identity of the published app: it always keeps its data in its own folder.
+const PUBLISHED: &str = "com.duvanmesal.nexspace";
+
+/// Internal test builds (another identifier, never the published one) may run on a copy of the data:
+/// `NEXSPACE_DATA_DIR=<absolute folder>`. The published app ignores the variable.
+fn test_data_dir(identifier: &str, value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let dir = PathBuf::from(value?);
+    (identifier != PUBLISHED && identifier.starts_with(PUBLISHED) && dir.is_absolute()).then_some(dir)
+}
+
 pub struct BetaPaths {
     pub data: PathBuf,
     pub smoke: bool,
@@ -22,6 +32,8 @@ impl BetaPaths {
                 return Err("invalid-beta-test-directory".into());
             }
             path
+        } else if let Some(dir) = test_data_dir(&app.config().identifier, std::env::var_os("NEXSPACE_DATA_DIR")) {
+            dir
         } else {
             app.path().app_local_data_dir()?
         };
@@ -45,5 +57,20 @@ impl BetaPaths {
         let pending = self.data.join("smoke-ready.tmp");
         fs::write(&pending, data.to_string())?;
         fs::rename(pending, self.data.join("smoke-ready.json"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_data_dir;
+
+    #[test]
+    fn only_internal_test_identities_take_another_data_folder() {
+        let dir = || Some(std::ffi::OsString::from(r"C:\NexSpace-prueba\A"));
+        assert_eq!(test_data_dir("com.duvanmesal.nexspace", dir()), None);
+        assert_eq!(test_data_dir("local.nexspace.shelllab", dir()), None);
+        assert_eq!(test_data_dir("com.duvanmesal.nexspace.webviewtest", None), None);
+        assert_eq!(test_data_dir("com.duvanmesal.nexspace.webviewtest", Some("relativa".into())), None);
+        assert_eq!(test_data_dir("com.duvanmesal.nexspace.webviewtest", dir()), dir().map(Into::into));
     }
 }

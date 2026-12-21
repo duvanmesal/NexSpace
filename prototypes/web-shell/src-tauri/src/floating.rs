@@ -27,6 +27,9 @@ struct Runtime {
     transition: tokio::sync::Mutex<()>,
     root: PathBuf,
     webview_data: PathBuf,
+    /// ADR-036 (webview_process.rs): argumentos de WebView2, iguales para todas las vistas. Some = proceso de
+    /// renderizado compartido (por defecto); None = uno por ventana (`NEXSPACE_WEBVIEW_PROCESS=separate`).
+    webview_args: Option<String>,
     active: Mutex<Option<String>>,
     hotkey: Mutex<bool>,
     serial: AtomicU64,
@@ -393,6 +396,9 @@ pub(crate) fn build(app: &AppHandle, label: &str, title: &str, r: Rect, show: bo
             && u.path() == "/index.html"
     })
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    if let Some(args) = &app.state::<Runtime>().webview_args {
+        spec = spec.additional_browser_args(args);
+    }
     if quiet && show {
         // Only a window created visible can appear without being activated: it is born out of sight and then placed.
         spec = spec.visible(true).position(-30000., -30000.);
@@ -404,6 +410,8 @@ pub(crate) fn build(app: &AppHandle, label: &str, title: &str, r: Rect, show: bo
         }
         other => err(other),
     })?;
+    crate::webview_watch::attach(app, &view);
+    crate::webview_watch::watchdog(app, app.state::<Runtime>().webview_args.is_some());
     if let Err(error) = place(&view, r).and_then(|_| if show { reveal(&view) } else { Ok(()) }) {
         let _ = view.destroy();
         return Err(error);
@@ -843,6 +851,39 @@ async fn menu(window: WebviewWindow, op: String, serial: u64, payload: Option<Va
 
 pub(crate) async fn ipc(app: &AppHandle, msg: Value) -> Result<Value, String> {
     app.state::<Core>().exchange(msg).await
+}
+/// ADR-036 · First request of the run: up to 30 s (the core may be starting slowly) and, if the channel itself
+/// failed, one more attempt with a fresh core before giving up.
+async fn start_core(app: &AppHandle) -> Result<Value, String> {
+    let core = app.state::<Core>();
+    let request = json!({"op":"startup"});
+    match core.exchange_within(request.clone(), crate::core::STARTUP_LIMIT).await {
+        Err(first) if crate::core::retryable(&first) => {
+            crate::logs::warn("host", "host.startup-retry", &first, Value::Null);
+            core.exchange_within(request, crate::core::STARTUP_LIMIT).await
+        }
+        other => other,
+    }
+}
+/// Texto del aviso cuando NexSpace no puede arrancar (ADR-036). Mismo tono que los demás avisos de la app.
+pub(crate) const STARTUP_FAILED: (&str, &str) = (
+    "NexSpace",
+    "NexSpace no pudo iniciarse porque su núcleo no respondió.\n\nVuelve a abrirla. Si sigue pasando, reinicia el equipo e inténtalo otra vez.",
+);
+/// Aviso nativo de Windows, delante de todo, que espera a que la persona lo cierre.
+fn startup_failed_notice() {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(owner: isize, text: *const u16, caption: *const u16, kind: u32) -> i32;
+    }
+    const MB_ICONWARNING: u32 = 0x30;
+    const MB_SETFOREGROUND: u32 = 0x1_0000;
+    const MB_TOPMOST: u32 = 0x4_0000;
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (title, text) = (wide(STARTUP_FAILED.0), wide(STARTUP_FAILED.1));
+    unsafe {
+        MessageBoxW(0, text.as_ptr(), title.as_ptr(), MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+    }
 }
 pub(crate) fn refresh(app: &AppHandle) {
     for w in app.webview_windows().values() {
@@ -2879,10 +2920,12 @@ pub fn run() {
             crate::organizer::open(&root);
             crate::autostart::open(&root);
             crate::desk::restore(app.handle());
+            let webview_args = crate::webview_process::from_env();
             crate::logs::info("host", "host.start", "NexSpace arrancó", json!({
                 "version": app.package_info().version.to_string(),
                 "build": option_env!("NEXSPACE_BUILD_ID").unwrap_or("unversioned"),
-                "mode": if beta_data.is_some() { "beta" } else if managed.is_some() { "pilot" } else { "lab" }
+                "mode": if beta_data.is_some() { "beta" } else if managed.is_some() { "pilot" } else { "lab" },
+                "webviewProcess": crate::webview_process::mode(&webview_args)
             }));
             let diagnostic = std::env::args().any(|a| {
                 a.starts_with("--floating-cycles=")
@@ -2900,6 +2943,7 @@ pub fn run() {
             };
             app.manage(Runtime {
                 webview_data,
+                webview_args,
                 root,
                 managed,
                 ..Default::default()
@@ -3019,7 +3063,7 @@ pub fn run() {
                     return;
                 }
                 let started = async {
-                    ipc(&a, json!({"op":"startup"})).await?;
+                    start_core(&a).await?;
                     let manifest = sync(&a, false).await?;
                     if let Some(paths) = a.try_state::<BetaPaths>().filter(|paths| paths.smoke) {
                         let core = ipc(&a, json!({"op":"diagnostics"})).await?;
@@ -3038,7 +3082,13 @@ pub fn run() {
                     crate::logs::error("host", "host.startup", &error, Value::Null);
                     crate::autostart::failed(&error);
                     if let Some(paths) = a.try_state::<BetaPaths>() {
-                        let _ = std::fs::write(paths.data.join("logs/startup-error.txt"), error);
+                        let _ = std::fs::write(paths.data.join("logs/startup-error.txt"), &error);
+                        // ADR-036 · no se cierra en silencio: la persona sabe qué pasó y qué hacer. La prueba de humo
+                        // (sin nadie delante) sigue cerrándose sin preguntar.
+                        if !paths.smoke {
+                            crate::logs::flush(Duration::from_millis(300));
+                            let _ = tauri::async_runtime::spawn_blocking(startup_failed_notice).await;
+                        }
                         a.exit(1);
                         return;
                     }

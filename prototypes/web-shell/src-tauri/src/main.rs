@@ -22,6 +22,8 @@ mod validation;
 mod visibility;
 mod wallengine;
 mod wallpaper;
+mod webview_process;
+mod webview_watch;
 use core::{cancel_core, core_request, Core, Request};
 use serde::Deserialize;
 use std::{fs, path::PathBuf, sync::Mutex};
